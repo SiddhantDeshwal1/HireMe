@@ -23,6 +23,7 @@ import {
   ArrowRight,
   Radio,
   Search,
+  X,
 } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { ActiveSiteStatus, AdminScraperStatus, ScraperLog } from '@/types/job';
@@ -40,7 +41,7 @@ export default function AdminScraperDashboard() {
 
   const [statusData, setStatusData] = useState<AdminScraperStatus | null>(null);
   const [isTriggering, setIsTriggering] = useState(false);
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(300);
+  const [secondsRemaining, setSecondsRemaining] = useState<number>(60);
   const [isLiveStreamActive, setIsLiveStreamActive] = useState(true);
 
   // Add Link Modal
@@ -87,7 +88,7 @@ export default function AdminScraperDashboard() {
   // Smooth local countdown
   useEffect(() => {
     const timer = setInterval(() => {
-      setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 300));
+      setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 60));
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -100,12 +101,12 @@ export default function AdminScraperDashboard() {
 
   const handleTriggerScrape = async () => {
     setIsTriggering(true);
-    setSecondsRemaining(300); // Immediately reset timer to 5 mins
+    setSecondsRemaining(60); // Immediately reset timer to 1 min
     const toastId = toast.loading('Initiating live scrape across all career portals...');
     try {
       const res = await triggerAdminScrape();
       toast.success(res.message, { id: toastId });
-      setSecondsRemaining(300);
+      setSecondsRemaining(res.secondsUntilNextSync ?? 60);
       const refreshed = await fetchAdminScraperStatus();
       setStatusData(refreshed);
     } catch (err) {
@@ -210,7 +211,7 @@ export default function AdminScraperDashboard() {
               )}
             </div>
             <p className="text-xs sm:text-sm text-muted-foreground mt-1 font-medium">
-              Real-time multi-board crawling, automated 5-minute SQLite database sync, and TLS session management.
+              Real-time multi-board crawling, automated 1-minute SQLite database sync, and TLS session management.
             </p>
           </div>
         </div>
@@ -255,7 +256,7 @@ export default function AdminScraperDashboard() {
                 {formatCountdown(secondsRemaining)}
               </span>
               <span className="text-xs font-semibold text-muted-foreground">
-                (5m cycle)
+                (1m cycle)
               </span>
             </div>
           </div>
@@ -346,7 +347,7 @@ export default function AdminScraperDashboard() {
                   placeholder="Filter portal..."
                   value={portalSearch}
                   onChange={(e) => setPortalSearch(e.target.value)}
-                  className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-emerald-500 text-foreground"
                 />
               </div>
             </div>
@@ -362,7 +363,7 @@ export default function AdminScraperDashboard() {
                   >
                     {/* Logo & Portal Info */}
                     <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                      <div className="w-11 h-11 rounded-2xl bg-card border border-border flex items-center justify-center p-2.5 shrink-0 shadow-xs">
+                      <div className="w-11 h-11 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2 shrink-0 shadow-xs">
                         <img
                           src={logoPath}
                           alt={canonicalName}
@@ -425,7 +426,7 @@ export default function AdminScraperDashboard() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-8 px-2.5 rounded-xl text-xs font-bold text-violet-600 hover:text-violet-700 hover:bg-violet-500/10 gap-1"
+                          className="h-8 px-2.5 rounded-xl text-xs font-bold text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 hover:bg-violet-500/10 gap-1"
                         >
                           <span>Feed</span>
                           <ArrowRight className="w-3 h-3" />
@@ -588,7 +589,7 @@ export default function AdminScraperDashboard() {
                   onClick={() => setShowAddModal(false)}
                   className="text-muted-foreground hover:text-foreground p-1 text-sm font-bold"
                 >
-                  ✕
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
@@ -606,7 +607,7 @@ export default function AdminScraperDashboard() {
                     className="w-full h-11 px-3.5 text-xs sm:text-sm font-medium rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-2 focus:ring-emerald-500 text-foreground font-mono"
                   />
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Known portals activate directly into <code>links.txt</code>. Unrecognized links queue into <code>new_links.txt</code> for LLM scraper adapter generation.
+                    Known portals activate directly into <code className="px-1.5 py-0.5 rounded-md bg-secondary text-foreground font-mono text-[11px] border border-border/60">links.txt</code>. Unrecognized links queue into <code className="px-1.5 py-0.5 rounded-md bg-secondary text-foreground font-mono text-[11px] border border-border/60">new_links.txt</code> for LLM scraper adapter generation.
                   </p>
                 </div>
 

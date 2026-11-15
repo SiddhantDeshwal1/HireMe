@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { Geist_Mono } from 'next/font/google';
 import './globals.css';
+import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
 import { PreferencesProvider } from '@/context/PreferencesContext';
@@ -54,7 +55,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'HireMe | Multi-Board Tech Job Aggregator',
   description:
-    'Curated tech job aggregator powered by automated company career scrapers, persistent SQLite storage, and candidate matching.',
+    'Curated tech job aggregator powered by automated direct ATS crawlers and candidate matching.',
 };
 
 export default function RootLayout({
@@ -65,23 +66,31 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${sfProRounded.variable} ${geistMono.variable} antialiased`}
     >
       <body className="min-h-screen flex flex-col bg-background text-foreground font-sans selection:bg-violet-500/20 selection:text-violet-700">
-        <SmoothScroll>
-          <PreferencesProvider>
-            <TooltipProvider>
-              <div className="relative flex flex-col min-h-screen">
-                <Navbar />
-                <main className="flex-1 flex flex-col">{children}</main>
-                <Footer />
-              </div>
-              <LoginModal />
-              <AppliedConfirmModal />
-              <Toaster richColors position="bottom-right" />
-            </TooltipProvider>
-          </PreferencesProvider>
-        </SmoothScroll>
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="system"
+          enableSystem
+          disableTransitionOnChange
+        >
+          <SmoothScroll>
+            <PreferencesProvider>
+              <TooltipProvider>
+                <div className="relative flex flex-col min-h-screen">
+                  <Navbar />
+                  <main className="flex-1 flex flex-col">{children}</main>
+                  <Footer />
+                </div>
+                <LoginModal />
+                <AppliedConfirmModal />
+                <Toaster richColors position="bottom-right" />
+              </TooltipProvider>
+            </PreferencesProvider>
+          </SmoothScroll>
+        </ThemeProvider>
       </body>
     </html>
   );

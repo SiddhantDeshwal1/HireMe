@@ -125,7 +125,7 @@ export default function ProfileDashboardPage() {
     };
   }, [currentUser]);
 
-  const handleFieldChange = (field: keyof UserProfileDashboard, val: any) => {
+  const handleFieldChange = <K extends keyof UserProfileDashboard>(field: K, val: UserProfileDashboard[K]) => {
     setProfile((prev) => ({ ...prev, [field]: val }));
   };
 
@@ -641,8 +641,8 @@ export default function ProfileDashboardPage() {
                   onChange={(e) => handleFieldChange('visaSponsorship', e.target.value)}
                   className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
                 >
-                  <option value="No">No, I do not require sponsorship</option>
-                  <option value="Yes">Yes, I will require sponsorship now or in the future</option>
+                  <option value="No" className="bg-card text-foreground">No, I do not require sponsorship</option>
+                  <option value="Yes" className="bg-card text-foreground">Yes, I will require sponsorship now or in the future</option>
                 </select>
               </div>
 
@@ -653,8 +653,8 @@ export default function ProfileDashboardPage() {
                   onChange={(e) => handleFieldChange('governmentEmployee', e.target.value)}
                   className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
                 >
-                  <option value="No">No, never a government employee</option>
-                  <option value="Yes">Yes, currently or previously a public employee</option>
+                  <option value="No" className="bg-card text-foreground">No, never a government employee</option>
+                  <option value="Yes" className="bg-card text-foreground">Yes, currently or previously a public employee</option>
                 </select>
               </div>
 
@@ -665,9 +665,9 @@ export default function ProfileDashboardPage() {
                   onChange={(e) => handleFieldChange('militaryVeteranStatus', e.target.value)}
                   className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
                 >
-                  <option value="I am not a protected veteran">I am not a protected veteran</option>
-                  <option value="I identify as one or more classifications of protected veteran">I identify as one or more classifications of protected veteran</option>
-                  <option value="I do not wish to self-identify">I do not wish to self-identify</option>
+                  <option value="I am not a protected veteran" className="bg-card text-foreground">I am not a protected veteran</option>
+                  <option value="I identify as one or more classifications of protected veteran" className="bg-card text-foreground">I identify as one or more classifications of protected veteran</option>
+                  <option value="I do not wish to self-identify" className="bg-card text-foreground">I do not wish to self-identify</option>
                 </select>
               </div>
             </div>
@@ -691,10 +691,10 @@ export default function ProfileDashboardPage() {
                   onChange={(e) => handleFieldChange('gender', e.target.value)}
                   className="w-full h-11 px-3 text-xs sm:text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
                 >
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Non-Binary">Non-Binary / Gender Diverse</option>
-                  <option value="Prefer not to say">Prefer not to say</option>
+                  <option value="Male" className="bg-card text-foreground">Male</option>
+                  <option value="Female" className="bg-card text-foreground">Female</option>
+                  <option value="Non-Binary" className="bg-card text-foreground">Non-Binary / Gender Diverse</option>
+                  <option value="Prefer not to say" className="bg-card text-foreground">Prefer not to say</option>
                 </select>
               </div>
 
@@ -705,12 +705,12 @@ export default function ProfileDashboardPage() {
                   onChange={(e) => handleFieldChange('raceEthnicity', e.target.value)}
                   className="w-full h-11 px-3 text-xs sm:text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
                 >
-                  <option value="Asian">Asian</option>
-                  <option value="Black or African American">Black or African American</option>
-                  <option value="Hispanic or Latino">Hispanic or Latino</option>
-                  <option value="White">White / Caucasian</option>
-                  <option value="Two or More Races">Two or More Races</option>
-                  <option value="Decline to self-identify">Decline to self-identify</option>
+                  <option value="Asian" className="bg-card text-foreground">Asian</option>
+                  <option value="Black or African American" className="bg-card text-foreground">Black or African American</option>
+                  <option value="Hispanic or Latino" className="bg-card text-foreground">Hispanic or Latino</option>
+                  <option value="White" className="bg-card text-foreground">White / Caucasian</option>
+                  <option value="Two or More Races" className="bg-card text-foreground">Two or More Races</option>
+                  <option value="Decline to self-identify" className="bg-card text-foreground">Decline to self-identify</option>
                 </select>
               </div>
 
@@ -721,9 +721,9 @@ export default function ProfileDashboardPage() {
                   onChange={(e) => handleFieldChange('disabilityStatus', e.target.value)}
                   className="w-full h-11 px-3 text-xs sm:text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
                 >
-                  <option value="No, I do not have a disability">No, I do not have a disability</option>
-                  <option value="Yes, I have a disability">Yes, I have a disability</option>
-                  <option value="Prefer not to say">Prefer not to say</option>
+                  <option value="No, I do not have a disability" className="bg-card text-foreground">No, I do not have a disability</option>
+                  <option value="Yes, I have a disability" className="bg-card text-foreground">Yes, I have a disability</option>
+                  <option value="Prefer not to say" className="bg-card text-foreground">Prefer not to say</option>
                 </select>
               </div>
             </div>
@@ -865,7 +865,7 @@ export default function ProfileDashboardPage() {
                     <button
                       type="button"
                       onClick={() => handleRemoveSkill(skill)}
-                      className="text-violet-400 hover:text-violet-700 dark:hover:text-white"
+                      className="text-violet-500 dark:text-violet-400 hover:text-violet-800 dark:hover:text-white transition-colors"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>

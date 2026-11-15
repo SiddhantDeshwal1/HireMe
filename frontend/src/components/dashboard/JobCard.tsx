@@ -9,16 +9,18 @@ import {
   Clock,
   Sparkles,
   Bookmark,
-  CheckCircle2,
   ArrowRight,
   Flame,
   Zap,
+  Check,
+  Briefcase,
 } from 'lucide-react';
 import { JobPosting } from '@/types/job';
 import { usePreferences } from '@/context/PreferencesContext';
-import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
+import { formatExperienceRange, formatWorkArrangement, formatEmploymentType } from '@/lib/experience';
+import { formatSalary } from '@/lib/currency';
 
 interface JobCardProps {
   job: JobPosting;
@@ -29,27 +31,8 @@ export function JobCard({ job }: JobCardProps) {
   const { isJobSaved, toggleSaveJob, currency } = usePreferences();
   const saved = isJobSaved(job.id);
 
-  // Currency Formatter
-  const formattedSalary = () => {
-    if (!job.salary.min) return null;
-    const isHourly = job.salary.interval === 'hourly';
-
-    if (currency === 'INR') {
-      const minINR = isHourly ? job.salary.min * 2000 * 85 : job.salary.min * 85;
-      const maxINR = job.salary.max ? (isHourly ? job.salary.max * 2000 * 85 : job.salary.max * 85) : minINR;
-      const lpaMin = (minINR / 100000).toFixed(1);
-      const lpaMax = (maxINR / 100000).toFixed(1);
-      return `₹${lpaMin} - ₹${lpaMax} LPA`;
-    }
-
-    // USD default
-    if (isHourly) {
-      return `$${job.salary.min} - $${job.salary.max || job.salary.min}/hr`;
-    }
-    const kMin = Math.round(job.salary.min / 1000);
-    const kMax = Math.round((job.salary.max || job.salary.min) / 1000);
-    return `$${kMin}k - $${kMax}k`;
-  };
+  // Formatted Salary
+  const salaryDisplay = formatSalary(job.salary, currency);
 
   // Format posted date into relative time ("2 days ago", "Just now") + exact date ("Oct 3, 2026")
   const formattedPostedTime = () => {
@@ -135,7 +118,7 @@ export function JobCard({ job }: JobCardProps) {
             {/* Left Info */}
             <div className="flex items-start gap-4 flex-1 min-w-0">
               {/* Company Logo Image */}
-              <div className="w-16 h-16 rounded-2xl bg-secondary/80 border border-border flex items-center justify-center p-2.5 shrink-0 shadow-sm overflow-hidden group-hover:scale-105 transition-transform">
+              <div className="w-16 h-16 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2.5 shrink-0 shadow-xs overflow-hidden group-hover:scale-105 transition-transform">
                 <img
                   src={compLogo}
                   alt={canonicalName}
@@ -161,18 +144,6 @@ export function JobCard({ job }: JobCardProps) {
                     {job.title}
                   </h3>
 
-                  {job.company.isVerified && (
-                    <Badge variant="outline" className="text-xs px-2.5 py-0.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-bold gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Verified
-                    </Badge>
-                  )}
-
-                  {job.officialJobId && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-secondary/90 text-muted-foreground border border-border text-xs font-mono font-bold tracking-tight">
-                      ID: #{job.officialJobId}
-                    </span>
-                  )}
-
                   {renderResumeMatchBadge()}
                 </div>
 
@@ -188,17 +159,24 @@ export function JobCard({ job }: JobCardProps) {
                     {job.workSetup === 'remote' ? '100% Remote' : (job.location.city ? `${job.location.city}, ${job.location.country}` : job.location.country)}
                   </span>
 
-                  <span className="capitalize px-2.5 py-1 rounded-xl bg-secondary text-xs sm:text-sm font-bold text-foreground">
-                    {job.workSetup}
+                  <span className="px-2.5 py-1 rounded-xl bg-secondary text-xs sm:text-sm font-bold text-foreground">
+                    {formatWorkArrangement(job.workSetup)}
                   </span>
 
-                  <span className="capitalize px-2.5 py-1 rounded-xl bg-secondary text-xs sm:text-sm font-bold text-foreground">
-                    {job.jobType}
+                  <span className="px-2.5 py-1 rounded-xl bg-secondary text-xs sm:text-sm font-bold text-foreground">
+                    {formatEmploymentType(job.jobType)}
                   </span>
 
-                  <span className="capitalize px-2.5 py-1 rounded-xl bg-secondary text-xs sm:text-sm font-bold text-foreground">
-                    {job.experienceLevel} Level
+                  <span className="px-2.5 py-1 rounded-xl bg-secondary text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5" title={`Experience: ${formatExperienceRange(job)}`}>
+                    <Briefcase className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                    <span>{formatExperienceRange(job)}</span>
                   </span>
+
+                  {(job.studentEligible || job.studentFriendly) && (
+                    <span className="px-2.5 py-1 rounded-xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-xs">
+                      {job.studentEligible ? '🎓 Student Eligible' : '🎓 Early Career'}
+                    </span>
+                  )}
 
                   {postedInfo && (
                     <span className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground">
@@ -243,17 +221,13 @@ export function JobCard({ job }: JobCardProps) {
               </div>
 
               {/* Salary Badge */}
-              <div className="pt-1">
-                {formattedSalary() ? (
+              {salaryDisplay && (
+                <div className="pt-1">
                   <span className="text-base sm:text-lg font-mono font-black text-emerald-600 dark:text-emerald-400 tracking-tight">
-                    {formattedSalary()}
+                    {salaryDisplay}
                   </span>
-                ) : (
-                  <span className="text-xs sm:text-sm px-3 py-1 rounded-xl bg-secondary/80 text-muted-foreground font-bold">
-                    Competitive Rate
-                  </span>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -274,7 +248,7 @@ export function JobCard({ job }: JobCardProps) {
                         : 'bg-secondary text-foreground group-hover:border-border/80'
                     }`}
                   >
-                    {isMatched && <span className="mr-1">✓</span>}
+                    {isMatched && <Check className="w-3 h-3 mr-1 inline-block shrink-0 stroke-[2.5]" />}
                     {skill}
                   </span>
                 );

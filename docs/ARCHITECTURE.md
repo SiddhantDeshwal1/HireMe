@@ -72,13 +72,17 @@ HireMe is a personalized, high-performance job aggregator that crawls career por
 │
 ├── backend/                        # FastAPI REST API & Ingestion Engine
 │   ├── main.py                     # API router & endpoint definitions
-│   ├── database.py                 # SQLite schema, indexing & dedup
+│   ├── auth.py                     # JWT token issuance, bcrypt hashing & auth dependencies
+│   ├── database.py                 # SQLite WAL & PostgreSQL schema, indexing & dedup
 │   ├── worker.py                   # Background scraper daemon & telemetry
 │   ├── filters.py                  # Cursor-based pagination & query filtering
-│   ├── cache.py                    # In-memory query cache with TTL
+│   ├── cache.py                    # Dual-mode query cache (Redis & In-Memory TTL)
+│   ├── notifications.py            # Discord/Telegram webhook alert dispatcher
 │   ├── resume_analyzer.py          # PyPDF extraction & skill analysis
 │   ├── requirements.txt            # Python dependencies
-│   ├── models/job.py               # NormalizedJob dataclass
+│   ├── models/
+│   │   ├── job.py                  # NormalizedJob dataclass
+│   │   └── user.py                 # User, Token, and Webhook Pydantic models
 │   ├── scrapers/                   # Modular company scrapers (BaseScraper)
 │   │   ├── base.py                 # Abstract base class & search filters
 │   │   ├── amazon_scraper.py       # Amazon Jobs adapter (WAF/CSRF)
@@ -87,9 +91,22 @@ HireMe is a personalized, high-performance job aggregator that crawls career por
 │   │   ├── meta_scraper.py         # Meta Careers adapter
 │   │   ├── netflix_scraper.py      # Netflix Careers adapter
 │   │   ├── uber_scraper.py         # Uber Careers adapter
-│   │   └── rubrik_scraper.py       # Rubrik Careers adapter
+│   │   ├── rubrik_scraper.py       # Rubrik Careers adapter
+│   │   ├── greenhouse_scraper.py   # Generic Greenhouse ATS board adapter
+│   │   ├── lever_scraper.py        # Generic Lever ATS board adapter
+│   │   └── workday_scraper.py      # Generic Workday Jobs adapter
+│   ├── tests/                      # Automated pytest suite (Scrapers, Auth, Alerts, DB)
+│   ├── Dockerfile                  # Production multi-stage backend container
 │   ├── media/logos/                # Brand logo assets served via /logos
 │   └── sites/
+│       ├── links.txt               # Active tracked career URLs
+│       └── new_links.txt           # Pending URL queue
+│
+├── frontend/                       # Next.js 16 Web Application
+│   ├── Dockerfile                  # Production multi-stage frontend container
+│   └── src/
+│
+├── docker-compose.yml              # Production orchestration (FastAPI, Next.js, Postgres 16, Redis 7)
 │       ├── links.txt               # Active tracked career URLs
 │       └── new_links.txt           # Pending URL queue
 │

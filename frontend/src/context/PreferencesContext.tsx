@@ -4,16 +4,32 @@ import React, { createContext, useContext, useEffect, useState, useSyncExternalS
 import { AuthUser, Currency, UserPreferences, UserProfile } from '@/types/job';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
-  targetRoles: ['Frontend Engineer', 'Full Stack Developer', 'Software Engineer'],
-  experienceLevels: ['senior', 'mid'],
-  workSetups: ['remote', 'hybrid'],
-  jobTypes: ['full-time'],
-  preferredLocations: ['Worldwide', 'United States', 'India'],
-  minSalary: 120000,
+  targetRoles: [
+    'Frontend Engineer',
+    'Full Stack Developer',
+    'Software Engineer',
+    'Backend Engineer',
+    'Platform / DevOps Engineer',
+    'AI / ML Engineer',
+  ],
+  experienceLevels: ['entry', 'mid', 'senior'],
+  workSetups: ['remote', 'hybrid', 'on-site'],
+  jobTypes: ['full-time', 'internship', 'contract'],
+  preferredLocations: ['Worldwide', 'United States', 'India', 'Europe', 'Remote'],
+  minSalary: 0,
   currency: 'USD',
-  primaryTechStack: ['TypeScript', 'React', 'Next.js', 'Python', 'Go'],
+  primaryTechStack: [
+    'TypeScript',
+    'React',
+    'Next.js',
+    'Node.js',
+    'Python',
+    'Go',
+    'Tailwind CSS',
+    'PostgreSQL',
+  ],
   remoteOnly: false,
-  maxPostingAgeDays: 14,
+  maxPostingAgeDays: 30,
   strictMatching: false,
 };
 
@@ -82,7 +98,7 @@ interface PreferencesContextType {
   currency: Currency;
   isAuthModalOpen: boolean;
   isHydrated: boolean;
-  setCurrency: (c: Currency) => void;
+  setCurrency: (c: Currency | string) => void;
   openAuthModal: () => void;
   closeAuthModal: () => void;
   login: (user: AuthUser) => void;
@@ -110,18 +126,20 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
 
   useEffect(() => {
-    try {
-      const storedAuth = localStorage.getItem(AUTH_KEY);
-      if (storedAuth) {
-        setCurrentUser(JSON.parse(storedAuth));
-      } else {
-        // Trigger login popup on startup for unauthenticated visitors
+    queueMicrotask(() => {
+      try {
+        const storedAuth = localStorage.getItem(AUTH_KEY);
+        if (storedAuth) {
+          setCurrentUser(JSON.parse(storedAuth));
+        } else {
+          // Trigger login popup on startup for unauthenticated visitors
+          setIsAuthModalOpen(true);
+        }
+      } catch {
         setIsAuthModalOpen(true);
       }
-    } catch {
-      setIsAuthModalOpen(true);
-    }
-    setIsHydrated(true);
+      setIsHydrated(true);
+    });
   }, []);
 
   const saveToStorage = (updated: UserProfile) => {
@@ -163,8 +181,8 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     setIsAuthModalOpen(true);
   };
 
-  const setCurrency = (c: Currency) => {
-    updatePreferences({ currency: c });
+  const setCurrency = (c: Currency | string) => {
+    updatePreferences({ currency: (c?.toString().toUpperCase() || 'USD') as Currency });
   };
 
   const updatePreferences = (newPrefs: Partial<UserPreferences>) => {

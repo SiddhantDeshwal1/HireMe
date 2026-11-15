@@ -1,0 +1,81 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: hireme-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - DATABASE_URL=postgresql://hireme:hireme_password@postgres:5432/hireme_db
+      - REDIS_URL=redis://redis:6379/0
+      - JWT_SECRET=hireme_production_super_secret_jwt_2026
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - hireme-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: hireme-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
+    depends_on:
+      - backend
+    networks:
+      - hireme-network
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: hireme-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=hireme
+      - POSTGRES_PASSWORD=hireme_password
+      - POSTGRES_DB=hireme_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hireme -d hireme_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hireme-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: hireme-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hireme-network
+
+networks:
+  hireme-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:

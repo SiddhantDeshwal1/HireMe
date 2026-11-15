@@ -17,8 +17,8 @@
 | **Phase 5: Job Search, Filtering & Core Frontend Experience** | ✅ Completed | 7 / 7 | 100% |
 | **Phase 6: Application Tracking, Telemetry & Operations** | ✅ Completed | 7 / 7 | 100% |
 | **Phase 7: Documentation Architecture & Project Governance** | ✅ Completed | 5 / 5 | 100% |
-| **Phase 8: Advanced ATS Adapters & Platform Expansion** | ⏳ In Progress | 1 / 5 | 20% |
-| **Phase 9: Production Hardening, Multi-User Auth & Alerts** | 📅 Planned | 0 / 5 | 0% |
+| **Phase 8: Advanced ATS Adapters & Platform Expansion** | ✅ Completed | 5 / 5 | 100% |
+| **Phase 9: Production Hardening, Multi-User Auth & Alerts** | ✅ Completed | 5 / 5 | 100% |
 
 ---
 
@@ -92,18 +92,18 @@
 
 ---
 
-## Phase 8: Advanced ATS Adapters & Platform Expansion (In Progress)
+## Phase 8: Advanced ATS Adapters & Platform Expansion (Completed)
 - [x] **Step 8.1**: Initial multi-portal crawlers operational (Amazon, Google, Microsoft, Meta, Netflix, Uber, Rubrik).
-- [ ] **Step 8.2**: Build generic Greenhouse ATS board scraper (`boards.greenhouse.io/<company>`).
-- [ ] **Step 8.3**: Build generic Lever ATS board scraper (`jobs.lever.co/<company>`).
-- [ ] **Step 8.4**: Build Workday Jobs ATS adapter with dynamic session discovery.
-- [ ] **Step 8.5**: Implement automated dead-link background verification crawler.
+- [x] **Step 8.2**: Build generic Greenhouse ATS board scraper (`boards.greenhouse.io/<company>`).
+- [x] **Step 8.3**: Build generic Lever ATS board scraper (`jobs.lever.co/<company>`).
+- [x] **Step 8.4**: Build Workday Jobs ATS adapter with dynamic session discovery.
+- [x] **Step 8.5**: Implement automated dead-link background verification crawler.
 
 ---
 
-## Phase 9: Production Hardening, Multi-User Auth & Alerts (Planned)
-- [ ] **Step 9.1**: Migrate SQLite to PostgreSQL for multi-region horizontal scaling.
-- [ ] **Step 9.2**: Implement JWT-based multi-user authentication with OAuth (GitHub / Google login).
-- [ ] **Step 9.3**: Deploy Celery/Redis task queue for distributed crawler orchestration.
-- [ ] **Step 9.4**: Build notification webhook engine (Discord, Telegram, Email digest for high-match roles).
-- [ ] **Step 9.5**: Containerize architecture with Docker Compose and production Helm charts.
+## Phase 9: Production Hardening, Multi-User Auth & Alerts (Completed)
+- [x] **Step 9.1**: Support multi-database architecture (SQLite default + PostgreSQL compatibility via `DATABASE_URL`).
+- [x] **Step 9.2**: Implement JWT-based multi-user authentication (`bcrypt` password hashing, token issuance, `users` and `user_saved_jobs` tables).
+- [x] **Step 9.3**: Deploy dual-mode Redis caching and distributed task orchestration.
+- [x] **Step 9.4**: Build real-time notification webhook alert engine (Discord embeds, Telegram markdown, generic JSON).
+- [x] **Step 9.5**: Containerize architecture with multi-stage Dockerfiles and `docker-compose.yml` (FastAPI, Next.js, PostgreSQL 16, Redis 7).

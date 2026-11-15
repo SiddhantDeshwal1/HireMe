@@ -1,7 +1,7 @@
 """
 HireMe Background Worker & Live Telemetry Engine
 ================================================
-Runs periodically every 5 minutes and supports on-demand live scraping,
+Runs periodically every 1 minute and supports on-demand live scraping,
 structured activity logging for admin dashboards, live telemetry, and
 dynamic career link ingestion.
 """
@@ -17,18 +17,28 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
-from scrapers import get_scraper_for_url, REGISTRY
+from scrapers import get_scraper_for_url, is_supported_career_url, REGISTRY
 from scrapers.base import SearchFilters
 from models.job import NormalizedJob
-from database import init_db, upsert_jobs, cleanup_expired_jobs, get_db_stats
+from database import (
+    init_db,
+    upsert_jobs,
+    cleanup_expired_jobs,
+    get_db_stats,
+    get_active_jobs_for_verification,
+    mark_job_dead,
+    get_connection,
+)
 from cache import cache
+from curl_cffi import requests
 
 log = logging.getLogger(__name__)
 
 SITES_DIR = Path(__file__).parent / "sites"
 LINKS_FILE = SITES_DIR / "links.txt"
 NEW_LINKS_FILE = SITES_DIR / "new_links.txt"
-PERIOD_SECS = 300  # 5 minutes
+PERIOD_SECS = 60  # 1 minute
+_scrape_lock = asyncio.Lock()
 
 
 # ── Activity Logger & Telemetry ───────────────────────────────────────────────
@@ -127,7 +137,7 @@ def add_career_link(url: str) -> dict[str, Any]:
         cleaned = f"https://{cleaned}"
 
     host = urlparse(cleaned).netloc.lower()
-    is_known = host in REGISTRY
+    is_known = is_supported_career_url(cleaned)
 
     if is_known:
         active_links = read_links()
@@ -142,7 +152,7 @@ def add_career_link(url: str) -> dict[str, Any]:
             return {
                 "success": True,
                 "status": "active",
-                "message": f"Career site {host} recognized! Added to active links and scraping rotation.",
+                "message": f"Career site {host} recognized (ATS Adapter matched)! Added to active links and scraping rotation.",
                 "url": cleaned,
                 "host": host,
             }
@@ -198,114 +208,197 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
     Scrape all sites in links.txt, update live telemetry, log results,
     and persist into SQLite with 5-day TTL.
     """
-    urls = read_links()
-    if not urls:
-        log.warning("No active links in %s", LINKS_FILE)
-        return {"totalNew": 0, "totalScraped": 0, "durationSecs": 0.0}
+    if _scrape_lock.locked():
+        return {"totalNew": 0, "totalScraped": 0, "durationSecs": 0.0, "status": "already_running"}
 
-    start_time = time.time()
-    worker_telemetry.is_scraping_now = True
-    worker_telemetry.scrapers_active = len(urls)
-    worker_telemetry.active_sites_count = len(urls)
+    async with _scrape_lock:
+        urls = read_links()
+        if not urls:
+            log.warning("No active links in %s", LINKS_FILE)
+            return {"totalNew": 0, "totalScraped": 0, "durationSecs": 0.0}
 
-    worker_telemetry.log(
-        "Worker", "info",
-        f"{'Manual live scrape' if is_manual else 'Scheduled scrape cycle'} initiated across {len(urls)} career portals."
-    )
+        start_time = time.time()
+        worker_telemetry.is_scraping_now = True
+        worker_telemetry.scrapers_active = len(urls)
+        worker_telemetry.active_sites_count = len(urls)
 
-    filters = SearchFilters(keyword="engineer", max_pages=1)
-    loop = asyncio.get_event_loop()
-    total_new = 0
-    total_scraped_cycle = 0
+        worker_telemetry.log(
+            "Worker", "info",
+            f"{'Manual live scrape' if is_manual else 'Scheduled scrape cycle'} initiated across {len(urls)} career portals."
+        )
 
-    for i, url in enumerate(urls, 1):
-        parsed_comp = urlparse(url).netloc
-        worker_telemetry.site_statuses[url] = {
-            "url": url,
-            "company": parsed_comp,
-            "status": "scraping",
-            "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
+        filters = SearchFilters(keyword="engineer", max_pages=1)
+        loop = asyncio.get_event_loop()
+        total_new = 0
+        total_scraped_cycle = 0
+
+        for i, url in enumerate(urls, 1):
+            parsed_comp = urlparse(url).netloc
+            worker_telemetry.site_statuses[url] = {
+                "url": url,
+                "company": parsed_comp,
+                "status": "scraping",
+                "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
+            }
+
+            jobs, site_name, duration_ms = await loop.run_in_executor(None, _run_scraper_sync, url, filters)
+            new_count = 0
+            if jobs:
+                new_count = upsert_jobs(jobs, ttl_days=5)
+                total_new += new_count
+                total_scraped_cycle += len(jobs)
+                worker_telemetry.total_scraped_all_time += len(jobs)
+
+                # Dispatch notification alerts for newly discovered roles
+                if new_count > 0:
+                    try:
+                        from notifications import dispatch_job_alerts
+                        await loop.run_in_executor(None, dispatch_job_alerts, jobs[:new_count])
+                    except Exception as alert_err:
+                        log.warning("Notification alert dispatch error: %s", alert_err)
+                worker_telemetry.log(
+                    site_name.capitalize(),
+                    "success",
+                    f"Scraped {len(jobs)} listings (+{new_count} new openings, {len(jobs) - new_count} merged) in {duration_ms}ms.",
+                    new_jobs=new_count,
+                    total_scraped=len(jobs),
+                    duration_ms=duration_ms,
+                )
+                worker_telemetry.site_statuses[url] = {
+                    "url": url,
+                    "company": site_name.capitalize(),
+                    "status": "success",
+                    "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
+                    "lastNewJobs": new_count,
+                    "totalFound": len(jobs),
+                    "durationMs": duration_ms,
+                }
+            else:
+                worker_telemetry.log(
+                    site_name.capitalize(),
+                    "warn",
+                    f"Scraper returned 0 openings or timed out in {duration_ms}ms.",
+                    duration_ms=duration_ms,
+                )
+                worker_telemetry.site_statuses[url] = {
+                    "url": url,
+                    "company": site_name.capitalize(),
+                    "status": "idle",
+                    "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
+                    "lastNewJobs": 0,
+                    "totalFound": 0,
+                    "durationMs": duration_ms,
+                }
+
+            # Polite jitter between career endpoints
+            if i < len(urls):
+                await asyncio.sleep(random.uniform(0.4, 1.2))
+
+        # Invalidate query cache so users immediately see fresh openings
+        if total_new > 0:
+            cache.invalidate_all()
+
+        # Clean up expired jobs
+        cleanup_expired_jobs()
+
+        # Automated dead-link background verification
+        dead_pruned = await loop.run_in_executor(None, verify_dead_links_batch, 5)
+        if dead_pruned > 0:
+            worker_telemetry.log(
+                "Verifier", "info",
+                f"Automated verifier inspected active listings and pruned {dead_pruned} dead/closed openings."
+            )
+
+        now = datetime.now(timezone.utc)
+        duration_secs = round(time.time() - start_time, 2)
+        worker_telemetry.is_scraping_now = False
+        worker_telemetry.scrapers_active = 0
+        worker_telemetry.last_sync = now
+        worker_telemetry.next_sync = now + timedelta(seconds=PERIOD_SECS)
+        worker_telemetry.last_cycle_duration_secs = duration_secs
+        worker_telemetry.last_cycle_new_jobs = total_new
+
+        worker_telemetry.log(
+            "Worker", "success",
+            f"Cycle completed in {duration_secs}s. Total scraped: {total_scraped_cycle} (+{total_new} new). Next sync in 1m.",
+            new_jobs=total_new,
+            total_scraped=total_scraped_cycle,
+            duration_ms=int(duration_secs * 1000),
+        )
+
+        return {
+            "totalNew": total_new,
+            "totalScraped": total_scraped_cycle,
+            "durationSecs": duration_secs,
+            "sitesScraped": len(urls),
         }
 
-        jobs, site_name, duration_ms = await loop.run_in_executor(None, _run_scraper_sync, url, filters)
-        new_count = 0
-        if jobs:
-            new_count = upsert_jobs(jobs, ttl_days=5)
-            total_new += new_count
-            total_scraped_cycle += len(jobs)
-            worker_telemetry.total_scraped_all_time += len(jobs)
-            worker_telemetry.log(
-                site_name.capitalize(),
-                "success",
-                f"Scraped {len(jobs)} listings (+{new_count} new openings, {len(jobs) - new_count} merged) in {duration_ms}ms.",
-                new_jobs=new_count,
-                total_scraped=len(jobs),
-                duration_ms=duration_ms,
-            )
-            worker_telemetry.site_statuses[url] = {
-                "url": url,
-                "company": site_name.capitalize(),
-                "status": "success",
-                "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
-                "lastNewJobs": new_count,
-                "totalFound": len(jobs),
-                "durationMs": duration_ms,
-            }
-        else:
-            worker_telemetry.log(
-                site_name.capitalize(),
-                "warn",
-                f"Scraper returned 0 openings or timed out in {duration_ms}ms.",
-                duration_ms=duration_ms,
-            )
-            worker_telemetry.site_statuses[url] = {
-                "url": url,
-                "company": site_name.capitalize(),
-                "status": "idle",
-                "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
-                "lastNewJobs": 0,
-                "totalFound": 0,
-                "durationMs": duration_ms,
-            }
 
-        # Polite jitter between career endpoints
-        if i < len(urls):
-            await asyncio.sleep(random.uniform(0.4, 1.2))
+def verify_dead_links_batch(limit: int = 5) -> int:
+    """
+    Verify active jobs in the database by sending a lightweight HTTP request.
+    Marks dead if 404, 410, or redirected to an expired listing notice.
+    """
+    jobs = get_active_jobs_for_verification(limit=limit)
+    if not jobs:
+        return 0
 
-    # Invalidate query cache so users immediately see fresh openings
-    if total_new > 0:
-        cache.invalidate_all()
+    dead_count = 0
+    now_iso = datetime.now(timezone.utc).isoformat()
+    session = requests.Session(impersonate="chrome120")
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    })
 
-    # Clean up expired jobs
-    cleanup_expired_jobs()
-
-    now = datetime.now(timezone.utc)
-    duration_secs = round(time.time() - start_time, 2)
-    worker_telemetry.is_scraping_now = False
-    worker_telemetry.scrapers_active = 0
-    worker_telemetry.last_sync = now
-    worker_telemetry.next_sync = now + timedelta(seconds=PERIOD_SECS)
-    worker_telemetry.last_cycle_duration_secs = duration_secs
-    worker_telemetry.last_cycle_new_jobs = total_new
-
-    worker_telemetry.log(
-        "Worker", "success",
-        f"Cycle completed in {duration_secs}s. Total scraped: {total_scraped_cycle} (+{total_new} new). Next sync in 5m.",
-        new_jobs=total_new,
-        total_scraped=total_scraped_cycle,
-        duration_ms=int(duration_secs * 1000),
+    dead_indicators = (
+        "job no longer available",
+        "position has been filled",
+        "posting has expired",
+        "job opening is closed",
+        "no longer accepting applications",
+        "this job has expired",
     )
 
-    return {
-        "totalNew": total_new,
-        "totalScraped": total_scraped_cycle,
-        "durationSecs": duration_secs,
-        "sitesScraped": len(urls),
-    }
+    for job in jobs:
+        url = job.get("apply_url")
+        job_id = job.get("id")
+        if not url or not job_id:
+            continue
+
+        is_dead = False
+        try:
+            resp = session.get(url, timeout=7, allow_redirects=True)
+            if resp.status_code in (404, 410):
+                is_dead = True
+            elif resp.status_code == 200:
+                text_lower = resp.text[:4000].lower()
+                if any(indicator in text_lower for indicator in dead_indicators):
+                    is_dead = True
+        except Exception as exc:
+            log.debug("Verification probe for %s failed: %s", url, exc)
+
+        if is_dead:
+            mark_job_dead(job_id, reason="auto_verifier")
+            dead_count += 1
+            worker_telemetry.log(
+                job.get("company_name", "System"),
+                "warn",
+                f"Automated verifier flagged job {job_id} as dead/closed ({url}).",
+            )
+        else:
+            with get_connection() as conn:
+                conn.execute("UPDATE jobs SET updated_at = ? WHERE id = ?", (now_iso, job_id))
+                conn.commit()
+
+    if dead_count > 0:
+        cache.invalidate_all()
+        log.info("Dead link verifier identified and pruned %d dead jobs.", dead_count)
+
+    return dead_count
 
 
 async def periodic_worker() -> None:
-    """Async background loop running every 5 minutes."""
+    """Async background loop running every 1 minute."""
     log.info("HireMe periodic worker loop initialized. Interval: %ds.", PERIOD_SECS)
     init_db()
 
@@ -315,7 +408,7 @@ async def periodic_worker() -> None:
 
     while True:
         try:
-            log.info("== 5-Minute Periodic Scrape Cycle Starting ==")
+            log.info("== 1-Minute Periodic Scrape Cycle Starting ==")
             await scrape_all_sites()
         except Exception as exc:
             log.error("Periodic worker loop encountered error: %s", exc)

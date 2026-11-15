@@ -1,14 +1,21 @@
 export type WorkSetup = 'remote' | 'hybrid' | 'on-site';
 export type JobType = 'full-time' | 'contract' | 'internship' | 'part-time';
 export type ExperienceLevel = 'entry' | 'mid' | 'senior' | 'lead' | 'executive';
-export type Currency = 'USD' | 'INR';
+
+export type SupportedCurrency = 'USD' | 'EUR' | 'GBP' | 'INR' | 'CAD' | 'AUD' | 'SGD' | string;
+export type Currency = SupportedCurrency;
+export type DegreeType = 'Pursuing degree' | 'Associate' | 'Bachelors' | 'Masters' | 'Ph.D.';
+export type GraduationBatch = '2024' | '2025' | '2026' | '2027' | '2028+';
+export type EmploymentType = 'Full-time' | 'Part-time' | 'Temporary' | 'Intern';
+export type WorkArrangement = 'Remote' | 'Hybrid' | 'Onsite';
 
 export interface SalaryRange {
   min: number | null;
   max: number | null;
   currency: string;
-  interval: 'yearly' | 'monthly' | 'hourly';
+  interval: 'yearly' | 'monthly' | 'hourly' | string;
   isEstimated: boolean;
+  isPayDisclosed?: boolean;
 }
 
 export interface JobSource {
@@ -56,6 +63,25 @@ export interface JobPosting {
   resumeMatchLevel?: string;
   matchedResumeSkills?: string[];
   officialJobId?: string;
+  minExperience?: number | null;
+  maxExperience?: number | null;
+  min_experience?: number | null;
+  max_experience?: number | null;
+  minExp?: number | null;
+  maxExp?: number | null;
+  minYears?: number | null;
+  maxYears?: number | null;
+  experienceYears?: number | null;
+  experienceRange?: string;
+  studentEligible?: boolean;
+  isStudentEligible?: boolean;
+  studentFriendly?: boolean;
+  targetGraduationYears?: number[] | string[];
+  graduationYears?: number[] | string[];
+  acceptedDegrees?: DegreeType[];
+  degreeRequirements?: string[];
+  employmentType?: EmploymentType;
+  workArrangement?: WorkArrangement;
 }
 
 export interface UserPreferences {
@@ -149,6 +175,29 @@ export interface JobFilters {
   companies?: string[];
   matchResume?: boolean;
   resumeSkills?: string[];
+  experienceRange?: [number, number];
+  minExperience?: number;
+  maxExperience?: number;
+  includeUnmentionedExp?: boolean;
+  isStudent?: boolean;
+  studentCriteriaOptional?: boolean;
+  studentOptional?: boolean;
+  strictStudentMatching?: boolean;
+  graduationYears?: GraduationBatch[] | string[];
+  gradYears?: number[] | string[];
+  degrees?: DegreeType[] | string[];
+  maxSalary?: number;
+  currency?: SupportedCurrency;
+  selectedCurrency?: SupportedCurrency;
+  includeNoSalary?: boolean;
+  includePayNotMentioned?: boolean;
+  includeUnmentionedSalary?: boolean;
+  locations?: string[];
+  remoteEligible?: boolean;
+  skills?: string[];
+  organisations?: string[];
+  employmentTypes?: EmploymentType[] | string[];
+  workArrangements?: WorkArrangement[] | string[];
 }
 
 export interface PaginationDetails {

@@ -23,6 +23,44 @@ class SearchFilters:
     min_salary: int = 0
     sort_by: str = "relevant"      # 'relevant' | 'newest' | 'salary'
     max_pages: int = 2
+    min_experience: float | None = None
+    max_experience: float | None = None
+    min_exp: float | None = None
+    max_exp: float | None = None
+    is_student: bool = False
+    graduation_year: int | None = None
+    graduation_years: list[int] = field(default_factory=list)
+    strict_mode: bool = False
+    strict_student_matching: bool = False
+    currency: str = "USD"
+    include_unmentioned_salary: bool = True
+    preferred_locations: list[str] = field(default_factory=list)
+    locations: list[str] = field(default_factory=list)
+    remote_eligible: bool | None = None
+
+    def __post_init__(self):
+        if self.min_exp is None and self.min_experience is not None:
+            self.min_exp = self.min_experience
+        elif self.min_experience is None and self.min_exp is not None:
+            self.min_experience = self.min_exp
+
+        if self.max_exp is None and self.max_experience is not None:
+            self.max_exp = self.max_experience
+        elif self.max_experience is None and self.max_exp is not None:
+            self.max_experience = self.max_exp
+
+        if self.strict_mode:
+            self.strict_student_matching = True
+        elif self.strict_student_matching:
+            self.strict_mode = True
+
+        if self.graduation_year is not None and not self.graduation_years:
+            self.graduation_years = [self.graduation_year]
+
+        if self.preferred_locations and not self.locations:
+            self.locations = list(self.preferred_locations)
+        elif self.locations and not self.preferred_locations:
+            self.preferred_locations = list(self.locations)
 
 
 @dataclass

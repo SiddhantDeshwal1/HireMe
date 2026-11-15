@@ -108,7 +108,7 @@ export function AppliedConfirmModal() {
 
           {/* Header */}
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-secondary/80 border border-border flex items-center justify-center p-2.5 shrink-0 shadow-xs">
+            <div className="w-12 h-12 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2 shrink-0 shadow-xs">
               <img
                 src={compLogo}
                 alt={canonicalName}

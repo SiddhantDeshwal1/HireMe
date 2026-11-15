@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import { Sparkles, Bookmark, Compass, Activity } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { ProfileDropdown } from '@/components/layout/ProfileDropdown';
+import { ThemeToggle } from './ThemeToggle';
 import { fetchAdminScraperStatus } from '@/lib/api';
 
 export function Navbar() {
@@ -60,17 +61,12 @@ export function Navbar() {
           >
             <Sparkles className="w-5 h-5" />
           </motion.div>
-          <div className="flex flex-col">
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-xl tracking-tight text-foreground">
-                HireMe
-              </span>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
-                PRO
-              </span>
-            </div>
-            <span className="text-[11px] text-muted-foreground font-medium hidden sm:inline">
-              Multi-Site Job Intelligence
+          <div className="flex items-center gap-1.5">
+            <span className="font-extrabold text-xl tracking-tight text-foreground">
+              HireMe
+            </span>
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
+              PRO
             </span>
           </div>
         </Link>
@@ -118,7 +114,8 @@ export function Navbar() {
         </nav>
 
         {/* Right Circle Profile Dropdown */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
           <ProfileDropdown />
         </div>
       </div>

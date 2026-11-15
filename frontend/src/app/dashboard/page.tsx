@@ -11,8 +11,10 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
-  Database,
   Building2,
+  MapPin,
+  GraduationCap,
+  Layers,
 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
 import {
@@ -30,7 +32,14 @@ import { JobCard } from "@/components/dashboard/JobCard";
 import { ZeroResultsEmptyState } from "@/components/dashboard/ZeroResultsEmptyState";
 import { LoadingFeedSkeleton } from "@/components/dashboard/LoadingFeedSkeleton";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+  SheetFooter,
+} from "@/components/ui/sheet";
 import { toast } from "sonner";
 
 /**
@@ -64,7 +73,7 @@ function DashboardContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { profile, currency } = usePreferences();
+  const { profile } = usePreferences();
 
   const [availableCompanies, setAvailableCompanies] = useState<CompanyOption[]>(
     [],
@@ -74,35 +83,119 @@ function DashboardContent() {
   // Initialize filters directly from URL search params (Requirement 2)
   const [filters, setFilters] = useState<JobFilters>(() => {
     const q = searchParams.get("search") || searchParams.get("q") || "";
-    const page = parseInt(searchParams.get("page") || "1") || 1;
-    const sort = (searchParams.get("sort") ||
+    const page = parseInt(searchParams.get("page") || "1", 10) || 1;
+    const sort = (searchParams.get("sort_by") ||
+      searchParams.get("sort") ||
       "relevant") as JobFilters["sortBy"];
     const date = (searchParams.get("date_posted") ||
       "all") as JobFilters["datePosted"];
 
-    const ws = searchParams.has("work_setup")
-      ? (searchParams
-          .get("work_setup")
-          ?.split(",")
+    const wsParam =
+      searchParams.get("work_arrangement") || searchParams.get("work_setup");
+    const ws = wsParam
+      ? (wsParam
+          .split(",")
+          .map((s) => s.trim())
           .filter(Boolean) as WorkSetup[])
       : profile.preferences.workSetups;
 
-    const jt = searchParams.has("job_type")
-      ? (searchParams.get("job_type")?.split(",").filter(Boolean) as JobType[])
+    const jtParam =
+      searchParams.get("employment_type") || searchParams.get("job_type");
+    const jt = jtParam
+      ? (jtParam
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean) as JobType[])
       : profile.preferences.jobTypes;
 
     const el = searchParams.has("experience_level")
       ? (searchParams
           .get("experience_level")
           ?.split(",")
+          .map((s) => s.trim())
           .filter(Boolean) as ExperienceLevel[])
       : profile.preferences.experienceLevels;
 
-    const ms = searchParams.has("min_salary")
-      ? parseInt(searchParams.get("min_salary") || "0")
-      : profile.preferences.minSalary;
+    // Experience range & unmentioned flag
+    const minExpParam = searchParams.get("min_exp");
+    const maxExpParam = searchParams.get("max_exp");
+    const parsedMinExp = minExpParam !== null ? parseInt(minExpParam, 10) : 0;
+    const parsedMaxExp = maxExpParam !== null ? parseInt(maxExpParam, 10) : 15;
+    const minExp = isNaN(parsedMinExp) ? 0 : parsedMinExp;
+    const maxExp = isNaN(parsedMaxExp) ? 15 : parsedMaxExp;
+    const expRange: [number, number] = [minExp, maxExp];
+    const includeUnmentionedExp =
+      searchParams.get("include_unmentioned_exp") === "true";
 
-    const comps = searchParams.get("company")?.split(",").filter(Boolean) || [];
+    // Student mode
+    const isStudent = searchParams.get("is_student") === "true";
+    const gradYearsRaw =
+      searchParams.get("grad_years") || searchParams.get("graduation_years");
+    const gradYears = gradYearsRaw
+      ? gradYearsRaw
+          .split(",")
+          .map((y) => y.trim())
+          .filter(Boolean)
+      : [];
+    const degrees = searchParams.get("degrees")
+      ? searchParams
+          .get("degrees")!
+          .split(",")
+          .map((d) => d.trim())
+          .filter(Boolean)
+      : [];
+    const studentOptional = searchParams.get("student_optional") === "true";
+    const strictStudentMatching = searchParams.has("strict_student_matching")
+      ? searchParams.get("strict_student_matching") === "true"
+      : !studentOptional;
+
+    // Salary range
+    const minSalaryParam = searchParams.get("min_salary");
+    const minSalary =
+      minSalaryParam !== null
+        ? parseInt(minSalaryParam, 10)
+        : (profile.preferences.minSalary || 0);
+    const maxSalaryParam = searchParams.get("max_salary");
+    const maxSalary =
+      maxSalaryParam !== null ? parseInt(maxSalaryParam, 10) : undefined;
+    const currency =
+      searchParams.get("currency") || profile.preferences.currency || "USD";
+    const includeNoSalary =
+      searchParams.get("include_no_salary") === "true" ||
+      searchParams.get("include_unmentioned_salary") === "true" ||
+      searchParams.get("include_pay_not_mentioned") === "true";
+
+    // Locations (capped at 4) & Remote
+    const rawLocations =
+      searchParams.get("locations") || searchParams.get("location");
+    const locations = rawLocations
+      ? rawLocations
+          .split(",")
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .slice(0, 4)
+      : [];
+    const remoteEligible = searchParams.get("remote_eligible") === "true";
+
+    // Skills & Organisations
+    const skillsParam = searchParams.get("skills");
+    const skills = skillsParam
+      ? skillsParam
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    const orgsParam =
+      searchParams.get("organisations") ||
+      searchParams.get("company") ||
+      searchParams.get("companies");
+    const organisations = orgsParam
+      ? orgsParam
+          .split(",")
+          .map((c) => c.trim())
+          .filter(Boolean)
+      : [];
+
     const matchProfile =
       searchParams.get("match_profile") === "true" ||
       searchParams.get("match_resume") === "true";
@@ -113,10 +206,32 @@ function DashboardContent() {
       workSetups: ws,
       jobTypes: jt,
       experienceLevels: el,
-      minSalary: ms,
+      minSalary: isNaN(minSalary) ? 0 : minSalary,
+      maxSalary:
+        maxSalary !== undefined && !isNaN(maxSalary) ? maxSalary : undefined,
+      currency,
+      selectedCurrency: currency,
+      includeNoSalary,
+      includePayNotMentioned: includeNoSalary,
+      includeUnmentionedSalary: includeNoSalary,
+      experienceRange: expRange,
+      minExperience: minExp,
+      maxExperience: maxExp,
+      includeUnmentionedExp,
+      isStudent,
+      gradYears,
+      graduationYears: gradYears,
+      degrees,
+      studentOptional,
+      studentCriteriaOptional: studentOptional,
+      strictStudentMatching,
+      locations,
+      remoteEligible,
+      skills,
+      organisations,
+      companies: organisations,
       sortBy: sort,
       page,
-      companies: comps,
       matchResume: matchProfile,
       resumeSkills: [],
     };
@@ -138,33 +253,120 @@ function DashboardContent() {
   useEffect(() => {
     const params = new URLSearchParams();
 
-    if (filters.searchQuery.trim()) {
+    // Query search
+    if (filters.searchQuery?.trim()) {
       params.set("search", filters.searchQuery.trim());
     }
+
+    // Pagination (only if > 1)
     if (filters.page > 1) {
       params.set("page", String(filters.page));
     }
-    if (filters.sortBy !== "relevant") {
-      params.set("sort", filters.sortBy);
+
+    // Sort (only if not default 'relevant')
+    if (filters.sortBy && filters.sortBy !== "relevant") {
+      params.set("sort_by", filters.sortBy);
     }
-    if (filters.datePosted !== "all") {
+
+    // Date posted (only if not 'all')
+    if (filters.datePosted && filters.datePosted !== "all") {
       params.set("date_posted", filters.datePosted);
     }
-    if (filters.workSetups.length > 0) {
+
+    // Work setups / arrangements
+    if (filters.workSetups && filters.workSetups.length > 0) {
       params.set("work_setup", filters.workSetups.join(","));
     }
-    if (filters.jobTypes.length > 0) {
+
+    // Job types / employment types
+    if (filters.jobTypes && filters.jobTypes.length > 0) {
       params.set("job_type", filters.jobTypes.join(","));
     }
-    if (filters.experienceLevels.length > 0) {
+
+    // Experience levels
+    if (filters.experienceLevels && filters.experienceLevels.length > 0) {
       params.set("experience_level", filters.experienceLevels.join(","));
     }
-    if (filters.minSalary > 0) {
+
+    // Experience range (only if different from [0, 15])
+    const minExp = filters.minExperience ?? filters.experienceRange?.[0];
+    const maxExp = filters.maxExperience ?? filters.experienceRange?.[1];
+    if (minExp !== undefined && minExp > 0) {
+      params.set("min_exp", String(minExp));
+    }
+    if (maxExp !== undefined && maxExp < 15) {
+      params.set("max_exp", String(maxExp));
+    }
+    if (filters.includeUnmentionedExp) {
+      params.set("include_unmentioned_exp", "true");
+    }
+
+    // Salary & Currency
+    if (filters.minSalary && filters.minSalary > 0) {
       params.set("min_salary", String(filters.minSalary));
     }
-    if (filters.companies && filters.companies.length > 0) {
-      params.set("company", filters.companies.join(","));
+    if (filters.maxSalary && filters.maxSalary > 0) {
+      params.set("max_salary", String(filters.maxSalary));
     }
+    const curr = filters.selectedCurrency || filters.currency;
+    if (curr && curr !== "USD") {
+      params.set("currency", curr);
+    }
+    if (
+      filters.includeNoSalary ||
+      filters.includeUnmentionedSalary ||
+      filters.includePayNotMentioned
+    ) {
+      params.set("include_no_salary", "true");
+    }
+
+    // Student mode
+    if (filters.isStudent) {
+      params.set("is_student", "true");
+    }
+    const gradYears = filters.graduationYears || filters.gradYears;
+    if (gradYears && gradYears.length > 0) {
+      params.set("grad_years", gradYears.join(","));
+    }
+    if (filters.degrees && filters.degrees.length > 0) {
+      params.set("degrees", (filters.degrees as string[]).join(","));
+    }
+    if (filters.studentOptional || filters.studentCriteriaOptional) {
+      params.set("student_optional", "true");
+    }
+    if (
+      filters.strictStudentMatching !== undefined &&
+      !filters.strictStudentMatching
+    ) {
+      params.set("strict_student_matching", "false");
+    }
+
+    // Locations (capped at 4) & Remote
+    if (filters.locations && filters.locations.length > 0) {
+      params.set("locations", filters.locations.slice(0, 4).join(","));
+    }
+    if (filters.remoteEligible) {
+      params.set("remote_eligible", "true");
+    }
+
+    // Skills
+    if (filters.skills && filters.skills.length > 0) {
+      params.set("skills", filters.skills.join(","));
+    }
+
+    // Organisations / Companies
+    const orgs =
+      filters.organisations && filters.organisations.length > 0
+        ? filters.organisations
+        : filters.companies && filters.companies.length > 0
+          ? filters.companies
+          : [];
+    if (orgs.length > 0) {
+      params.set("organisations", orgs.join(","));
+      params.set("company", orgs.join(","));
+    }
+
+    // Profile match
     if (filters.matchResume) {
       params.set("match_profile", "true");
     }
@@ -244,9 +446,30 @@ function DashboardContent() {
       jobTypes: [],
       experienceLevels: [],
       minSalary: 0,
+      maxSalary: undefined,
+      currency: "USD",
+      selectedCurrency: "USD",
+      includeNoSalary: false,
+      includePayNotMentioned: false,
+      includeUnmentionedSalary: false,
+      experienceRange: [0, 15],
+      minExperience: 0,
+      maxExperience: 15,
+      includeUnmentionedExp: false,
+      isStudent: false,
+      gradYears: [],
+      graduationYears: [],
+      degrees: [],
+      studentOptional: false,
+      studentCriteriaOptional: false,
+      strictStudentMatching: true,
+      locations: [],
+      remoteEligible: false,
+      skills: [],
+      organisations: [],
+      companies: [],
       sortBy: "relevant",
       page: 1,
-      companies: [],
       matchResume: false,
       resumeSkills,
     });
@@ -254,9 +477,36 @@ function DashboardContent() {
   };
 
   const removeCompanyFilter = (companyName: string) => {
-    const updated = (filters.companies || []).filter((c) => c !== companyName);
-    handleUpdateFilters({ companies: updated });
+    const updated = (filters.organisations || filters.companies || []).filter(
+      (c) => c !== companyName,
+    );
+    handleUpdateFilters({ companies: updated, organisations: updated });
   };
+
+  const removeLocationFilter = (locName: string) => {
+    const updated = (filters.locations || []).filter((l) => l !== locName);
+    handleUpdateFilters({ locations: updated });
+  };
+
+  const removeSkillFilter = (skillName: string) => {
+    const updated = (filters.skills || []).filter((s) => s !== skillName);
+    handleUpdateFilters({ skills: updated });
+  };
+
+  const activeOrgs = filters.organisations?.length
+    ? filters.organisations
+    : filters.companies || [];
+
+  const hasActiveCustomFilters =
+    Boolean(filters.matchResume) ||
+    activeOrgs.length > 0 ||
+    Boolean(filters.isStudent) ||
+    (filters.locations && filters.locations.length > 0) ||
+    (filters.skills && filters.skills.length > 0) ||
+    Boolean(
+      filters.experienceRange &&
+        (filters.experienceRange[0] > 0 || filters.experienceRange[1] < 15),
+    );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1">
@@ -267,24 +517,9 @@ function DashboardContent() {
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-foreground">
               Curated Job Feed
             </h1>
-            <Badge
-              variant="outline"
-              className="text-xs sm:text-sm bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/30 font-bold px-3 py-1"
-            >
-              <Sparkles className="w-3.5 h-3.5 mr-1 text-violet-500" />
-              Tailored for {profile.name}
-            </Badge>
-            <Badge
-              variant="secondary"
-              className="text-xs sm:text-sm font-bold gap-1 text-muted-foreground px-3 py-1"
-            >
-              <Database className="w-3.5 h-3.5 text-emerald-500" />
-              SQLite Indexed DB
-            </Badge>
           </div>
           <p className="text-sm sm:text-base text-muted-foreground mt-2 font-medium">
-            Live tracked roles from Amazon, Google, Microsoft, Meta, Netflix,
-            Uber, and Rubrik.
+            Real-time engineering opportunities aggregated directly from verified company career portals and top tech teams.
           </p>
         </div>
 
@@ -336,8 +571,8 @@ function DashboardContent() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setIsMobileFilterOpen(!isMobileFilterOpen)}
-            className="md:hidden text-sm font-bold h-12 px-4 gap-2 border-border rounded-2xl"
+            onClick={() => setIsMobileFilterOpen(true)}
+            className="md:hidden text-sm font-bold h-12 px-4 gap-2 border-border rounded-2xl cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4" />
             <span>Filters</span>
@@ -346,8 +581,7 @@ function DashboardContent() {
       </div>
 
       {/* Active Filter Chips Row */}
-      {(Boolean(filters.matchResume) ||
-        (filters.companies && filters.companies.length > 0)) && (
+      {hasActiveCustomFilters && (
         <div className="flex flex-wrap items-center gap-2 mb-6 p-3 rounded-2xl bg-secondary/40 border border-border/60">
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider mr-1">
             Active Filters:
@@ -368,8 +602,48 @@ function DashboardContent() {
             </span>
           )}
 
-          {/* Company Chips */}
-          {filters.companies?.map((company) => (
+          {/* Student Mode Chip */}
+          {filters.isStudent && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-xs sm:text-sm font-bold shadow-xs">
+              <GraduationCap className="w-3.5 h-3.5 text-indigo-500" />
+              <span>Student / Intern Mode</span>
+              <button
+                type="button"
+                onClick={() => handleUpdateFilters({ isStudent: false })}
+                className="hover:opacity-80 ml-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          )}
+
+          {/* Experience Range Chip */}
+          {filters.experienceRange &&
+            (filters.experienceRange[0] > 0 ||
+              filters.experienceRange[1] < 15) && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/30 text-xs sm:text-sm font-bold shadow-xs">
+                <Layers className="w-3.5 h-3.5 text-violet-500" />
+                <span>
+                  {filters.experienceRange[0]} - {filters.experienceRange[1]} yrs exp
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateFilters({
+                      experienceRange: [0, 15],
+                      minExperience: 0,
+                      maxExperience: 15,
+                    })
+                  }
+                  className="hover:text-violet-950 dark:hover:text-white transition-colors ml-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            )}
+
+          {/* Company / Organisation Chips */}
+          {activeOrgs.map((company) => (
             <span
               key={company}
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/30 text-xs sm:text-sm font-bold shadow-xs"
@@ -379,7 +653,42 @@ function DashboardContent() {
               <button
                 type="button"
                 onClick={() => removeCompanyFilter(company)}
-                className="hover:text-violet-900 ml-1 cursor-pointer"
+                className="hover:text-violet-950 dark:hover:text-white transition-colors ml-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          ))}
+
+          {/* Location Chips */}
+          {filters.locations?.map((loc) => (
+            <span
+              key={loc}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs sm:text-sm font-bold shadow-xs"
+            >
+              <MapPin className="w-3.5 h-3.5 text-emerald-500" />
+              <span>{loc}</span>
+              <button
+                type="button"
+                onClick={() => removeLocationFilter(loc)}
+                className="hover:text-emerald-950 dark:hover:text-white transition-colors ml-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          ))}
+
+          {/* Skill Chips */}
+          {filters.skills?.map((skill) => (
+            <span
+              key={skill}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs sm:text-sm font-bold shadow-xs"
+            >
+              <span>{skill}</span>
+              <button
+                type="button"
+                onClick={() => removeSkillFilter(skill)}
+                className="hover:text-amber-950 dark:hover:text-white transition-colors ml-1 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -390,12 +699,8 @@ function DashboardContent() {
 
       {/* Main Two-Column Layout */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-        {/* Left Column (Sticky Filter Sidebar) */}
-        <div
-          className={`md:col-span-3 md:sticky md:top-20 z-10 transition-all ${
-            isMobileFilterOpen ? "block" : "hidden md:block"
-          }`}
-        >
+        {/* Left Column (Sticky Filter Sidebar - Desktop Only) */}
+        <div className="hidden md:block md:col-span-3 md:sticky md:top-20 z-10">
           <div className="p-6 rounded-3xl bg-card border border-border shadow-sm">
             <FilterSidebar
               filters={filters}
@@ -406,6 +711,57 @@ function DashboardContent() {
             />
           </div>
         </div>
+
+        {/* Mobile Filter Sheet Drawer */}
+        <Sheet open={isMobileFilterOpen} onOpenChange={setIsMobileFilterOpen}>
+          <SheetContent
+            side="right"
+            showCloseButton={true}
+            className="w-[90vw] sm:max-w-md p-0 flex flex-col h-full bg-background border-l border-border"
+          >
+            <SheetHeader className="p-5 border-b border-border/70">
+              <SheetTitle className="text-lg font-black tracking-tight text-foreground flex items-center gap-2">
+                <SlidersHorizontal className="w-5 h-5 text-violet-500" />
+                <span>Filters</span>
+              </SheetTitle>
+              <SheetDescription className="text-xs text-muted-foreground">
+                Narrow down engineering roles matching your criteria
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="flex-1 overflow-y-auto px-5 py-4">
+              <FilterSidebar
+                filters={filters}
+                onChange={handleUpdateFilters}
+                onReset={handleResetFilters}
+                duplicatesMergedCount={0}
+                availableCompanies={availableCompanies}
+              />
+            </div>
+
+            <SheetFooter className="p-4 border-t border-border/70 bg-secondary/30 flex flex-row items-center gap-3">
+              <Button
+                variant="outline"
+                type="button"
+                onClick={handleResetFilters}
+                className="flex-1 rounded-xl font-bold text-xs sm:text-sm h-11 border-border"
+              >
+                Reset
+              </Button>
+              <Button
+                variant="default"
+                type="button"
+                onClick={() => setIsMobileFilterOpen(false)}
+                className="flex-1 bg-violet-600 hover:bg-violet-500 text-white rounded-xl font-bold text-xs sm:text-sm h-11 shadow-sm"
+              >
+                Show Results{" "}
+                {pagination.totalMatching > 0
+                  ? `(${pagination.totalMatching})`
+                  : ""}
+              </Button>
+            </SheetFooter>
+          </SheetContent>
+        </Sheet>
 
         {/* Right Column: Feed of Job Cards & Compact Pagination */}
         <div className="md:col-span-9 space-y-5">
@@ -422,12 +778,6 @@ function DashboardContent() {
                   (Page {pagination.page} of {pagination.totalPages})
                 </span>
               )}
-            </div>
-
-            <div className="hidden sm:flex items-center gap-2">
-              <span className="text-xs sm:text-sm font-bold px-3 py-1 rounded-xl bg-secondary text-foreground">
-                Currency: {currency}
-              </span>
             </div>
           </div>
 

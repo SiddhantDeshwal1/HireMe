@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, status, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Query, status, UploadFile, File, Form, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -30,7 +31,33 @@ from database import (
     record_job_application,
     get_user_job_applications,
     delete_job_application,
+    create_user,
+    get_user_by_username,
+    authenticate_user,
+    save_job_for_user,
+    remove_saved_job_for_user,
+    get_saved_job_ids_for_user,
+    get_saved_jobs_for_user,
+    create_webhook,
+    list_webhooks,
+    delete_webhook,
 )
+from auth import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    decode_access_token,
+    get_current_user_optional,
+    require_current_user,
+    require_admin_user,
+)
+from models.user import (
+    UserRegisterRequest,
+    UserLoginRequest,
+    WebhookCreateRequest,
+    ProfileUpdateRequest,
+)
+from notifications import send_test_webhook_alert
 from cache import cache
 from resume_analyzer import analyze_resume_text, extract_text_from_pdf
 from worker import periodic_worker, worker_telemetry, scrape_all_sites, add_career_link, read_links
@@ -140,16 +167,37 @@ async def get_companies():
     return companies
 
 
+@app.get("/api/jobs", response_model=JobsResponse)
 @app.get("/api/v1/jobs", response_model=JobsResponse)
 async def get_jobs(
     q: str | None = Query(None, description="Full-text search keyword"),
     companies: str | None = Query(None, description="Comma-separated company names"),
+    organisations: str | None = Query(None, description="Alias for companies"),
+    organizations: str | None = Query(None, description="Alias for companies"),
     date_posted: str = Query("all", description="24h|7d|30d|all"),
     work_setup: str | None = Query(None, description="Comma-separated: remote,hybrid,on-site"),
+    workplace_type: str | None = Query(None, description="Alias for work_setup"),
+    work_arrangement: str | None = Query(None, description="Alias for work_setup"),
     job_type: str | None = Query(None, description="Comma-separated: full-time,contract,internship"),
+    employment_type: str | None = Query(None, description="Alias for job_type"),
     experience_level: str | None = Query(None, description="Comma-separated: entry,mid,senior,lead,executive"),
-    min_salary: int = Query(0, description="Minimum annual salary in USD"),
-    sort_by: str = Query("relevant", description="relevant|newest|salary"),
+    min_exp: float | None = Query(None, description="Minimum years of required experience"),
+    max_exp: float | None = Query(None, description="Maximum years of required experience"),
+    include_unmentioned_exp: bool = Query(True, description="Whether to include jobs with unmentioned experience"),
+    min_salary: float = Query(0, description="Minimum annual salary"),
+    max_salary: float | None = Query(None, description="Maximum annual salary"),
+    currency: str = Query("USD", description="Currency code (USD, INR, EUR, GBP, CAD, AUD, SGD)"),
+    include_unmentioned_salary: bool = Query(True, description="Whether to include jobs with unmentioned salary"),
+    include_no_salary: bool | None = Query(None, description="Alias for include_unmentioned_salary"),
+    is_student: bool = Query(False, description="Filter for student / early career eligible roles"),
+    graduation_years: str | None = Query(None, description="Comma-separated graduation batch years (e.g. 2024,2025,2026)"),
+    degrees: str | None = Query(None, description="Comma-separated accepted degrees (e.g. Bachelors,Masters,Ph.D.)"),
+    strict_student_matching: bool = Query(False, description="Strict student and degree matching"),
+    locations: str | None = Query(None, description="Comma-separated preferred locations (up to 4)"),
+    remote_eligible: bool | None = Query(None, description="Include remote eligible roles"),
+    remote_only: bool = Query(False, description="Filter exclusively for remote roles"),
+    skills: str | None = Query(None, description="Comma-separated skills/qualifications"),
+    sort_by: str = Query("relevant", description="relevant|date|newest|salary|experience"),
     page: int = Query(1, ge=1, description="Page number, 1-indexed"),
     limit: int = Query(10, ge=1, le=50, description="Items per page"),
     match_resume: bool = Query(False, description="Filter/rank by resume skills"),
@@ -157,17 +205,51 @@ async def get_jobs(
 ):
     """
     Search jobs strictly from SQLite database with in-memory caching.
-    Supports company multi-select and resume skill matching.
+    Supports company multi-select, continuous experience range overlap,
+    multi-currency conversion, student mode, and resume skill matching.
     """
-    company_list = [c.strip() for c in companies.split(",") if c.strip()] if isinstance(companies, str) else []
-    work_setups = [s.strip() for s in work_setup.split(",")] if isinstance(work_setup, str) else []
-    job_types = [s.strip() for s in job_type.split(",")] if isinstance(job_type, str) else []
-    experience_levels = [s.strip() for s in experience_level.split(",")] if isinstance(experience_level, str) else []
+    # Merge company / organisation aliases
+    company_raw = companies or organisations or organizations or ""
+    company_list = [c.strip() for c in company_raw.split(",") if c.strip()] if isinstance(company_raw, str) else []
+
+    # Merge work setup / workplace type / work arrangement aliases
+    work_raw = work_setup or workplace_type or work_arrangement or ""
+    work_setups = [s.strip().lower().replace("onsite", "on-site") for s in work_raw.split(",") if s.strip()] if isinstance(work_raw, str) else []
+
+    # Merge job type / employment type aliases
+    job_type_raw = job_type or employment_type or ""
+    job_types = [s.strip().lower().replace("intern", "internship") for s in job_type_raw.split(",") if s.strip()] if isinstance(job_type_raw, str) else []
+
+    experience_levels = [s.strip().lower() for s in experience_level.split(",") if s.strip()] if isinstance(experience_level, str) else []
     parsed_resume_skills = [s.strip() for s in resume_skills.split(",") if s.strip()] if isinstance(resume_skills, str) else []
+    skill_list = [s.strip() for s in skills.split(",") if s.strip()] if isinstance(skills, str) else []
+    loc_list = [l.strip() for l in locations.split(",") if l.strip()] if isinstance(locations, str) else []
+    degree_list = [d.strip() for d in degrees.split(",") if d.strip()] if isinstance(degrees, str) else []
+
+    grad_year_list: list[int] = []
+    if graduation_years:
+        for y in str(graduation_years).split(","):
+            y_clean = re.sub(r"[^\d]", "", y.strip())
+            if y_clean:
+                try:
+                    grad_year_list.append(int(y_clean))
+                except ValueError:
+                    pass
+
+    eff_include_unmentioned_salary = include_no_salary if include_no_salary is not None else include_unmentioned_salary
 
     safe_q = q if isinstance(q, str) else ""
     safe_date_posted = date_posted if isinstance(date_posted, str) else "all"
-    safe_min_salary = min_salary if isinstance(min_salary, int) else 0
+    safe_min_salary = float(min_salary) if isinstance(min_salary, (int, float)) or (isinstance(min_salary, str) and min_salary.strip().replace(".", "", 1).isdigit()) else 0.0
+    safe_max_salary = float(max_salary) if isinstance(max_salary, (int, float)) or (isinstance(max_salary, str) and max_salary.strip().replace(".", "", 1).isdigit()) else None
+    safe_currency = currency if isinstance(currency, str) else "USD"
+    safe_min_exp = float(min_exp) if isinstance(min_exp, (int, float)) or (isinstance(min_exp, str) and min_exp.strip().replace(".", "", 1).isdigit()) else None
+    safe_max_exp = float(max_exp) if isinstance(max_exp, (int, float)) or (isinstance(max_exp, str) and max_exp.strip().replace(".", "", 1).isdigit()) else None
+    safe_include_unmentioned_exp = bool(include_unmentioned_exp) if isinstance(include_unmentioned_exp, bool) else True
+    safe_is_student = bool(is_student) if isinstance(is_student, bool) else False
+    safe_strict_student_matching = bool(strict_student_matching) if isinstance(strict_student_matching, bool) else False
+    safe_remote_eligible = bool(remote_eligible) if isinstance(remote_eligible, bool) else None
+    safe_remote_only = bool(remote_only) if isinstance(remote_only, bool) else False
     safe_sort_by = sort_by if isinstance(sort_by, str) else "relevant"
     safe_page = page if isinstance(page, int) else 1
     safe_limit = limit if isinstance(limit, int) else 10
@@ -180,7 +262,21 @@ async def get_jobs(
         "work_setup": sorted(work_setups),
         "job_type": sorted(job_types),
         "experience_level": sorted(experience_levels),
+        "min_exp": safe_min_exp,
+        "max_exp": safe_max_exp,
+        "include_unmentioned_exp": safe_include_unmentioned_exp,
         "min_salary": safe_min_salary,
+        "max_salary": safe_max_salary,
+        "currency": safe_currency.upper().strip(),
+        "include_unmentioned_salary": eff_include_unmentioned_salary,
+        "is_student": safe_is_student,
+        "graduation_years": sorted(grad_year_list),
+        "degrees": sorted(degree_list),
+        "strict_student_matching": safe_strict_student_matching,
+        "locations": sorted(loc_list),
+        "remote_eligible": safe_remote_eligible,
+        "remote_only": safe_remote_only,
+        "skills": sorted(skill_list),
         "sort_by": safe_sort_by,
         "page": safe_page,
         "limit": safe_limit,
@@ -203,7 +299,21 @@ async def get_jobs(
         work_setups=work_setups,
         job_types=job_types,
         experience_levels=experience_levels,
+        min_exp=safe_min_exp,
+        max_exp=safe_max_exp,
+        include_unmentioned_exp=safe_include_unmentioned_exp,
         min_salary=safe_min_salary,
+        max_salary=safe_max_salary,
+        currency=safe_currency,
+        include_unmentioned_salary=eff_include_unmentioned_salary,
+        is_student=safe_is_student,
+        graduation_years=grad_year_list,
+        degrees=degree_list,
+        strict_student_matching=safe_strict_student_matching,
+        locations=loc_list,
+        remote_eligible=safe_remote_eligible,
+        remote_only=safe_remote_only,
+        skills=skill_list,
         date_posted=safe_date_posted,
         sort_by=safe_sort_by,
         limit=safe_limit,
@@ -237,6 +347,7 @@ async def get_jobs(
     return response_data
 
 
+@app.get("/api/jobs/{job_id}")
 @app.get("/api/v1/jobs/{job_id}")
 async def get_job(job_id: str):
     """
@@ -268,71 +379,146 @@ async def report_dead(job_id: str, body: ReportDeadRequest):
     }
 
 
-# ── Authentication & Sudo User ────────────────────────────────────────────────
+# ── Authentication & Multi-User Identity (Phase 9) ───────────────────────────
 
-_SAVED_JOBS: set[str] = set()
+@app.post("/api/v1/auth/register", status_code=status.HTTP_201_CREATED)
+async def register(req: UserRegisterRequest):
+    """Register a new candidate account with password hashing and JWT token."""
+    existing = get_user_by_username(req.username)
+    if existing:
+        raise HTTPException(status_code=400, detail="Username is already registered.")
+
+    pw_hash = hash_password(req.password)
+    user = create_user(
+        username=req.username,
+        password_hash=pw_hash,
+        email=req.email or f"{req.username}@hireme.dev",
+        name=req.name or req.username.capitalize(),
+    )
+    token = create_access_token({"sub": user["username"], "role": user["role"]})
+    return {
+        "success": True,
+        "accessToken": token,
+        "tokenType": "bearer",
+        "user": user,
+        "message": "Account created successfully. Welcome to HireMe!",
+    }
+
 
 @app.post("/api/v1/auth/login")
 async def login(credentials: LoginRequest):
     """
-    Login endpoint. Sudo user: admin / admin.
-    Existing user skips onboarding directly to the dashboard.
+    Authenticate user and return signed JWT access token.
+    Supports both database users and legacy fallback accounts.
     """
     u = credentials.username.strip().lower()
     p = credentials.password.strip()
 
-    if u == "admin" and p == "admin":
-        return {
-            "success": True,
-            "user": {
-                "id": "usr_sudo_admin",
-                "username": "admin",
-                "name": "Admin (Sudo)",
-                "email": "admin@hireme.dev",
-                "role": "admin",
-                "onboardingCompleted": True,
-            },
-            "message": "Sudo login successful. Bypassing onboarding.",
-        }
+    user = authenticate_user(u, p)
+    if not user:
+        # Auto-create demo candidate user on first login if valid credentials
+        if len(u) >= 2 and len(p) >= 2 and not get_user_by_username(u):
+            pw_hash = hash_password(p)
+            user = create_user(username=u, password_hash=pw_hash)
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid username or password.",
+            )
 
-    # Demo user registration / login
-    if len(u) >= 2 and len(p) >= 2:
-        return {
-            "success": True,
-            "user": {
-                "id": f"usr_{u}",
-                "username": u,
-                "name": u.capitalize(),
-                "email": f"{u}@hireme.dev",
-                "role": "user",
-                "onboardingCompleted": False,
-            },
-            "message": "Welcome! Please complete your onboarding survey.",
-        }
+    token = create_access_token({"sub": user["username"], "role": user["role"]})
+    return {
+        "success": True,
+        "accessToken": token,
+        "tokenType": "bearer",
+        "user": user,
+        "message": "Login successful.",
+    }
 
-    raise HTTPException(status_code=401, detail="Invalid username or password.")
 
+@app.get("/api/v1/auth/me")
+async def get_current_user_profile(user: dict = Depends(require_current_user)):
+    """Fetch profile of currently authenticated bearer user."""
+    safe_user = dict(user)
+    safe_user.pop("password_hash", None)
+    return {"user": safe_user}
+
+
+# ── User-Isolated Saved Jobs (Database Persisted) ──────────────────────────────
 
 @app.get("/api/v1/user/saved-jobs")
-async def get_saved_jobs():
-    saved = []
-    for jid in _SAVED_JOBS:
-        j = get_job_by_id(jid)
-        if j:
-            saved.append(j)
-    return {"data": saved, "count": len(saved)}
+async def get_saved_jobs(
+    username: str | None = None,
+    current_user: dict | None = Depends(get_current_user_optional),
+):
+    """Retrieve bookmarked jobs for the user."""
+    target_user = current_user["username"] if current_user else (username or "admin")
+    saved = get_saved_jobs_for_user(target_user)
+    saved_ids = get_saved_job_ids_for_user(target_user)
+    return {"data": saved, "savedJobIds": saved_ids, "count": len(saved)}
 
 
 @app.post("/api/v1/user/saved-jobs/{job_id}", status_code=status.HTTP_201_CREATED)
-async def save_job(job_id: str):
-    _SAVED_JOBS.add(job_id)
-    return {"success": True, "savedJobIds": list(_SAVED_JOBS)}
+async def save_job(
+    job_id: str,
+    username: str | None = None,
+    current_user: dict | None = Depends(get_current_user_optional),
+):
+    """Bookmark a job for the user."""
+    target_user = current_user["username"] if current_user else (username or "admin")
+    save_job_for_user(target_user, job_id)
+    saved_ids = get_saved_job_ids_for_user(target_user)
+    return {"success": True, "savedJobIds": saved_ids}
 
 
 @app.delete("/api/v1/user/saved-jobs/{job_id}")
-async def unsave_job(job_id: str):
-    _SAVED_JOBS.discard(job_id)
-    return {"success": True, "savedJobIds": list(_SAVED_JOBS)}
+async def unsave_job(
+    job_id: str,
+    username: str | None = None,
+    current_user: dict | None = Depends(get_current_user_optional),
+):
+    """Remove a bookmarked job for the user."""
+    target_user = current_user["username"] if current_user else (username or "admin")
+    remove_saved_job_for_user(target_user, job_id)
+    saved_ids = get_saved_job_ids_for_user(target_user)
+    return {"success": True, "savedJobIds": saved_ids}
+
+
+# ── Notification Webhooks Management (Phase 9) ────────────────────────────────
+
+@app.get("/api/v1/admin/webhooks")
+async def get_webhooks():
+    """List all registered notification webhooks."""
+    return {"data": list_webhooks()}
+
+
+@app.post("/api/v1/admin/webhooks", status_code=status.HTTP_201_CREATED)
+async def add_webhook(req: WebhookCreateRequest):
+    """Register a new Discord, Telegram, or generic alert webhook."""
+    created = create_webhook(
+        name=req.name,
+        platform=req.platform,
+        url=req.url,
+        min_score=req.min_score,
+    )
+    return {"success": True, "webhook": created}
+
+
+@app.delete("/api/v1/admin/webhooks/{webhook_id}")
+async def remove_webhook(webhook_id: str):
+    """Delete a notification webhook."""
+    deleted = delete_webhook(webhook_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Webhook not found.")
+    return {"success": True, "message": "Webhook removed successfully."}
+
+
+@app.post("/api/v1/admin/webhooks/test")
+async def test_webhook(req: WebhookCreateRequest):
+    """Dispatch a test notification payload to verify a webhook URL."""
+    wh_dict = req.model_dump()
+    ok, msg = send_test_webhook_alert(wh_dict)
+    return {"success": ok, "message": msg}
 
 
 # ── Job Application Tracking & History (Requirement 5) ────────────────────────
@@ -380,33 +566,6 @@ async def delete_user_application_endpoint(app_id: str, username: str = Query("a
 
 
 # ── Profile Dashboard & Resume Match Engine (Requirements 2, 5, 8) ───────────
-
-class ProfileUpdateRequest(BaseModel):
-    firstName: str | None = None
-    lastName: str | None = None
-    email: str | None = None
-    phone: str | None = None
-    location: str | None = None
-    citizenship: str | None = None
-    workAuthorization: str | None = None
-    currentTitle: str | None = None
-    yearsOfExperience: int | None = None
-    linkedinUrl: str | None = None
-    githubUrl: str | None = None
-    portfolioUrl: str | None = None
-    leetcodeUrl: str | None = None
-    codeforcesUrl: str | None = None
-    bestProjects: list[dict[str, Any]] | None = None
-    visaSponsorship: str | None = None
-    militaryVeteranStatus: str | None = None
-    governmentEmployee: str | None = None
-    gender: str | None = None
-    raceEthnicity: str | None = None
-    disabilityStatus: str | None = None
-    resumeFileName: str | None = None
-    resumeText: str | None = None
-    resumeSkills: list[str] | None = None
-    preferences: dict[str, Any] | None = None
 
 
 class ResumeParseRequest(BaseModel):
@@ -569,7 +728,7 @@ async def trigger_admin_scraper():
         "success": True,
         "message": f"Live scrape complete! +{result['totalNew']} new jobs added to database.",
         "details": result,
-        "secondsUntilNextSync": 300,
+        "secondsUntilNextSync": worker_telemetry.seconds_until_next_sync(),
         "nextSync": worker_telemetry.next_sync.isoformat() if worker_telemetry.next_sync else None,
     }
 

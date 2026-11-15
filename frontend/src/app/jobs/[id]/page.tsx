@@ -2,8 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
+import { useParams } from 'next/navigation';
 import {
   ArrowLeft,
   Building2,
@@ -11,7 +10,6 @@ import {
   ExternalLink,
   Bookmark,
   Sparkles,
-  CheckCircle2,
   Calendar,
   Briefcase,
   Layers,
@@ -19,18 +17,24 @@ import {
   DollarSign,
   Share2,
   Clock,
+  GraduationCap,
 } from 'lucide-react';
 import { JobPosting } from '@/types/job';
 import { usePreferences } from '@/context/PreferencesContext';
 import { fetchJobById, setPendingApplication } from '@/lib/api';
 import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
+import {
+  formatExperienceRange,
+  formatWorkArrangement,
+  formatEmploymentType,
+  formatDegreeRequirements,
+} from '@/lib/experience';
+import { formatSalary } from '@/lib/currency';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 
 export default function JobDetailPage() {
   const params = useParams();
-  const router = useRouter();
   const jobId = Array.isArray(params?.id) ? params.id[0] : (params?.id as string);
 
   const { currency, isJobSaved, toggleSaveJob, reportJobDead, profile } = usePreferences();
@@ -54,7 +58,7 @@ export default function JobDetailPage() {
             setError('Job not found.');
           }
         }
-      } catch (err) {
+      } catch {
         if (!isCancelled) {
           setError('Failed to load job opening details.');
         }
@@ -101,28 +105,7 @@ export default function JobDetailPage() {
   }
 
   const saved = isJobSaved(job.id);
-
-  // Currency Formatter (USD vs INR)
-  const formatSalary = () => {
-    if (!job.salary.min) return 'Competitive / Market Rate';
-    const isHourly = job.salary.interval === 'hourly';
-
-    if (currency === 'INR') {
-      const minINR = isHourly ? job.salary.min * 2000 * 85 : job.salary.min * 85;
-      const maxINR = job.salary.max ? (isHourly ? job.salary.max * 2000 * 85 : job.salary.max * 85) : minINR;
-      const lpaMin = (minINR / 100000).toFixed(1);
-      const lpaMax = (maxINR / 100000).toFixed(1);
-      return `₹${lpaMin} - ₹${lpaMax} LPA`;
-    }
-
-    // USD
-    if (isHourly) {
-      return `$${job.salary.min} - $${job.salary.max || job.salary.min}/hr`;
-    }
-    const kMin = Math.round(job.salary.min / 1000);
-    const kMax = Math.round((job.salary.max || job.salary.min) / 1000);
-    return `$${kMin}k - $${kMax}k / year`;
-  };
+  const salaryDisplay = formatSalary(job.salary, currency);
 
   const formattedPostedTime = () => {
     if (!job?.postedAt) return null;
@@ -201,7 +184,7 @@ export default function JobDetailPage() {
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 pb-6 border-b border-border/60">
           <div className="flex items-start gap-4 flex-1">
             {/* Company Logo / Avatar */}
-            <div className="w-16 h-16 rounded-2xl bg-secondary/80 border border-border flex items-center justify-center p-2.5 shrink-0 shadow-sm overflow-hidden">
+            <div className="w-16 h-16 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2.5 shrink-0 shadow-xs overflow-hidden">
               <img
                 src={compLogo}
                 alt={canonicalName}
@@ -226,11 +209,6 @@ export default function JobDetailPage() {
                   <Building2 className="w-4 h-4 text-violet-500" />
                   {canonicalName}
                 </span>
-                {job.company.isVerified && (
-                  <Badge variant="outline" className="text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 gap-1 font-bold">
-                    <CheckCircle2 className="w-3 h-3" /> Verified Career Board
-                  </Badge>
-                )}
               </div>
 
               <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight leading-snug">
@@ -244,17 +222,27 @@ export default function JobDetailPage() {
                   {job.workSetup === 'remote' ? '100% Remote' : job.location.city || job.location.country}
                 </span>
 
-                <span className="capitalize px-3 py-1 rounded-lg bg-secondary text-foreground font-semibold">
-                  {job.workSetup}
+                <span className="px-3 py-1 rounded-lg bg-secondary text-foreground font-semibold">
+                  {formatWorkArrangement(job.workSetup)}
                 </span>
 
-                <span className="capitalize px-3 py-1 rounded-lg bg-secondary text-foreground font-semibold">
-                  {job.jobType}
+                <span className="px-3 py-1 rounded-lg bg-secondary text-foreground font-semibold">
+                  {formatEmploymentType(job.jobType)}
                 </span>
 
-                <span className="capitalize px-3 py-1 rounded-lg bg-secondary text-foreground font-semibold">
-                  {job.experienceLevel} Level
+                <span
+                  className="px-3 py-1 rounded-lg bg-secondary text-foreground font-semibold flex items-center gap-1.5"
+                  title={`Experience: ${formatExperienceRange(job)}`}
+                >
+                  <Briefcase className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  <span>{formatExperienceRange(job)}</span>
                 </span>
+
+                {(job.studentEligible || job.studentFriendly) && (
+                  <span className="px-3 py-1 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-bold flex items-center gap-1.5 shadow-xs">
+                    {job.studentEligible ? '🎓 Student Eligible' : '🎓 Early Career'}
+                  </span>
+                )}
 
                 {job.matchScore && (
                   <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-violet-500/15 text-violet-700 dark:text-violet-300 font-bold border border-violet-500/30">
@@ -293,10 +281,10 @@ export default function JobDetailPage() {
                   toast(nowSaved ? 'Role bookmarked' : 'Bookmark removed');
                 }}
                 className={`gap-1.5 h-9 font-semibold text-xs border-border/80 ${
-                  saved ? 'bg-violet-500/10 text-violet-600 border-violet-500/40' : ''
+                  saved ? 'bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/40' : ''
                 }`}
               >
-                <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-violet-600 text-violet-600' : ''}`} />
+                <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-violet-600 dark:fill-violet-400 text-violet-600 dark:text-violet-400' : ''}`} />
                 <span>{saved ? 'Saved' : 'Save'}</span>
               </Button>
 
@@ -314,7 +302,7 @@ export default function JobDetailPage() {
                 variant="outline"
                 size="sm"
                 onClick={handleReport}
-                className="h-9 px-2.5 text-xs text-muted-foreground hover:text-rose-600 border-border/80"
+                className="h-9 px-2.5 text-xs text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 border-border/80"
                 title="Report expired/broken link"
               >
                 <Flag className="w-3.5 h-3.5" />
@@ -330,9 +318,15 @@ export default function JobDetailPage() {
               <DollarSign className="w-4 h-4 text-emerald-500" />
               Target Compensation
             </span>
-            <span className="text-lg font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
-              {formatSalary()}
-            </span>
+            {salaryDisplay ? (
+              <span className="text-lg font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
+                {salaryDisplay}
+              </span>
+            ) : (
+              <span className="text-sm font-medium text-muted-foreground italic">
+                Undisclosed by employer
+              </span>
+            )}
           </div>
 
           <div className="p-4 rounded-2xl bg-secondary/40 border border-border/60">
@@ -341,8 +335,9 @@ export default function JobDetailPage() {
               Date Posted
             </span>
             <div className="flex flex-col">
-              <span className="text-sm font-bold text-foreground">
-                {postedInfo ? postedInfo.relative : 'Recently'}
+              <span className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                <span>{postedInfo ? postedInfo.relative : 'Recently'}</span>
               </span>
               <span className="text-xs text-muted-foreground font-mono">
                 {postedInfo ? postedInfo.dateFormatted : new Date(job.postedAt).toLocaleDateString()}
@@ -379,6 +374,27 @@ export default function JobDetailPage() {
             </div>
           </div>
         )}
+
+        {/* Degree & Education Requirements */}
+        {(job.degreeRequirements || job.acceptedDegrees) &&
+          formatDegreeRequirements(job.degreeRequirements || job.acceptedDegrees).length > 0 && (
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold tracking-tight text-foreground uppercase tracking-wider flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-violet-500" />
+                <span>Degree & Education Requirements</span>
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {formatDegreeRequirements(job.degreeRequirements || job.acceptedDegrees).map((deg, idx) => (
+                  <span
+                    key={idx}
+                    className="px-3 py-1.5 rounded-xl bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/20 text-xs font-bold"
+                  >
+                    {deg}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
         {/* Full Formatted Description */}
         <div className="space-y-4 pt-4 border-t border-border/60">

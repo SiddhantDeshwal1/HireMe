@@ -34,23 +34,31 @@ flowchart TD
 
     subgraph BE ["Backend Layer (FastAPI · Uvicorn · Port 8000)"]
         Router["FastAPI Application (main.py)"]:::backend
-        AuthModule["Auth & Admin Sudo (/api/v1/auth)"]:::backend
+        AuthModule["JWT Auth & Security (auth.py)"]:::backend
         JobsRouter["Jobs Search Engine (/api/v1/jobs)"]:::backend
         ProfileRouter["Profile & Skills API (/api/v1/user)"]:::backend
         AppsRouter["Application Tracker API (/api/v1/user/applications)"]:::backend
         AdminRouter["Scraper Telemetry API (/api/v1/admin/scraper)"]:::backend
+        WebhookEngine["Alert Engine (/api/v1/admin/webhooks)"]:::backend
         ResumeEngine["Resume Analyzer (pypdf + skill extractor)"]:::backend
         FilterEngine["Query Filter & Cursor Paginator (filters.py)"]:::backend
-        QueryCache["In-Memory TTL Query Cache (cache.py)"]:::backend
+        DualCache["Dual Cache (Redis & In-Memory TTL)"]:::backend
         WorkerDaemon["Background Worker Daemon (worker.py)"]:::backend
     end
 
     subgraph DB ["Data & Persistence Layer"]
-        SQLite[("SQLite Database (WAL Mode)
+        DBStore[("Multi-DB Engine (SQLite WAL / PostgreSQL)
         - jobs (Indexed & Deduplicated)
+        - users (JWT & bcrypt credentials)
+        - user_saved_jobs (Isolated bookmarks)
         - user_profiles
         - job_applications
-        - dead_reports")]:::storage
+        - notification_webhooks")]:::storage
+    end
+
+    subgraph Alerts ["Notification Targets"]
+        Discord["Discord Webhooks (Embeds)"]:::external
+        Telegram["Telegram Bot API"]:::external
     end
 
     subgraph Ingestion ["Ingestion Pipeline (curl_cffi TLS Impersonation)"]
@@ -62,6 +70,9 @@ flowchart TD
         NflxScraper["Netflix Careers Scraper"]:::pipeline
         UberScraper["Uber Careers Scraper"]:::pipeline
         RubrikScraper["Rubrik Careers Scraper"]:::pipeline
+        GHScraper["Generic Greenhouse Adapter"]:::pipeline
+        LeverScraper["Generic Lever Adapter"]:::pipeline
+        WDScraper["Generic Workday Adapter"]:::pipeline
     end
 
     subgraph Targets ["Target Career Portals"]
@@ -72,6 +83,9 @@ flowchart TD
         ExtNetflix["explore.jobs.netflix.net"]:::external
         ExtUber["jobs.uber.com"]:::external
         ExtRubrik["rubrik.com/careers"]:::external
+        ExtGH["boards.greenhouse.io/:company"]:::external
+        ExtLever["jobs.lever.co/:company"]:::external
+        ExtWD["*.myworkdayjobs.com"]:::external
     end
 
     %% User Interactions

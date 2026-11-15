@@ -12,6 +12,8 @@ import logging
 import re
 from typing import Any
 
+from skill_extractor import extract_categorized_skills, extract_skills_from_text
+
 try:
     import pypdf
 except ImportError:
@@ -116,31 +118,33 @@ def analyze_resume_text(text: str) -> dict[str, Any]:
 
     text_lower = text.lower()
 
+    # Unified Technical Taxonomy Extraction
+    categorized = extract_categorized_skills(text)
+    all_skills = extract_skills_from_text(text)
+
     # 1. Match languages
-    found_languages: list[str] = []
-    for name, pat in LANGUAGES:
-        if re.search(pat, text_lower, re.IGNORECASE):
-            found_languages.append(name)
+    found_languages: list[str] = categorized.get("languages", [])
 
     # 2. Match frameworks
-    found_frameworks: list[str] = []
-    for name, pat in FRAMEWORKS:
-        if re.search(pat, text_lower, re.IGNORECASE):
-            found_frameworks.append(name)
+    framework_candidates = set(categorized.get("frontend", []))
+    backend_frameworks = [
+        s for s in categorized.get("backend", [])
+        if s in ("FastAPI", "Django", "Flask", "Express.js", "NestJS", "Spring Boot",
+                 "ASP.NET Core", "Ruby on Rails", "Phoenix", "Gin", "Fiber",
+                 "PyTorch", "TensorFlow", "GraphQL", "REST API", "Spring Framework",
+                 "Quarkus", "Micronaut")
+    ]
+    found_frameworks: list[str] = list(dict.fromkeys(list(framework_candidates) + backend_frameworks))
 
     # 3. Match infra & cloud
-    found_infra: list[str] = []
-    for name, pat in INFRA_AND_TOOLS:
-        if re.search(pat, text_lower, re.IGNORECASE):
-            found_infra.append(name)
+    found_infra: list[str] = categorized.get("cloud", [])
 
-    # 4. Match databases & architecture
-    found_systems: list[str] = []
-    for name, pat in DATABASES_AND_SYSTEMS:
-        if re.search(pat, text_lower, re.IGNORECASE):
-            found_systems.append(name)
+    # 4. Match databases & architecture & security
+    backend_others = [s for s in categorized.get("backend", []) if s not in found_frameworks]
+    found_systems: list[str] = list(dict.fromkeys(
+        categorized.get("databases", []) + backend_others + categorized.get("testing_security", [])
+    ))
 
-    all_skills = list(dict.fromkeys(found_languages + found_frameworks + found_infra + found_systems))
     if not all_skills:
         all_skills = ["Python", "TypeScript", "React", "AWS", "Docker", "PostgreSQL"]
 
@@ -183,10 +187,10 @@ def analyze_resume_text(text: str) -> dict[str, Any]:
 
     # 7. Infer Suggested Roles
     suggested_roles: list[str] = []
-    has_frontend = any(s in all_skills for s in ["React", "Next.js", "Vue.js", "Angular", "JavaScript", "TypeScript"])
-    has_backend = any(s in all_skills for s in ["Python", "Go", "Java", "Node.js", "FastAPI", "Django", "PostgreSQL", "Kafka"])
-    has_devops = any(s in all_skills for s in ["Kubernetes", "Docker", "Terraform", "AWS", "CI/CD"])
-    has_ml = any(s in all_skills for s in ["PyTorch", "TensorFlow"])
+    has_frontend = any(s in all_skills for s in ["React", "Next.js", "Vue.js", "Angular", "JavaScript", "TypeScript", "Tailwind CSS"])
+    has_backend = any(s in all_skills for s in ["Python", "Go", "Java", "Node.js", "FastAPI", "Django", "PostgreSQL", "Apache Kafka", "Kafka"])
+    has_devops = any(s in all_skills for s in ["Kubernetes", "Docker", "Terraform", "AWS", "CI/CD", "Google Cloud", "Microsoft Azure"])
+    has_ml = any(s in all_skills for s in ["PyTorch", "TensorFlow", "Scikit-Learn", "LLMs", "RAG"])
 
     if has_frontend and has_backend:
         suggested_roles.append("Full Stack Developer")

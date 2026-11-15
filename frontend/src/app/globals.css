@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
   --color-background: var(--background);
@@ -133,4 +133,11 @@ html, body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: oklch(0.55 0.03 260);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: oklch(0.32 0.02 260);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: oklch(0.45 0.02 260);
 }

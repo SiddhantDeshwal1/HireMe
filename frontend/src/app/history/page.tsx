@@ -34,20 +34,26 @@ export default function ApplicationHistoryPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  const loadHistory = async () => {
-    setIsLoading(true);
-    try {
-      const data = await fetchJobApplications(username);
-      setApplications(data);
-    } catch (err) {
-      console.error('Failed to load application history:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadHistory();
+    let isMounted = true;
+    const fetchHistory = async () => {
+      try {
+        const data = await fetchJobApplications(username);
+        if (isMounted) {
+          setApplications(data);
+        }
+      } catch (err) {
+        console.error('Failed to load application history:', err);
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+    fetchHistory();
+    return () => {
+      isMounted = false;
+    };
   }, [username]);
 
   const handleDelete = async (appId: string, jobTitle: string) => {
@@ -163,7 +169,7 @@ export default function ApplicationHistoryPage() {
               Sync Engine
             </span>
             <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
-              Auto-saved to SQLite
+              Persistent Local Sync
             </span>
           </div>
         </Card>
@@ -186,11 +192,11 @@ export default function ApplicationHistoryPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-10 px-3 text-xs sm:text-sm font-bold rounded-xl bg-secondary/60 border border-border text-foreground cursor-pointer"
+            className="h-10 px-3 text-xs sm:text-sm font-bold rounded-xl bg-secondary/60 border border-border text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-500"
           >
-            <option value="all">All Statuses</option>
-            <option value="applied">Applied</option>
-            <option value="interviewing">Interviewing</option>
+            <option value="all" className="bg-card text-foreground">All Statuses</option>
+            <option value="applied" className="bg-card text-foreground">Applied</option>
+            <option value="interviewing" className="bg-card text-foreground">Interviewing</option>
           </select>
         </div>
       </div>
@@ -240,7 +246,7 @@ export default function ApplicationHistoryPage() {
                   <Card className="p-6 bg-card border-border hover:border-violet-500/40 rounded-3xl shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     {/* Left: Logo and Titles */}
                     <div className="flex items-start gap-4 min-w-0 flex-1">
-                      <div className="w-14 h-14 rounded-2xl bg-secondary/80 border border-border flex items-center justify-center p-2.5 shrink-0 overflow-hidden shadow-xs">
+                      <div className="w-14 h-14 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2.5 shrink-0 overflow-hidden shadow-xs">
                         <img
                           src={compLogo}
                           alt={canonicalName}
@@ -263,7 +269,7 @@ export default function ApplicationHistoryPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
                             href={`/jobs/${app.job_id}`}
-                            className="text-lg sm:text-xl font-black text-foreground hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors truncate"
+                            className="text-lg sm:text-xl font-black text-foreground hover:text-violet-600 dark:hover:text-violet-400 transition-colors truncate"
                           >
                             {app.job_title}
                           </Link>

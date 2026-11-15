@@ -47,36 +47,148 @@ async function isBackendReachable(): Promise<boolean> {
   return _backendReachable;
 }
 
+const FX_RATES_TO_USD: Record<string, number> = {
+  USD: 1,
+  INR: 85,
+  EUR: 0.92,
+  GBP: 0.78,
+  CAD: 1.35,
+  AUD: 1.52,
+  SGD: 1.34,
+};
+
+function convertCurrency(amount: number, fromCurrency: string, toCurrency: string): number {
+  const fromRate = FX_RATES_TO_USD[fromCurrency.toUpperCase()] || 1;
+  const toRate = FX_RATES_TO_USD[toCurrency.toUpperCase()] || 1;
+  const amountInUsd = amount / fromRate;
+  return amountInUsd * toRate;
+}
+
 function buildJobsQuery(filters: JobFilters, limit: number = 10): string {
   const params = new URLSearchParams();
+
+  // Keyword query
   if (filters.searchQuery.trim()) {
     params.set('q', filters.searchQuery.trim());
   }
-  if (filters.companies && filters.companies.length > 0) {
-    params.set('companies', filters.companies.join(','));
+
+  // Companies & Organisations
+  const orgs = (filters.organisations && filters.organisations.length > 0)
+    ? filters.organisations
+    : (filters.companies && filters.companies.length > 0)
+      ? filters.companies
+      : [];
+  if (orgs.length > 0) {
+    params.set('organisations', orgs.join(','));
+    params.set('companies', orgs.join(','));
   }
+
+  // Resume matching
   if (filters.matchResume) {
     params.set('match_resume', 'true');
   }
   if (filters.resumeSkills && filters.resumeSkills.length > 0) {
     params.set('resume_skills', filters.resumeSkills.join(','));
   }
-  if (filters.datePosted !== 'all') {
+
+  // Date posted
+  if (filters.datePosted && filters.datePosted !== 'all') {
     params.set('date_posted', filters.datePosted);
   }
-  if (filters.workSetups.length > 0) {
-    params.set('work_setup', filters.workSetups.join(','));
+
+  // Work arrangements / Work setups
+  const workArrangements = (filters.workArrangements && filters.workArrangements.length > 0)
+    ? filters.workArrangements
+    : (filters.workSetups && filters.workSetups.length > 0)
+      ? filters.workSetups
+      : [];
+  if (workArrangements.length > 0) {
+    params.set('work_arrangement', workArrangements.join(','));
+    params.set('work_setup', workArrangements.join(','));
   }
-  if (filters.jobTypes.length > 0) {
-    params.set('job_type', filters.jobTypes.join(','));
+
+  // Employment types / Job types
+  const empTypes = (filters.employmentTypes && filters.employmentTypes.length > 0)
+    ? filters.employmentTypes
+    : (filters.jobTypes && filters.jobTypes.length > 0)
+      ? filters.jobTypes
+      : [];
+  if (empTypes.length > 0) {
+    params.set('employment_type', empTypes.join(','));
+    params.set('job_type', empTypes.join(','));
   }
-  if (filters.experienceLevels.length > 0) {
+
+  // Experience levels
+  if (filters.experienceLevels && filters.experienceLevels.length > 0) {
     params.set('experience_level', filters.experienceLevels.join(','));
   }
+
+  // Experience range & unmentioned flag
+  const minExp = filters.minExperience ?? filters.experienceRange?.[0];
+  if (minExp !== undefined && minExp !== null) {
+    params.set('min_exp', String(minExp));
+  }
+  const maxExp = filters.maxExperience ?? filters.experienceRange?.[1];
+  if (maxExp !== undefined && maxExp !== null) {
+    params.set('max_exp', String(maxExp));
+  }
+  if (filters.includeUnmentionedExp !== undefined) {
+    params.set('include_unmentioned_exp', String(filters.includeUnmentionedExp));
+  }
+
+  // Salary range & currency
   if (filters.minSalary > 0) {
     params.set('min_salary', String(filters.minSalary));
   }
-  params.set('sort_by', filters.sortBy);
+  if (filters.maxSalary && filters.maxSalary > 0) {
+    params.set('max_salary', String(filters.maxSalary));
+  }
+  const currency = filters.selectedCurrency || filters.currency;
+  if (currency) {
+    params.set('currency', currency);
+  }
+  const includeNoSalary =
+    filters.includeNoSalary ??
+    filters.includePayNotMentioned ??
+    filters.includeUnmentionedSalary;
+  if (includeNoSalary !== undefined) {
+    params.set('include_no_salary', String(includeNoSalary));
+    params.set('include_unmentioned_salary', String(includeNoSalary));
+  }
+
+  // Student mode
+  if (filters.isStudent !== undefined) {
+    params.set('is_student', String(filters.isStudent));
+  }
+  const gradYears = filters.graduationYears || filters.gradYears;
+  if (gradYears && gradYears.length > 0) {
+    params.set('graduation_years', gradYears.join(','));
+  }
+  if (filters.degrees && filters.degrees.length > 0) {
+    params.set('degrees', filters.degrees.join(','));
+  }
+  if (filters.strictStudentMatching !== undefined) {
+    params.set('strict_student_matching', String(filters.strictStudentMatching));
+  } else if (filters.studentOptional !== undefined || filters.studentCriteriaOptional !== undefined) {
+    const isOptional = Boolean(filters.studentOptional ?? filters.studentCriteriaOptional);
+    params.set('strict_student_matching', String(!isOptional));
+  }
+
+  // Locations & Remote
+  if (filters.locations && filters.locations.length > 0) {
+    params.set('locations', filters.locations.join(','));
+  }
+  if (filters.remoteEligible !== undefined) {
+    params.set('remote_eligible', String(filters.remoteEligible));
+  }
+
+  // Skills
+  if (filters.skills && filters.skills.length > 0) {
+    params.set('skills', filters.skills.join(','));
+  }
+
+  // Sort & Pagination
+  params.set('sort_by', filters.sortBy || 'relevant');
   params.set('page', String(filters.page || 1));
   params.set('limit', String(limit));
 
@@ -204,20 +316,222 @@ async function fetchJobsMock(
   const scored = scoreJobs(all, preferences);
 
   const filtered = scored.filter((job) => {
+    // 1. Keyword search
     if (filters.searchQuery.trim()) {
       const q = filters.searchQuery.toLowerCase();
       const inTitle = job.title.toLowerCase().includes(q);
       const inComp = job.company.name.toLowerCase().includes(q);
       const inSkills = job.skills.some((s) => s.toLowerCase().includes(q));
-      if (!inTitle && !inComp && !inSkills) return false;
+      const inDesc = job.descriptionMarkdown?.toLowerCase().includes(q) ?? false;
+      if (!inTitle && !inComp && !inSkills && !inDesc) return false;
     }
-    if (filters.workSetups.length > 0 && !filters.workSetups.includes(job.workSetup)) return false;
-    if (filters.jobTypes.length > 0 && !filters.jobTypes.includes(job.jobType)) return false;
-    if (filters.experienceLevels.length > 0 && !filters.experienceLevels.includes(job.experienceLevel)) return false;
-    if (filters.minSalary > 0 && job.salary.min !== null) {
-      const annual = job.salary.interval === 'hourly' ? job.salary.min * 2000 : job.salary.min;
-      if (annual < filters.minSalary) return false;
+
+    // 2. Date posted
+    if (filters.datePosted && filters.datePosted !== 'all') {
+      const postedTime = new Date(job.postedAt).getTime();
+      const now = Date.now();
+      const diffMs = now - postedTime;
+      const hours = diffMs / (1000 * 60 * 60);
+      if (filters.datePosted === '24h' && hours > 24) return false;
+      if (filters.datePosted === '7d' && hours > 24 * 7) return false;
+      if (filters.datePosted === '30d' && hours > 24 * 30) return false;
     }
+
+    // 3. Work setups / Work arrangements
+    const activeArrangements = (filters.workArrangements?.length ? filters.workArrangements : filters.workSetups) || [];
+    if (activeArrangements.length > 0) {
+      const matchesArrangement = activeArrangements.some((a) => {
+        const normA = a.toLowerCase();
+        const normJob = job.workSetup.toLowerCase();
+        if (normA === normJob) return true;
+        if (normA === 'onsite' && normJob === 'on-site') return true;
+        if (normA === 'on-site' && normJob === 'onsite') return true;
+        return false;
+      });
+      if (!matchesArrangement) return false;
+    }
+
+    // 4. Job types / Employment types
+    const activeTypes = (filters.employmentTypes?.length ? filters.employmentTypes : filters.jobTypes) || [];
+    if (activeTypes.length > 0) {
+      const matchesType = activeTypes.some((t) => {
+        const normT = t.toLowerCase();
+        const normJob = job.jobType.toLowerCase();
+        if (normT === normJob) return true;
+        if (normT === 'intern' && normJob === 'internship') return true;
+        if (normT === 'internship' && normJob === 'intern') return true;
+        if (normT === 'temporary' && normJob === 'contract') return true;
+        return false;
+      });
+      if (!matchesType) return false;
+    }
+
+    // 5. Experience levels
+    if (filters.experienceLevels && filters.experienceLevels.length > 0) {
+      if (!filters.experienceLevels.includes(job.experienceLevel)) return false;
+    }
+
+    // 6. Experience ranges (minExperience, maxExperience, experienceRange, includeUnmentionedExp)
+    const filterMinExp = filters.minExperience ?? filters.experienceRange?.[0];
+    const filterMaxExp = filters.maxExperience ?? filters.experienceRange?.[1];
+
+    if (filterMinExp !== undefined || filterMaxExp !== undefined) {
+      // Determine job experience range
+      let jobMin = job.minExperience ?? job.minExp ?? job.min_experience;
+      let jobMax = job.maxExperience ?? job.maxExp ?? job.max_experience;
+
+      if (jobMin === undefined || jobMin === null) {
+        // Fall back to level mapping
+        const expLevelMap: Record<string, [number, number]> = {
+          entry: [0, 2],
+          mid: [2, 5],
+          senior: [5, 8],
+          lead: [8, 15],
+          executive: [10, 30],
+        };
+        const range = expLevelMap[job.experienceLevel];
+        if (range) {
+          jobMin = range[0];
+          jobMax = range[1];
+        }
+      }
+
+      if (jobMin === undefined || jobMin === null) {
+        if (!filters.includeUnmentionedExp) return false;
+      } else {
+        const resolvedMax = jobMax ?? jobMin;
+        if (filterMinExp !== undefined && filterMinExp > 0 && resolvedMax < filterMinExp) {
+          return false;
+        }
+        if (filterMaxExp !== undefined && filterMaxExp < 15 && jobMin > filterMaxExp) {
+          return false;
+        }
+      }
+    }
+
+    // 7. Student mode
+    if (filters.isStudent) {
+      const isIntern = job.jobType === 'internship' || (job.employmentType as string)?.toLowerCase() === 'intern';
+      const isEntry = job.experienceLevel === 'entry';
+      const hasStudentKeywords =
+        /intern|graduate|university|student|apprentice|campus|fresh/i.test(job.title) ||
+        Boolean(job.studentEligible || job.isStudentEligible || job.studentFriendly);
+
+      const isStudentMatch = isIntern || isEntry || hasStudentKeywords;
+      const isStrict = filters.strictStudentMatching ?? !(filters.studentOptional ?? filters.studentCriteriaOptional);
+
+      if (isStrict && !isStudentMatch) {
+        return false;
+      }
+
+      // Check grad years if provided
+      const gradYears = (filters.graduationYears || filters.gradYears) as (string | number)[] | undefined;
+      if (gradYears && gradYears.length > 0 && isStrict) {
+        const yearsStr = gradYears.map((y) => String(y));
+        const jobYears = (job.targetGraduationYears || job.graduationYears || []) as (string | number)[];
+        const jobYearsStr = jobYears.map((y) => String(y));
+        const mentionsYear = yearsStr.some((yr) =>
+          jobYearsStr.includes(yr) || job.descriptionMarkdown.includes(yr)
+        );
+        if (jobYearsStr.length > 0 && !mentionsYear) {
+          return false;
+        }
+      }
+
+      // Check degrees if provided
+      if (filters.degrees && filters.degrees.length > 0 && isStrict) {
+        const reqDegrees = filters.degrees.map((d) => String(d).toLowerCase());
+        const jobDegrees = (job.acceptedDegrees || job.degreeRequirements || []).map((d) => String(d).toLowerCase());
+        const hasDegreeMatch = reqDegrees.some((rd) =>
+          jobDegrees.some((jd) => jd.includes(rd) || rd.includes(jd)) ||
+          job.descriptionMarkdown.toLowerCase().includes(rd)
+        );
+        if (jobDegrees.length > 0 && !hasDegreeMatch) {
+          return false;
+        }
+      }
+    }
+
+    // 8. Locations & Remote Eligible
+    if (filters.locations && filters.locations.length > 0) {
+      const city = job.location.city?.toLowerCase() || '';
+      const state = job.location.state?.toLowerCase() || '';
+      const country = job.location.country?.toLowerCase() || '';
+      const isRemote = job.location.isRemoteEligible || job.workSetup === 'remote';
+
+      const matchesLocation = filters.locations.some((loc) => {
+        const l = loc.toLowerCase().trim();
+        if (l === 'remote' || l === 'worldwide' || l === 'global') {
+          return isRemote || country.includes('global') || city.includes('worldwide');
+        }
+        return city.includes(l) || state.includes(l) || country.includes(l) || (isRemote && l === 'remote');
+      });
+      if (!matchesLocation) return false;
+    }
+
+    if (filters.remoteEligible) {
+      if (!job.location.isRemoteEligible && job.workSetup !== 'remote') {
+        return false;
+      }
+    }
+
+    // 9. Skills
+    if (filters.skills && filters.skills.length > 0) {
+      const matchesSkill = filters.skills.some((reqSkill) => {
+        const lowerReq = reqSkill.toLowerCase();
+        return job.skills.some((s) => s.toLowerCase() === lowerReq || s.toLowerCase().includes(lowerReq));
+      });
+      if (!matchesSkill) return false;
+    }
+
+    // 10. Organisations / Companies
+    const orgs = (filters.organisations && filters.organisations.length > 0)
+      ? filters.organisations
+      : (filters.companies && filters.companies.length > 0)
+        ? filters.companies
+        : [];
+    if (orgs.length > 0) {
+      const matchesOrg = orgs.some((org) => {
+        const lower = org.toLowerCase();
+        return (
+          job.company.name.toLowerCase() === lower ||
+          job.company.domain?.toLowerCase() === lower ||
+          job.company.id.toLowerCase() === lower
+        );
+      });
+      if (!matchesOrg) return false;
+    }
+
+    // 11. Multi-currency Salaries
+    const targetCurrency = ((filters.selectedCurrency || filters.currency || preferences.currency) || 'USD').toUpperCase();
+    const noSalaryAllowed = filters.includeNoSalary ?? filters.includePayNotMentioned ?? filters.includeUnmentionedSalary ?? false;
+
+    if (job.salary.min === null && job.salary.max === null) {
+      if (!noSalaryAllowed && (filters.minSalary > 0 || (filters.maxSalary && filters.maxSalary > 0))) {
+        return false;
+      }
+    } else {
+      const minVal = job.salary.min;
+      const maxVal = job.salary.max ?? job.salary.min;
+      if (minVal !== null) {
+        const interval = job.salary.interval || 'yearly';
+        const mult = interval === 'hourly' ? 2000 : interval === 'monthly' ? 12 : 1;
+        const jobAnnualMin = minVal * mult;
+        const jobAnnualMax = (maxVal ?? minVal) * mult;
+
+        const jobCurrency = (job.salary.currency || 'USD').toUpperCase();
+        const jobMinInTarget = convertCurrency(jobAnnualMin, jobCurrency, targetCurrency);
+        const jobMaxInTarget = convertCurrency(jobAnnualMax, jobCurrency, targetCurrency);
+
+        if (filters.minSalary > 0 && jobMaxInTarget < filters.minSalary) {
+          return false;
+        }
+        if (filters.maxSalary && filters.maxSalary > 0 && jobMinInTarget > filters.maxSalary) {
+          return false;
+        }
+      }
+    }
+
     return true;
   });
 
@@ -415,9 +729,9 @@ export async function fetchAdminScraperStatus(): Promise<AdminScraperStatus> {
   }
   return {
     isScrapingNow: false,
-    lastSync: new Date(Date.now() - 120_000).toISOString(),
-    nextSync: new Date(Date.now() + 180_000).toISOString(),
-    secondsUntilNextSync: 180,
+    lastSync: new Date(Date.now() - 60_000).toISOString(),
+    nextSync: new Date(Date.now() + 60_000).toISOString(),
+    secondsUntilNextSync: 60,
     totalScrapedAllTime: 128,
     lastCycleNewJobs: 2,
     activeSitesCount: 7,
@@ -439,7 +753,13 @@ export async function fetchAdminScraperStatus(): Promise<AdminScraperStatus> {
   };
 }
 
-export async function triggerAdminScrape(): Promise<{ success: boolean; message: string; details?: any }> {
+export async function triggerAdminScrape(): Promise<{
+  success: boolean;
+  message: string;
+  details?: Record<string, unknown>;
+  secondsUntilNextSync?: number;
+  nextSync?: string;
+}> {
   const reachable = await isBackendReachable();
   if (reachable) {
     try {
@@ -458,6 +778,7 @@ export async function triggerAdminScrape(): Promise<{ success: boolean; message:
   return {
     success: true,
     message: 'Live scrape complete! +2 new roles discovered and saved to database.',
+    secondsUntilNextSync: 60,
   };
 }
 
@@ -545,7 +866,7 @@ export async function recordJobApplication(payload: {
   applyUrl: string;
   status?: 'applied' | 'not_applied' | 'interviewing';
   notes?: string;
-}): Promise<any> {
+}): Promise<unknown> {
   const user = payload.username || 'admin';
   const reachable = await isBackendReachable();
   if (reachable) {

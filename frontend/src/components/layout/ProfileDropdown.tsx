@@ -8,22 +8,20 @@ import {
   History,
   Bookmark,
   LogOut,
-  Sparkles,
-  ShieldCheck,
-  Check,
-  DollarSign,
-  Coins,
-  FileText,
   Activity,
+  Sun,
+  Moon,
+  Monitor,
 } from 'lucide-react';
+import { useTheme } from 'next-themes';
 import { usePreferences } from '@/context/PreferencesContext';
-import { Currency } from '@/types/job';
 import { fetchAdminScraperStatus } from '@/lib/api';
 import { toast } from 'sonner';
 
 export function ProfileDropdown() {
   const router = useRouter();
-  const { profile, currentUser, currency, setCurrency, logout } = usePreferences();
+  const { profile, currentUser, logout } = usePreferences();
+  const { theme, setTheme } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [newJobsCount, setNewJobsCount] = useState<number>(0);
@@ -57,9 +55,10 @@ export function ProfileDropdown() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleCurrencyChange = (curr: Currency) => {
-    setCurrency(curr);
-    toast.success(`Currency switched to ${curr === 'USD' ? 'USD ($)' : 'INR (₹)'}`);
+  const handleThemeChange = (newTheme: 'light' | 'dark' | 'system') => {
+    setTheme(newTheme);
+    const label = newTheme.charAt(0).toUpperCase() + newTheme.slice(1);
+    toast.success(`Theme changed to ${label}`);
   };
 
   const handleLogout = () => {
@@ -116,40 +115,53 @@ export function ProfileDropdown() {
               </div>
             </div>
 
-            {/* Currency Selector (Requirement 11) */}
+            {/* Appearance / Theme Selector */}
             <div className="p-3 bg-secondary/50 rounded-2xl mb-2 border border-border/50">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
-                  <Coins className="w-4 h-4 text-violet-500" />
-                  Salary Currency
+                  <Sun className="w-4 h-4 text-violet-500" />
+                  Appearance / Theme
                 </span>
-                <span className="text-xs uppercase font-mono font-extrabold text-violet-600 dark:text-violet-400">
-                  {currency}
+                <span className="text-xs capitalize font-mono font-extrabold text-violet-600 dark:text-violet-400">
+                  {theme || 'system'}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
-                  onClick={() => handleCurrencyChange('USD')}
-                  className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all border ${
-                    currency === 'USD'
+                  onClick={() => handleThemeChange('light')}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+                    theme === 'light'
                       ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
                       : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
                   }`}
                 >
-                  <DollarSign className="w-3.5 h-3.5" />
-                  <span>USD ($)</span>
+                  <Sun className="w-3.5 h-3.5" />
+                  <span>Light</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleCurrencyChange('INR')}
-                  className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all border ${
-                    currency === 'INR'
+                  onClick={() => handleThemeChange('dark')}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+                    theme === 'dark'
                       ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
                       : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
                   }`}
                 >
-                  <span>₹ INR</span>
+                  <Moon className="w-3.5 h-3.5" />
+                  <span>Dark</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleThemeChange('system')}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+                    theme === 'system'
+                      ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
+                      : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  <span>System</span>
                 </button>
               </div>
             </div>
@@ -206,7 +218,7 @@ export function ProfileDropdown() {
                 >
                   <span className="flex items-center gap-2.5">
                     <Activity className="w-4 h-4 text-emerald-500 animate-pulse" />
-                    <span>⚡ Scraper Monitor</span>
+                    <span>Scraper Monitor</span>
                   </span>
                   <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
                     {newJobsCount > 0 ? `+${newJobsCount} New` : 'Live'}

@@ -16,13 +16,14 @@ import {
   Plus,
   X,
   UploadCloud,
-  FileText,
   Loader2,
   Check,
   Flame,
+  Zap,
+  ShieldCheck,
 } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
-import { ExperienceLevel, UserPreferences, WorkSetup } from '@/types/job';
+import { ExperienceLevel, ResumeAnalysisResult, UserPreferences, WorkSetup } from '@/types/job';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { toast } from 'sonner';
@@ -96,7 +97,7 @@ export default function OnboardingPage() {
   const [pastedResumeText, setPastedResumeText] = useState('');
   const [isParsingText, setIsParsingText] = useState(false);
 
-  const applyResumeAnalysis = (res: any, displayName: string) => {
+  const applyResumeAnalysis = (res: ResumeAnalysisResult, displayName: string) => {
     setExtractedResumeSummary({
       skills: res.extractedSkills,
       seniority: res.inferredSeniority,
@@ -378,11 +379,13 @@ export default function OnboardingPage() {
                           </p>
                         </div>
                         <div className="flex items-center gap-2 pt-2">
-                          <span className="text-xs px-3 py-1 rounded-full bg-secondary font-mono font-medium text-foreground">
-                            ⚡ 1-Click Fast Track
+                          <span className="text-xs px-3 py-1 rounded-full bg-secondary font-mono font-medium text-foreground flex items-center gap-1.5">
+                            <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <span>1-Click Fast Track</span>
                           </span>
-                          <span className="text-xs px-3 py-1 rounded-full bg-secondary font-mono font-medium text-foreground">
-                            🛡️ Strict Privacy
+                          <span className="text-xs px-3 py-1 rounded-full bg-secondary font-mono font-medium text-foreground flex items-center gap-1.5">
+                            <ShieldCheck className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                            <span>Strict Privacy</span>
                           </span>
                         </div>
                       </label>
@@ -500,8 +503,9 @@ export default function OnboardingPage() {
                 {!uploadedResumeName ? (
                   <span>You can also skip this step and manually configure your preferences.</span>
                 ) : (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                    ✨ Your subsequent steps have been pre-filled! Click Continue to review or adjust.
+                  <span className="text-emerald-600 dark:text-emerald-400 font-bold inline-flex items-center justify-center gap-1.5">
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>Your subsequent steps have been pre-filled! Click Continue to review or adjust.</span>
                   </span>
                 )}
               </div>
@@ -617,7 +621,7 @@ export default function OnboardingPage() {
                       onClick={() => toggleExp(exp.id)}
                       className={`p-4 rounded-2xl border cursor-pointer transition-all ${
                         isSelected
-                          ? 'bg-violet-950/20 border-violet-500 text-foreground shadow-sm shadow-violet-500/10'
+                          ? 'bg-violet-500/10 dark:bg-violet-950/30 border-violet-500 text-foreground shadow-sm shadow-violet-500/10'
                           : 'bg-card/40 border-border/70 hover:border-border hover:bg-card/70 text-muted-foreground'
                       }`}
                     >
@@ -677,7 +681,7 @@ export default function OnboardingPage() {
                       onClick={() => toggleWorkSetup(setup.id)}
                       className={`p-4 rounded-2xl border cursor-pointer text-left transition-all ${
                         isSelected
-                          ? 'bg-violet-950/20 border-violet-500 shadow-md shadow-violet-500/10'
+                          ? 'bg-violet-500/10 dark:bg-violet-950/30 border-violet-500 shadow-md shadow-violet-500/10'
                           : 'bg-card/40 border-border/70 hover:border-border hover:bg-card/70'
                       }`}
                     >
