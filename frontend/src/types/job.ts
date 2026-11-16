@@ -4,7 +4,7 @@ export type ExperienceLevel = 'entry' | 'mid' | 'senior' | 'lead' | 'executive';
 
 export type SupportedCurrency = 'USD' | 'EUR' | 'GBP' | 'INR' | 'CAD' | 'AUD' | 'SGD' | string;
 export type Currency = SupportedCurrency;
-export type DegreeType = 'Pursuing degree' | 'Associate' | 'Bachelors' | 'Masters' | 'Ph.D.';
+export type DegreeType = 'Associate' | 'Bachelors' | 'Masters' | 'Ph.D.';
 export type GraduationBatch = '2024' | '2025' | '2026' | '2027' | '2028+';
 export type EmploymentType = 'Full-time' | 'Part-time' | 'Temporary' | 'Intern';
 export type WorkArrangement = 'Remote' | 'Hybrid' | 'Onsite';

@@ -15,7 +15,6 @@ export const GRADUATION_BATCH_OPTIONS = [
 ] as const;
 
 export const DEGREE_QUALIFICATION_OPTIONS = [
-  'Pursuing degree',
   'Associate',
   'Bachelors',
   'Masters',

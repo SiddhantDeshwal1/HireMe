@@ -8,14 +8,12 @@ import {
   History,
   Bookmark,
   LogOut,
-  Activity,
   Sun,
   Moon,
   Monitor,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { usePreferences } from '@/context/PreferencesContext';
-import { fetchAdminScraperStatus } from '@/lib/api';
 import { toast } from 'sonner';
 
 export function ProfileDropdown() {
@@ -24,26 +22,12 @@ export function ProfileDropdown() {
   const { theme, setTheme } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const [newJobsCount, setNewJobsCount] = useState<number>(0);
 
   const displayName = currentUser?.name || profile.name || 'User';
   const displayEmail = currentUser?.email || profile.email || 'user@hireme.dev';
   const initial = displayName.charAt(0).toUpperCase();
   const isAdmin = currentUser?.role === 'admin';
   const savedCount = profile.savedJobIds.length;
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    let isMounted = true;
-    fetchAdminScraperStatus().then((s) => {
-      if (isMounted && s.lastCycleNewJobs) {
-        setNewJobsCount(s.lastCycleNewJobs);
-      }
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, [isAdmin, isOpen]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -91,15 +75,22 @@ export function ProfileDropdown() {
             transition={{ duration: 0.15 }}
             className="absolute right-0 mt-3 w-80 rounded-3xl bg-card border border-border shadow-2xl p-2.5 z-50 overflow-hidden"
           >
-            {/* User Header */}
-            <div className="p-3.5 border-b border-border/60 mb-2">
+            {/* User Header - Clickable to navigate to Profile */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                router.push('/profile');
+              }}
+              className="w-full text-left p-3 border-b border-border/60 mb-2 hover:bg-secondary/40 rounded-2xl transition-colors cursor-pointer group"
+            >
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-violet-600/15 border border-violet-500/30 flex items-center justify-center font-black text-violet-600 dark:text-violet-400 text-lg shadow-xs">
+                <div className="w-12 h-12 rounded-2xl bg-violet-600/15 border border-violet-500/30 flex items-center justify-center font-black text-violet-600 dark:text-violet-400 text-lg shadow-xs group-hover:scale-105 transition-transform">
                   {initial}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-base font-extrabold text-foreground truncate">
+                    <span className="text-base font-extrabold text-foreground group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors truncate">
                       {displayName}
                     </span>
                     {isAdmin && (
@@ -113,60 +104,9 @@ export function ProfileDropdown() {
                   </span>
                 </div>
               </div>
-            </div>
+            </button>
 
-            {/* Appearance / Theme Selector */}
-            <div className="p-3 bg-secondary/50 rounded-2xl mb-2 border border-border/50">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
-                  <Sun className="w-4 h-4 text-violet-500" />
-                  Appearance / Theme
-                </span>
-                <span className="text-xs capitalize font-mono font-extrabold text-violet-600 dark:text-violet-400">
-                  {theme || 'system'}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleThemeChange('light')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-                    theme === 'light'
-                      ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
-                      : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
-                  }`}
-                >
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>Light</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleThemeChange('dark')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-                    theme === 'dark'
-                      ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
-                      : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
-                  }`}
-                >
-                  <Moon className="w-3.5 h-3.5" />
-                  <span>Dark</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleThemeChange('system')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-                    theme === 'system'
-                      ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
-                      : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
-                  }`}
-                >
-                  <Monitor className="w-3.5 h-3.5" />
-                  <span>System</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Navigation & Actions (Requirement 5: Profile Dashboard) */}
+            {/* Navigation & Actions */}
             <div className="space-y-1">
               {/* Profile Dashboard Option */}
               <button
@@ -175,7 +115,7 @@ export function ProfileDropdown() {
                   setIsOpen(false);
                   router.push('/profile');
                 }}
-                className="w-full flex items-center justify-between p-3 rounded-2xl text-sm font-bold text-foreground hover:bg-violet-500/10 hover:text-violet-600 transition-colors"
+                className="w-full flex items-center justify-between p-3 rounded-2xl text-sm font-bold text-foreground hover:bg-violet-500/10 hover:text-violet-600 transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2.5">
                   <User className="w-4 h-4 text-violet-500" />
@@ -193,7 +133,7 @@ export function ProfileDropdown() {
                   setIsOpen(false);
                   router.push('/saved');
                 }}
-                className="w-full flex items-center justify-between p-3 rounded-2xl text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
+                className="w-full flex items-center justify-between p-3 rounded-2xl text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2.5">
                   <Bookmark className="w-4 h-4 text-violet-500" />
@@ -206,43 +146,74 @@ export function ProfileDropdown() {
                 )}
               </button>
 
-              {/* Admin Scraper Monitor Option (Requirement 1: Next to Saved Roles) */}
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsOpen(false);
-                    router.push('/admin');
-                  }}
-                  className="w-full flex items-center justify-between p-3 rounded-2xl text-sm font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/30 transition-colors"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Activity className="w-4 h-4 text-emerald-500 animate-pulse" />
-                    <span>Scraper Monitor</span>
-                  </span>
-                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                    {newJobsCount > 0 ? `+${newJobsCount} New` : 'Live'}
-                  </span>
-                </button>
-              )}
-
-              {/* Application History Option (Requirement 5) */}
+              {/* Your Career Option */}
               <button
                 type="button"
                 onClick={() => {
                   setIsOpen(false);
                   router.push('/history');
                 }}
-                className="w-full flex items-center justify-between p-3 rounded-2xl text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
+                className="w-full flex items-center justify-between p-3 rounded-2xl text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2.5">
                   <History className="w-4 h-4 text-violet-500" />
-                  <span>Application History</span>
+                  <span>Your Career</span>
                 </span>
                 <span className="text-xs text-muted-foreground font-semibold">
                   Tracked
                 </span>
               </button>
+            </div>
+
+            {/* Appearance / Theme Selector (Positioned below navigation items) */}
+            <div className="p-3 bg-secondary/50 rounded-2xl my-2 border border-border/50">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
+                  <Sun className="w-4 h-4 text-violet-500" />
+                  Appearance / Theme
+                </span>
+                <span className="text-xs capitalize font-mono font-extrabold text-violet-600 dark:text-violet-400">
+                  {theme || 'system'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleThemeChange('light')}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border cursor-pointer ${
+                    theme === 'light'
+                      ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
+                      : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5" />
+                  <span>Light</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleThemeChange('dark')}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border cursor-pointer ${
+                    theme === 'dark'
+                      ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
+                      : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
+                  }`}
+                >
+                  <Moon className="w-3.5 h-3.5" />
+                  <span>Dark</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleThemeChange('system')}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border cursor-pointer ${
+                    theme === 'system'
+                      ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
+                      : 'bg-card text-muted-foreground border-border/70 hover:text-foreground'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  <span>System</span>
+                </button>
+              </div>
             </div>
 
             {/* Footer / Sign Out */}

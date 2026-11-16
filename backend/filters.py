@@ -236,7 +236,7 @@ def apply_filters(
     target_job_types = {t.lower().replace("intern", "internship").strip() for t in (job_type or []) if t.strip()}
     target_exp_levels = {e.lower().strip() for e in (experience_level or []) if e.strip()}
     target_skills = {s.lower().strip() for s in (skills or []) if s.strip()}
-    target_locs = [l.lower().strip() for l in (locations or [])[:4] if l.strip()]
+    target_locs = [l.lower().strip() for l in (locations or []) if l.strip()]
 
     result = []
     for job in jobs:

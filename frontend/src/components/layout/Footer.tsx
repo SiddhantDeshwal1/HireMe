@@ -115,7 +115,7 @@ export function Footer() {
                   href="/history"
                   className="text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-1 group"
                 >
-                  <span>Application History</span>
+                  <span>Your Career</span>
                   <ArrowUpRight className="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" />
                 </Link>
               </li>

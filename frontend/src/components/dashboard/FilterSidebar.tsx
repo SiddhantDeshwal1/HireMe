@@ -21,7 +21,10 @@ import {
   GraduationCap,
   Code2,
   ArrowUpDown,
+  ChevronDown,
 } from 'lucide-react';
+import { searchWorldwideLocations } from '@/data/locations';
+import { searchComprehensiveSkills } from '@/lib/skills';
 import {
   CompanyOption,
   DegreeType,
@@ -89,39 +92,10 @@ const EMPLOYMENT_TYPES: { id: EmploymentType; legacyId: JobType; label: string }
 ];
 
 const DEGREE_OPTIONS: DegreeType[] = [
-  'Pursuing degree',
   'Associate',
   'Bachelors',
   'Masters',
   'Ph.D.',
-];
-
-const POPULAR_LOCATIONS = [
-  'San Francisco, CA',
-  'New York, NY',
-  'Seattle, WA',
-  'Austin, TX',
-  'Bengaluru, India',
-  'London, UK',
-  'Toronto, Canada',
-  'Berlin, Germany',
-  'Singapore',
-  'Remote',
-];
-
-const POPULAR_SKILLS = [
-  'TypeScript',
-  'React',
-  'Python',
-  'Node.js',
-  'Next.js',
-  'Go',
-  'AWS',
-  'PostgreSQL',
-  'Docker',
-  'Kubernetes',
-  'Tailwind CSS',
-  'GraphQL',
 ];
 
 const SECTION_KEYS = [
@@ -130,7 +104,6 @@ const SECTION_KEYS = [
   'employmentType',
   'experience',
   'skills',
-  'degree',
   'organisations',
   'salary',
   'datePosted',
@@ -167,16 +140,19 @@ export function FilterSidebar({
   // Skills input state
   const [skillInput, setSkillInput] = useState('');
 
-  // Collapsible section open/close tracking
+  // Currency search state
+  const [currencySearch, setCurrencySearch] = useState('');
+  const [isCurrencyDropdownOpen, setIsCurrencyDropdownOpen] = useState(false);
+
+  // Collapsible section open/close tracking - Initially all filters collapsed
   const [sectionsOpen, setSectionsOpen] = useState<Record<SectionKey, boolean>>({
-    locations: true,
-    workArrangement: true,
-    employmentType: true,
-    experience: true,
+    locations: false,
+    workArrangement: false,
+    employmentType: false,
+    experience: false,
     skills: false,
-    degree: false,
     organisations: false,
-    salary: true,
+    salary: false,
     datePosted: false,
     sortBy: false,
   });
@@ -338,19 +314,13 @@ export function FilterSidebar({
     });
   };
 
-  // Handlers for Locations (capped at 4)
+  // Handlers for Locations (Unlimited worldwide selection)
   const addLocation = (loc: string) => {
     const trimmed = loc.trim();
     if (!trimmed) return;
-    if (selectedLocations.includes(trimmed)) {
-      setLocationSearch('');
-      return;
+    if (!selectedLocations.some((l) => l.toLowerCase() === trimmed.toLowerCase())) {
+      onChange({ locations: [...selectedLocations, trimmed] });
     }
-    if (selectedLocations.length >= 4) {
-      toast.error('Maximum 4 preferred locations allowed');
-      return;
-    }
-    onChange({ locations: [...selectedLocations, trimmed] });
     setLocationSearch('');
   };
 
@@ -358,13 +328,13 @@ export function FilterSidebar({
     onChange({ locations: selectedLocations.filter((l) => l !== loc) });
   };
 
-  const locationSuggestions = POPULAR_LOCATIONS.filter(
-    (loc) =>
-      !selectedLocations.includes(loc) &&
-      (!locationSearch || loc.toLowerCase().includes(locationSearch.toLowerCase()))
+  const locationSuggestions = searchWorldwideLocations(
+    locationSearch,
+    selectedLocations,
+    14
   );
 
-  // Handlers for Skills
+  // Handlers for Skills (Live autocomplete matching)
   const addSkill = (skill: string) => {
     const trimmed = skill.trim();
     if (!trimmed) return;
@@ -384,6 +354,12 @@ export function FilterSidebar({
       addSkill(skillInput);
     }
   };
+
+  const skillSuggestions = searchComprehensiveSkills(
+    skillInput,
+    selectedSkills,
+    14
+  );
 
   // Handlers for Degrees
   const toggleDegree = (degree: DegreeType) => {
@@ -407,12 +383,27 @@ export function FilterSidebar({
     c.name.toLowerCase().includes(companySearch.toLowerCase())
   );
 
+  // Filtered Currencies for live search
+  const filteredCurrencies = useMemo(() => {
+    const q = currencySearch.toLowerCase().trim();
+    if (!q) return SUPPORTED_CURRENCIES;
+    return SUPPORTED_CURRENCIES.filter((code) => {
+      const cfg = CURRENCY_MAP[code];
+      return (
+        code.toLowerCase().includes(q) ||
+        (cfg?.name && cfg.name.toLowerCase().includes(q))
+      );
+    });
+  }, [currencySearch]);
+
   // Handlers for Salary
   const handleCurrencySelect = (code: string | null) => {
     if (!code) return;
     const newCurr = code as SupportedCurrency;
     setCurrency(newCurr);
     onChange({ currency: newCurr, selectedCurrency: newCurr });
+    setIsCurrencyDropdownOpen(false);
+    setCurrencySearch('');
     toast.success(`Currency switched to ${newCurr} (${getCurrencySymbol(newCurr)})`);
   };
 
@@ -557,7 +548,7 @@ export function FilterSidebar({
         icon={MapPin}
         isOpen={sectionsOpen.locations}
         onOpenChange={(open) => toggleSection('locations', open)}
-        activeBadge={`${selectedLocations.length} / 4 Locations`}
+        activeBadge={selectedLocations.length > 0 ? `${selectedLocations.length} locations` : undefined}
         onClear={
           selectedLocations.length > 0 || filters.remoteEligible
             ? () => onChange({ locations: [], remoteEligible: false })
@@ -566,7 +557,7 @@ export function FilterSidebar({
       >
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground font-medium">
-            Which location(s) do you prefer? (Up to 4 locations)
+            Search any city, country, or remote hub worldwide. Select as many as you want.
           </p>
 
           {/* Location search input */}
@@ -574,21 +565,20 @@ export function FilterSidebar({
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
-              placeholder={
-                selectedLocations.length >= 4
-                  ? 'Max 4 locations reached'
-                  : 'Search or add location...'
-              }
+              placeholder="Search all locations of the world..."
               value={locationSearch}
-              disabled={selectedLocations.length >= 4}
               onChange={(e) => setLocationSearch(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  addLocation(locationSearch);
+                  if (locationSuggestions.length > 0) {
+                    addLocation(locationSuggestions[0]);
+                  } else {
+                    addLocation(locationSearch);
+                  }
                 }
               }}
-              className="w-full h-8 pl-8 pr-8 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-violet-500 text-foreground disabled:opacity-50"
+              className="w-full h-8 pl-8 pr-8 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-violet-500 text-foreground"
             />
             {locationSearch && (
               <button
@@ -603,13 +593,13 @@ export function FilterSidebar({
           </div>
 
           {/* Autocomplete / Suggested Location Chips */}
-          {selectedLocations.length < 4 && locationSuggestions.length > 0 && (
+          {locationSuggestions.length > 0 && (
             <div className="space-y-1">
               <span className="text-[11px] font-semibold text-muted-foreground block">
-                Popular suggestions:
+                {locationSearch ? 'Matching locations:' : 'Popular worldwide suggestions:'}
               </span>
-              <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-1">
-                {locationSuggestions.slice(0, 6).map((loc) => (
+              <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto pr-1">
+                {locationSuggestions.map((loc) => (
                   <button
                     key={loc}
                     type="button"
@@ -626,24 +616,36 @@ export function FilterSidebar({
 
           {/* Selected Location Chips */}
           {selectedLocations.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {selectedLocations.map((loc) => (
-                <span
-                  key={loc}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30"
+            <div className="space-y-1 pt-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+                <span>Selected ({selectedLocations.length}):</span>
+                <button
+                  type="button"
+                  onClick={() => onChange({ locations: [] })}
+                  className="text-violet-600 hover:underline cursor-pointer"
                 >
-                  <MapPin className="w-3 h-3 text-violet-500 shrink-0" />
-                  <span className="truncate max-w-[130px]">{loc}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeLocation(loc)}
-                    className="text-violet-600 hover:text-violet-900 dark:hover:text-white ml-0.5 cursor-pointer"
-                    aria-label={`Remove ${loc}`}
+                  Clear all
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
+                {selectedLocations.map((loc) => (
+                  <span
+                    key={loc}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30"
                   >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
+                    <MapPin className="w-3 h-3 text-violet-500 shrink-0" />
+                    <span className="truncate max-w-[130px]">{loc}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeLocation(loc)}
+                      className="text-violet-600 hover:text-violet-900 dark:hover:text-white ml-0.5 cursor-pointer"
+                      aria-label={`Remove ${loc}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
             </div>
           )}
 
@@ -664,7 +666,7 @@ export function FilterSidebar({
                     : 'font-medium'
                 }
               >
-                Remote eligible roles only
+                Include remote-eligible roles (optional)
               </span>
             </label>
           </div>
@@ -775,79 +777,91 @@ export function FilterSidebar({
 
       <Separator className="bg-border/60" />
 
-      {/* 4. EXPERIENCE RANGE SECTION */}
+      {/* 4. EXPERIENCE & EARLY CAREER SECTION */}
       <FilterSection
         id="experience"
-        title="Experience Range"
+        title="Experience"
         icon={Layers}
         isOpen={sectionsOpen.experience}
         onOpenChange={(open) => toggleSection('experience', open)}
-        activeBadge={formatExperienceBadge(expMin, expMax)}
+        activeBadge={
+          filters.isStudent
+            ? 'Early Career active'
+            : formatExperienceBadge(expMin, expMax)
+        }
         onClear={
-          isAnyExp
+          isAnyExp && !filters.isStudent
             ? undefined
             : () =>
                 onChange({
                   experienceRange: [0, 15],
                   minExperience: 0,
                   maxExperience: 15,
+                  isStudent: false,
+                  studentCriteriaOptional: false,
+                  graduationYears: [],
+                  degrees: [],
                 })
         }
         clearText="Reset"
       >
-        <ExperienceRangeFilter
-          showHeader={false}
-          value={
-            filters.experienceRange || [
-              filters.minExperience ?? 0,
-              filters.maxExperience ?? 15,
-            ]
-          }
-          onChange={(range) =>
-            onChange({
-              experienceRange: range,
-              minExperience: range[0],
-              maxExperience: range[1],
-            })
-          }
-        />
-      </FilterSection>
+        <div className="space-y-4">
+          <ExperienceRangeFilter
+            showHeader={false}
+            value={
+              filters.experienceRange || [
+                filters.minExperience ?? 0,
+                filters.maxExperience ?? 15,
+              ]
+            }
+            onChange={(range) =>
+              onChange({
+                experienceRange: range,
+                minExperience: range[0],
+                maxExperience: range[1],
+              })
+            }
+          />
 
-      {/* 5. STUDENTS & EARLY CAREER SUB-SECTION */}
-      <StudentFilterSection
-        enabled={Boolean(filters.isStudent)}
-        isOptional={Boolean(filters.studentCriteriaOptional)}
-        graduationBatches={(filters.graduationYears as string[]) || []}
-        degrees={(filters.degrees as string[]) || []}
-        onToggleEnabled={(enabled) => onChange({ isStudent: enabled })}
-        onToggleOptional={(isOpt) => onChange({ studentCriteriaOptional: isOpt })}
-        onToggleBatch={(batch) => {
-          const prev = (filters.graduationYears as string[]) || [];
-          const next = prev.includes(batch)
-            ? prev.filter((b) => b !== batch)
-            : [...prev, batch];
-          onChange({ graduationYears: next });
-        }}
-        onToggleDegree={(degree) => {
-          const prev = (filters.degrees as string[]) || [];
-          const next = prev.includes(degree)
-            ? prev.filter((d) => d !== degree)
-            : [...prev, degree as DegreeType];
-          onChange({ degrees: next as DegreeType[] });
-        }}
-        onClear={() =>
-          onChange({
-            isStudent: false,
-            studentCriteriaOptional: false,
-            graduationYears: [],
-            degrees: [],
-          })
-        }
-      />
+          {/* Students & Early Career Sub-Section nested inside Experience */}
+          <div className="pt-2 border-t border-border/40">
+            <StudentFilterSection
+              enabled={Boolean(filters.isStudent)}
+              isOptional={Boolean(filters.studentCriteriaOptional)}
+              graduationBatches={(filters.graduationYears as string[]) || []}
+              degrees={(filters.degrees as string[]) || []}
+              onToggleEnabled={(enabled) => onChange({ isStudent: enabled })}
+              onToggleOptional={(isOpt) => onChange({ studentCriteriaOptional: isOpt })}
+              onToggleBatch={(batch) => {
+                const prev = (filters.graduationYears as string[]) || [];
+                const next = prev.includes(batch)
+                  ? prev.filter((b) => b !== batch)
+                  : [...prev, batch];
+                onChange({ graduationYears: next });
+              }}
+              onToggleDegree={(degree) => {
+                const prev = (filters.degrees as string[]) || [];
+                const next = prev.includes(degree)
+                  ? prev.filter((d) => d !== degree)
+                  : [...prev, degree as DegreeType];
+                onChange({ degrees: next as DegreeType[] });
+              }}
+              onClear={() =>
+                onChange({
+                  isStudent: false,
+                  studentCriteriaOptional: false,
+                  graduationYears: [],
+                  degrees: [],
+                })
+              }
+            />
+          </div>
+        </div>
+      </FilterSection>
 
       <Separator className="bg-border/60" />
 
-      {/* 6. SKILLS & QUALIFICATIONS SECTION */}
+      {/* 5. SKILLS & QUALIFICATIONS SECTION */}
       <FilterSection
         id="skills"
         title="Skills & Qualifications"
@@ -865,10 +879,19 @@ export function FilterSidebar({
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Type skill & press Enter..."
+              placeholder="Search or add skill..."
               value={skillInput}
               onChange={(e) => setSkillInput(e.target.value)}
-              onKeyDown={handleSkillKeyDown}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ',') {
+                  e.preventDefault();
+                  if (skillSuggestions.length > 0) {
+                    addSkill(skillSuggestions[0]);
+                  } else {
+                    addSkill(skillInput);
+                  }
+                }
+              }}
               className="w-full h-8 pl-8 pr-8 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-violet-500 text-foreground"
             />
             {skillInput && (
@@ -883,107 +906,62 @@ export function FilterSidebar({
             )}
           </div>
 
-          {/* Selected Skill Tags */}
-          {selectedSkills.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {selectedSkills.map((sk) => (
-                <span
-                  key={sk}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30 shadow-2xs"
-                >
-                  <Code2 className="w-3 h-3 text-violet-500" />
-                  <span>{sk}</span>
+          {/* Autocomplete / Suggested Skill Chips */}
+          {skillSuggestions.length > 0 && (
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-muted-foreground block">
+                {skillInput ? 'Matching skills:' : 'Popular tech stack:'}
+              </span>
+              <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto pr-1">
+                {skillSuggestions.map((sk) => (
                   <button
+                    key={sk}
                     type="button"
-                    onClick={() => removeSkill(sk)}
-                    className="text-violet-600 hover:text-violet-900 dark:hover:text-white ml-0.5 cursor-pointer"
-                    aria-label={`Remove skill ${sk}`}
+                    onClick={() => addSkill(sk)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-secondary/60 hover:bg-violet-500/10 hover:text-violet-600 text-muted-foreground border border-border/50 cursor-pointer transition-colors"
                   >
-                    <X className="w-3 h-3" />
+                    <Plus className="w-3 h-3 text-muted-foreground" />
+                    <span>{sk}</span>
                   </button>
-                </span>
-              ))}
+                ))}
+              </div>
             </div>
           )}
 
-          {/* Popular quick-add chips */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold text-muted-foreground block">
-              Popular tech stack:
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {POPULAR_SKILLS.map((tech) => {
-                const isSelected = selectedSkills.some(
-                  (s) => s.toLowerCase() === tech.toLowerCase()
-                );
-                return (
-                  <button
-                    key={tech}
-                    type="button"
-                    onClick={() => {
-                      if (isSelected) {
-                        removeSkill(tech);
-                      } else {
-                        addSkill(tech);
-                      }
-                    }}
-                    className={cn(
-                      'px-2 py-0.5 rounded-lg text-xs font-medium cursor-pointer transition-all border select-none',
-                      isSelected
-                        ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
-                        : 'bg-secondary/50 hover:bg-secondary text-muted-foreground hover:text-foreground border-border/60'
-                    )}
-                  >
-                    {isSelected && <Check className="w-3 h-3 inline mr-1" />}
-                    <span>{tech}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </FilterSection>
-
-      <Separator className="bg-border/60" />
-
-      {/* 7. DEGREE QUALIFICATIONS SECTION */}
-      <FilterSection
-        id="degree"
-        title="Degree"
-        icon={GraduationCap}
-        isOpen={sectionsOpen.degree}
-        onOpenChange={(open) => toggleSection('degree', open)}
-        activeBadge={
-          selectedDegrees.length > 0
-            ? `${selectedDegrees.length} selected`
-            : undefined
-        }
-        onClear={selectedDegrees.length > 0 ? () => onChange({ degrees: [] }) : undefined}
-      >
-        <div className="space-y-2">
-          {DEGREE_OPTIONS.map((deg) => {
-            const isChecked = selectedDegrees.includes(deg);
-            return (
-              <label
-                key={deg}
-                className="flex items-center gap-3 text-sm text-muted-foreground hover:text-foreground cursor-pointer select-none py-1 px-1 rounded-lg hover:bg-secondary/40 transition-colors"
-              >
-                <Checkbox
-                  checked={isChecked}
-                  onCheckedChange={() => toggleDegree(deg)}
-                />
-                <span
-                  className={
-                    isChecked
-                      ? 'text-foreground font-bold text-sm'
-                      : 'text-sm font-medium'
-                  }
+          {/* Selected Skill Tags */}
+          {selectedSkills.length > 0 && (
+            <div className="space-y-1 pt-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+                <span>Selected ({selectedSkills.length}):</span>
+                <button
+                  type="button"
+                  onClick={() => onChange({ skills: [] })}
+                  className="text-violet-600 hover:underline cursor-pointer"
                 >
-                  {deg}
-                </span>
-              </label>
-            );
-          })}
+                  Clear all
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
+                {selectedSkills.map((sk) => (
+                  <span
+                    key={sk}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30 shadow-2xs"
+                  >
+                    <Code2 className="w-3 h-3 text-violet-500" />
+                    <span>{sk}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeSkill(sk)}
+                      className="text-violet-600 hover:text-violet-900 dark:hover:text-white ml-0.5 cursor-pointer"
+                      aria-label={`Remove skill ${sk}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </FilterSection>
 
@@ -1094,7 +1072,7 @@ export function FilterSidebar({
 
       <Separator className="bg-border/60" />
 
-      {/* 9. SALARY FILTER SECTION */}
+      {/* 8. SALARY FILTER SECTION */}
       <FilterSection
         id="salary"
         title="Salary Filter"
@@ -1109,10 +1087,11 @@ export function FilterSidebar({
               : undefined
         }
         onClear={
-          filters.minSalary > 0 || isUnlistedPayChecked
+          filters.minSalary > 0 || filters.maxSalary || isUnlistedPayChecked
             ? () =>
                 onChange({
                   minSalary: 0,
+                  maxSalary: undefined,
                   includeNoSalary: false,
                   includePayNotMentioned: false,
                 })
@@ -1120,38 +1099,149 @@ export function FilterSidebar({
         }
       >
         <div className="space-y-4">
-          {/* Multi-Currency Dropdown */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-              <Coins className="w-3.5 h-3.5 text-violet-500" />
-              <span>Currency</span>
+          {/* Searchable Multi-Currency Selector */}
+          <div className="space-y-1.5 relative">
+            <label className="text-xs font-bold text-foreground flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <Coins className="w-3.5 h-3.5 text-violet-500" />
+                <span>Currency</span>
+              </span>
+              <span className="text-[11px] font-mono text-muted-foreground">
+                Active: {activeCurrency} ({getCurrencySymbol(activeCurrency)})
+              </span>
             </label>
-            <Select value={activeCurrency} onValueChange={handleCurrencySelect}>
-              <SelectTrigger className="w-full h-9 rounded-xl text-xs sm:text-sm font-bold bg-secondary/50 border-border">
-                <SelectValue placeholder="Select currency" />
-              </SelectTrigger>
-              <SelectContent>
-                {SUPPORTED_CURRENCIES.map((code) => {
-                  const cfg = CURRENCY_MAP[code];
-                  return (
-                    <SelectItem
-                      key={code}
-                      value={code}
-                      className="cursor-pointer text-xs sm:text-sm font-medium"
-                    >
-                      <span className="font-bold">{code}</span> (
-                      {cfg?.symbol || '$'}) - {cfg?.name || code}
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsCurrencyDropdownOpen(!isCurrencyDropdownOpen)}
+                className="w-full h-9 px-3 rounded-xl text-xs sm:text-sm font-bold bg-secondary/50 border border-border flex items-center justify-between hover:bg-secondary/70 transition-colors cursor-pointer"
+              >
+                <span>
+                  {activeCurrency} ({currencyConfig.symbol}) - {currencyConfig.name}
+                </span>
+                <ChevronDown className="w-4 h-4 text-muted-foreground" />
+              </button>
+
+              {isCurrencyDropdownOpen && (
+                <div className="absolute top-full left-0 right-0 mt-1 p-2 rounded-2xl bg-card border border-border shadow-xl z-30 space-y-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      type="text"
+                      placeholder="Search currency code or name..."
+                      value={currencySearch}
+                      onChange={(e) => setCurrencySearch(e.target.value)}
+                      className="w-full h-8 pl-8 pr-2 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-violet-500 text-foreground"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
+                    {filteredCurrencies.map((code) => {
+                      const cfg = CURRENCY_MAP[code];
+                      const isSelected = activeCurrency === code;
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => handleCurrencySelect(code)}
+                          className={cn(
+                            "w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer",
+                            isSelected
+                              ? "bg-violet-600 text-white font-bold"
+                              : "hover:bg-secondary text-foreground"
+                          )}
+                        >
+                          <span>
+                            <span className="font-bold">{code}</span> ({cfg?.symbol || '$'}) - {cfg?.name || code}
+                          </span>
+                          {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                        </button>
+                      );
+                    })}
+                    {filteredCurrencies.length === 0 && (
+                      <p className="text-xs text-muted-foreground text-center py-2">
+                        No matching currencies
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Typed Range Inputs (Min & Max apart from slider) */}
+          <div className="space-y-1">
+            <span className="text-xs font-bold text-muted-foreground block">
+              Salary Range ({getCurrencySymbol(activeCurrency)})
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] uppercase font-bold text-muted-foreground block mb-0.5">
+                  Min Salary
+                </label>
+                <div className="relative">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground select-none">
+                    {getCurrencySymbol(activeCurrency)}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={currencyConfig.sliderStep}
+                    placeholder="0"
+                    value={
+                      filters.minSalary
+                        ? Math.round(convertUSDToCurrency(filters.minSalary, activeCurrency))
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? 0 : Number(e.target.value);
+                      const usd = val <= 0 ? 0 : Math.round(convertCurrencyToUSD(val, activeCurrency));
+                      onChange({ minSalary: usd });
+                    }}
+                    className="w-full h-8 pl-6 pr-2 text-xs font-semibold rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-violet-500 text-foreground"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] uppercase font-bold text-muted-foreground block mb-0.5">
+                  Max Salary
+                </label>
+                <div className="relative">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground select-none">
+                    {getCurrencySymbol(activeCurrency)}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={currencyConfig.sliderStep}
+                    placeholder="No max"
+                    value={
+                      filters.maxSalary
+                        ? Math.round(convertUSDToCurrency(filters.maxSalary, activeCurrency))
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                      const usd =
+                        val === undefined || val <= 0
+                          ? undefined
+                          : Math.round(convertCurrencyToUSD(val, activeCurrency));
+                      onChange({ maxSalary: usd });
+                    }}
+                    className="w-full h-8 pl-6 pr-2 text-xs font-semibold rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-violet-500 text-foreground"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Dynamic Slider Label */}
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-muted-foreground">
-              Minimum Salary
+              Minimum Salary Slider
             </span>
             <span className="text-sm font-mono font-black text-emerald-600 dark:text-emerald-400">
               {filters.minSalary === 0

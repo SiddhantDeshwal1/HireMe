@@ -868,20 +868,18 @@ def search_jobs_from_db(
             else:
                 clauses.append(f"((degree_requirements_json IS NULL OR degree_requirements_json = '[]') OR ({' OR '.join(deg_clauses)}))")
 
-    # Locations (up to 4 preferred) & Remote Eligibility
+    # Locations & Remote Eligibility (unlimited locations supported)
     if remote_only:
         clauses.append("(work_setup = 'remote' OR is_remote_eligible = 1)")
     elif locations and len(locations) > 0:
         loc_subclauses = []
-        for loc in locations[:4]:
+        for loc in locations:
             l_term = f"%{loc.strip()}%"
             loc_subclauses.append("(city LIKE ? OR state LIKE ? OR country LIKE ? OR locations_json LIKE ?)")
             params.extend([l_term, l_term, l_term, l_term])
         if remote_eligible:
             loc_subclauses.append("(is_remote_eligible = 1 OR work_setup = 'remote')")
         clauses.append(f"({' OR '.join(loc_subclauses)})")
-    elif remote_eligible:
-        clauses.append("(is_remote_eligible = 1 OR work_setup = 'remote')")
 
     # Skills Match
     if skills and len(skills) > 0:

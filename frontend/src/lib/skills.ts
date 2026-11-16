@@ -597,3 +597,76 @@ export function getSkillMatchRatio(
 
   return { matched, missing, ratio };
 }
+
+/**
+ * Deduplicated, sorted flat list of all taxonomy skills plus extended ecosystem skills.
+ */
+export const ALL_COMPREHENSIVE_SKILLS: string[] = Array.from(
+  new Set([
+    ...Object.values(SKILL_TAXONOMY).flat(),
+    // Extended ecosystems, systems, tools, and infra
+    'Solidity', 'WebAssembly', 'Wasm', 'eBPF', 'Linux Kernel', 'CUDA',
+    'OpenCL', 'WebGL', 'WebGPU', 'Tailwind CSS', 'Next.js', 'React', 'TypeScript',
+    'JavaScript', 'Python', 'Go', 'Rust', 'Java', 'C++', 'C#', 'Swift', 'Kotlin',
+    'FastAPI', 'Node.js', 'Express', 'Django', 'Flask', 'Spring Boot', 'GraphQL',
+    'PostgreSQL', 'MySQL', 'MongoDB', 'Redis', 'Elasticsearch', 'Docker',
+    'Kubernetes', 'AWS', 'GCP', 'Azure', 'Terraform', 'CI/CD', 'GitHub Actions',
+    'Kafka', 'RabbitMQ', 'Celery', 'Airflow', 'Spark', 'Databricks', 'Snowflake',
+    'BigQuery', 'PyTorch', 'TensorFlow', 'LangChain', 'LlamaIndex', 'OpenAI',
+    'Anthropic', 'Hugging Face', 'Vector DB', 'Pinecone', 'ChromaDB', 'Qdrant',
+    'Milvus', 'Weaviate', 'Pandas', 'NumPy', 'scikit-learn', 'RAG', 'LLMs',
+    'Computer Vision', 'NLP', 'Playwright', 'Cypress', 'Jest', 'Vitest',
+    'React Native', 'Flutter', 'SwiftUI', 'Android', 'iOS', 'gRPC', 'WebSockets',
+    'Prisma', 'Drizzle ORM', 'Supabase', 'Firebase', 'Prometheus', 'Grafana',
+    'OpenTelemetry', 'Datadog', 'ArgoCD', 'Helm', 'Vercel', 'Cloudflare'
+  ])
+).sort((a, b) => a.localeCompare(b));
+
+/**
+ * Live search through the comprehensive skills taxonomy.
+ */
+export function searchComprehensiveSkills(
+  query: string,
+  selected: string[] = [],
+  limit = 15
+): string[] {
+  const q = query.trim().toLowerCase();
+  const selectedSet = new Set(selected.map((s) => s.toLowerCase()));
+
+  if (!q) {
+    const popularPicks = [
+      'TypeScript',
+      'Python',
+      'React',
+      'Node.js',
+      'Go',
+      'Rust',
+      'Next.js',
+      'AWS',
+      'Kubernetes',
+      'Docker',
+      'PostgreSQL',
+      'PyTorch',
+      'GraphQL',
+      'Tailwind CSS',
+    ];
+    return popularPicks.filter((p) => !selectedSet.has(p.toLowerCase()));
+  }
+
+  const prefixMatches: string[] = [];
+  const containsMatches: string[] = [];
+
+  for (const sk of ALL_COMPREHENSIVE_SKILLS) {
+    const skLower = sk.toLowerCase();
+    if (selectedSet.has(skLower)) continue;
+
+    if (skLower.startsWith(q)) {
+      prefixMatches.push(sk);
+    } else if (skLower.includes(q)) {
+      containsMatches.push(sk);
+    }
+  }
+
+  return [...prefixMatches, ...containsMatches].slice(0, limit);
+}
+

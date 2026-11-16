@@ -15,6 +15,8 @@ import {
   MapPin,
   GraduationCap,
   Layers,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
 import {
@@ -79,6 +81,7 @@ function DashboardContent() {
     [],
   );
   const [resumeSkills, setResumeSkills] = useState<string[]>([]);
+  const [viewMode, setViewMode] = useState<"gallery" | "list">("gallery");
 
   // Initialize filters directly from URL search params (Requirement 2)
   const [filters, setFilters] = useState<JobFilters>(() => {
@@ -90,6 +93,13 @@ function DashboardContent() {
     const date = (searchParams.get("date_posted") ||
       "all") as JobFilters["datePosted"];
 
+    // Check if user has an explicitly configured profile or resume
+    const hasConfiguredProfile = Boolean(
+      profile.onboardingCompleted &&
+      ((profile.preferences?.targetRoles && profile.preferences.targetRoles.length > 0) ||
+       (resumeSkills && resumeSkills.length > 0))
+    );
+
     const wsParam =
       searchParams.get("work_arrangement") || searchParams.get("work_setup");
     const ws = wsParam
@@ -97,7 +107,7 @@ function DashboardContent() {
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean) as WorkSetup[])
-      : profile.preferences.workSetups;
+      : (hasConfiguredProfile ? profile.preferences.workSetups : []);
 
     const jtParam =
       searchParams.get("employment_type") || searchParams.get("job_type");
@@ -106,7 +116,7 @@ function DashboardContent() {
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean) as JobType[])
-      : profile.preferences.jobTypes;
+      : (hasConfiguredProfile ? profile.preferences.jobTypes : []);
 
     const el = searchParams.has("experience_level")
       ? (searchParams
@@ -114,7 +124,7 @@ function DashboardContent() {
           ?.split(",")
           .map((s) => s.trim())
           .filter(Boolean) as ExperienceLevel[])
-      : profile.preferences.experienceLevels;
+      : (hasConfiguredProfile ? profile.preferences.experienceLevels : []);
 
     // Experience range & unmentioned flag
     const minExpParam = searchParams.get("min_exp");
@@ -154,7 +164,7 @@ function DashboardContent() {
     const minSalary =
       minSalaryParam !== null
         ? parseInt(minSalaryParam, 10)
-        : (profile.preferences.minSalary || 0);
+        : (hasConfiguredProfile ? (profile.preferences.minSalary || 0) : 0);
     const maxSalaryParam = searchParams.get("max_salary");
     const maxSalary =
       maxSalaryParam !== null ? parseInt(maxSalaryParam, 10) : undefined;
@@ -163,9 +173,10 @@ function DashboardContent() {
     const includeNoSalary =
       searchParams.get("include_no_salary") === "true" ||
       searchParams.get("include_unmentioned_salary") === "true" ||
-      searchParams.get("include_pay_not_mentioned") === "true";
+      searchParams.get("include_pay_not_mentioned") === "true" ||
+      !hasConfiguredProfile;
 
-    // Locations (capped at 4) & Remote
+    // Locations (all selected locations, no 4-cap) & Remote
     const rawLocations =
       searchParams.get("locations") || searchParams.get("location");
     const locations = rawLocations
@@ -173,7 +184,6 @@ function DashboardContent() {
           .split(",")
           .map((l) => l.trim())
           .filter(Boolean)
-          .slice(0, 4)
       : [];
     const remoteEligible = searchParams.get("remote_eligible") === "true";
 
@@ -341,9 +351,9 @@ function DashboardContent() {
       params.set("strict_student_matching", "false");
     }
 
-    // Locations (capped at 4) & Remote
+    // Locations (all selected locations, no limit) & Remote
     if (filters.locations && filters.locations.length > 0) {
-      params.set("locations", filters.locations.slice(0, 4).join(","));
+      params.set("locations", filters.locations.join(","));
     }
     if (filters.remoteEligible) {
       params.set("remote_eligible", "true");
@@ -518,13 +528,42 @@ function DashboardContent() {
               Curated Job Feed
             </h1>
           </div>
-          <p className="text-sm sm:text-base text-muted-foreground mt-2 font-medium">
-            Real-time engineering opportunities aggregated directly from verified company career portals and top tech teams.
-          </p>
         </div>
 
-        {/* Search & Sort Controls */}
+        {/* Search, View Mode & Sort Controls */}
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          {/* View Mode Toggle (Gallery vs List) */}
+          <div className="flex items-center bg-card border border-border rounded-2xl p-1 h-12 shrink-0 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setViewMode("gallery")}
+              className={`h-10 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === "gallery"
+                  ? "bg-violet-600 text-white shadow-xs"
+                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+              }`}
+              title="Gallery Mode (3 cards per row)"
+              aria-label="Gallery Mode (3 cards per row)"
+            >
+              <LayoutGrid className="w-4 h-4" />
+              <span className="hidden sm:inline">Gallery</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              className={`h-10 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === "list"
+                  ? "bg-violet-600 text-white shadow-xs"
+                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+              }`}
+              title="List View"
+              aria-label="List View"
+            >
+              <List className="w-4 h-4" />
+              <span className="hidden sm:inline">List</span>
+            </button>
+          </div>
+
           {/* Search Input */}
           <div className="relative flex-1 md:w-80">
             <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -793,9 +832,15 @@ function DashboardContent() {
             />
           ) : (
             <AnimatePresence mode="popLayout">
-              <div className="space-y-4">
+              <div
+                className={
+                  viewMode === "gallery"
+                    ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+                    : "space-y-4"
+                }
+              >
                 {jobs.map((job) => (
-                  <JobCard key={job.id} job={job} />
+                  <JobCard key={job.id} job={job} viewMode={viewMode} />
                 ))}
               </div>
             </AnimatePresence>

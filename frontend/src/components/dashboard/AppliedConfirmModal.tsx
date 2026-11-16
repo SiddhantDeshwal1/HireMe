@@ -73,7 +73,7 @@ export function AppliedConfirmModal() {
           status: 'applied',
         });
         toast.success('Application Logged!', {
-          description: `Marked "${pending.jobTitle}" as applied in your Application History.`,
+          description: `Marked "${pending.jobTitle}" as applied in Your Career.`,
         });
       } else {
         toast.info('Application not recorded', {

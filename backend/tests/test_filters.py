@@ -302,8 +302,8 @@ def test_preferred_locations_up_to_four_and_remote_eligible():
     assert "tokyo-onsite" not in remote_ids
 
 
-def test_locations_list_capped_at_four():
-    """Ensure that only the first 4 locations are evaluated when more than 4 are provided."""
+def test_locations_list_supports_unlimited_locations():
+    """Ensure that more than 4 locations are evaluated and matched without truncation."""
     loc1 = _make_job("loc-1", city="Boston", country="USA")
     loc2 = _make_job("loc-2", city="Seattle", country="USA")
     loc3 = _make_job("loc-3", city="Austin", country="USA")
@@ -312,7 +312,7 @@ def test_locations_list_capped_at_four():
 
     jobs = [loc1, loc2, loc3, loc4, loc5]
 
-    # Provide 5 locations: Miami is the 5th and should be ignored
+    # Provide 5 locations: all 5 should be matched
     five_locs = ["Boston", "Seattle", "Austin", "Denver", "Miami"]
     results = apply_filters(jobs, locations=five_locs)
     result_ids = {j.id for j in results}
@@ -321,7 +321,7 @@ def test_locations_list_capped_at_four():
     assert "loc-2" in result_ids
     assert "loc-3" in result_ids
     assert "loc-4" in result_ids
-    assert "loc-5" not in result_ids
+    assert "loc-5" in result_ids
 
 
 # ── 5. Sorting by Date, Relevance, and Salary ─────────────────────────────────

@@ -12,9 +12,8 @@ import {
   Search,
   CheckCircle2,
   ArrowRight,
-  Briefcase,
-  Sparkles,
   Compass,
+  Trophy,
 } from 'lucide-react';
 import { JobApplication } from '@/types/job';
 import { deleteJobApplication, fetchJobApplications } from '@/lib/api';
@@ -82,8 +81,6 @@ export default function ApplicationHistoryPage() {
     return true;
   });
 
-  const uniqueCompanies = new Set(applications.map((a) => a.company_name)).size;
-
   const formatDate = (dateStr: string) => {
     try {
       const d = new Date(dateStr);
@@ -109,12 +106,12 @@ export default function ApplicationHistoryPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-foreground flex items-center gap-3">
-              <History className="w-8 h-8 text-violet-500" />
-              Application History
+              <Trophy className="w-8 h-8 text-violet-500" />
+              Your Career
             </h1>
             <Badge variant="outline" className="text-xs sm:text-sm bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-bold px-3 py-1">
               <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-              Verified Submissions
+              Verified Submissions ({applications.length})
             </Badge>
           </div>
           <p className="text-sm sm:text-base text-muted-foreground mt-2 font-medium">
@@ -123,56 +120,11 @@ export default function ApplicationHistoryPage() {
         </div>
 
         <Link href="/dashboard">
-          <Button className="rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-bold h-11 px-5 gap-2 shadow-sm">
+          <Button className="rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-bold h-11 px-5 gap-2 shadow-sm cursor-pointer">
             <Compass className="w-4 h-4" />
             <span>Find More Roles</span>
           </Button>
         </Link>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-5 rounded-2xl bg-card border-border shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
-            <Briefcase className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block mb-0.5">
-              Total Applied Roles
-            </span>
-            <span className="text-2xl font-black font-mono tracking-tight text-foreground">
-              {applications.length}
-            </span>
-          </div>
-        </Card>
-
-        <Card className="p-5 rounded-2xl bg-card border-border shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
-            <Building2 className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block mb-0.5">
-              Companies Contacted
-            </span>
-            <span className="text-2xl font-black font-mono tracking-tight text-foreground">
-              {uniqueCompanies}
-            </span>
-          </div>
-        </Card>
-
-        <Card className="p-5 rounded-2xl bg-card border-border shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-            <Sparkles className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block mb-0.5">
-              Sync Engine
-            </span>
-            <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
-              Persistent Local Sync
-            </span>
-          </div>
-        </Card>
       </div>
 
       {/* Filter and Search Bar */}
