@@ -82,6 +82,8 @@ export interface JobPosting {
   degreeRequirements?: string[];
   employmentType?: EmploymentType;
   workArrangement?: WorkArrangement;
+  basicQualifications?: string[] | string;
+  preferredQualifications?: string[] | string;
 }
 
 export interface UserPreferences {
@@ -172,6 +174,7 @@ export interface JobFilters {
   minSalary: number;
   sortBy: 'relevant' | 'newest' | 'salary';
   page: number;
+  limit?: number;
   companies?: string[];
   matchResume?: boolean;
   resumeSkills?: string[];
@@ -216,6 +219,7 @@ export interface PaginatedResponse<T> {
   data: T[];
   pagination: PaginationDetails;
   fromCache?: boolean;
+  isMockData?: boolean;
 }
 
 export interface ScraperLog {

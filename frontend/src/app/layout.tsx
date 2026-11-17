@@ -69,7 +69,10 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${sfProRounded.variable} ${geistMono.variable} antialiased`}
     >
-      <body className="min-h-screen flex flex-col bg-background text-foreground font-sans selection:bg-violet-500/20 selection:text-violet-700">
+      <body
+        suppressHydrationWarning
+        className="min-h-screen flex flex-col bg-background text-foreground font-sans selection:bg-navy-500/20 selection:text-navy-700"
+      >
         <ThemeProvider
           attribute="class"
           defaultTheme="system"
@@ -81,7 +84,7 @@ export default function RootLayout({
               <TooltipProvider>
                 <div className="relative flex flex-col min-h-screen">
                   <Navbar />
-                  <main className="flex-1 flex flex-col">{children}</main>
+                  <main className="flex-1 flex flex-col min-h-0">{children}</main>
                   <Footer />
                 </div>
                 <LoginModal />

@@ -34,14 +34,17 @@ echo -e "${NC}"
 
 free_port() {
     local port=$1
+    local pids=""
     if command -v lsof &>/dev/null; then
-        local pids
         pids=$(lsof -ti :"$port" 2>/dev/null || true)
-        if [ -n "$pids" ]; then
-            echo -e "${YELLOW}⚡ Port $port is already in use by PID(s): $pids. Cleaning up...${NC}"
-            echo "$pids" | xargs -r kill -9 2>/dev/null || true
-            sleep 0.5
-        fi
+    elif command -v fuser &>/dev/null; then
+        pids=$(fuser "$port/tcp" 2>/dev/null || true)
+    fi
+
+    if [ -n "$pids" ]; then
+        echo -e "${YELLOW}⚡ Port $port is already in use by PID(s): $pids. Cleaning up...${NC}"
+        echo "$pids" | xargs -r kill -9 2>/dev/null || true
+        sleep 0.5
     fi
 }
 
@@ -50,8 +53,13 @@ free_port 3000
 
 # ── 2. Virtual Environment ─────────────────────────────────────────────────────
 
-if [ ! -d "$VENV_DIR" ]; then
-    echo -e "${YELLOW}⚡ Virtual environment not found. Creating at $VENV_DIR ...${NC}"
+if ! command -v python3 &>/dev/null; then
+    echo -e "${RED}❌ python3 not found on PATH. Please install Python 3.10+.${NC}"
+    exit 1
+fi
+
+if [ ! -f "$VENV_DIR/bin/activate" ]; then
+    echo -e "${YELLOW}⚡ Virtual environment not found or incomplete. Creating at $VENV_DIR ...${NC}"
     python3 -m venv "$VENV_DIR"
 fi
 
@@ -85,8 +93,15 @@ fi
 
 BACKEND_PID=""
 FRONTEND_PID=""
+CLEANED_UP=0
 
 cleanup() {
+    local exit_code=$?
+    # Guard against recursive / re-entrant invocation
+    [ "$CLEANED_UP" -eq 1 ] && exit "$exit_code"
+    CLEANED_UP=1
+    trap - EXIT SIGINT SIGTERM
+
     echo -e "\n${YELLOW}🛑 Shutting down HireMe services...${NC}"
     if [ -n "$FRONTEND_PID" ] && kill -0 "$FRONTEND_PID" 2>/dev/null; then
         echo -e "${CYAN}  Stopping Frontend (PID $FRONTEND_PID)...${NC}"
@@ -99,8 +114,14 @@ cleanup() {
     # Also clean up ports if any orphaned child remained
     free_port 8000
     free_port 3000
-    echo -e "${GREEN}✓ All services stopped. Goodbye!${NC}"
-    exit 0
+
+    if [ "$exit_code" -eq 0 ] || [ "$exit_code" -eq 130 ]; then
+        echo -e "${GREEN}✓ All services stopped. Goodbye!${NC}"
+        exit 0
+    else
+        echo -e "${RED}⚠️  Services stopped after error (exit code $exit_code).${NC}"
+        exit "$exit_code"
+    fi
 }
 
 trap cleanup SIGINT SIGTERM EXIT
@@ -110,32 +131,42 @@ trap cleanup SIGINT SIGTERM EXIT
 echo -e "\n${CYAN}🚀 Starting FastAPI backend on http://localhost:8000 ...${NC}"
 (
     cd "$BACKEND_DIR"
-    exec uvicorn main:app --reload --host 0.0.0.0 --port 8000
+    exec uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
 ) &
 BACKEND_PID=$!
 
-# Wait for backend to respond to health check
+# Wait for backend to respond to health check (up to 15s)
 echo -ne "${YELLOW}⏳ Waiting for backend to warm up...${NC}"
-for i in {1..20}; do
-    if curl -s http://localhost:8000/api/health >/dev/null 2>&1; then
+BACKEND_READY=0
+for i in {1..30}; do
+    if curl -sf http://localhost:8000/api/health >/dev/null 2>&1; then
         echo -e " ${GREEN}✓ Backend is healthy!${NC}"
+        BACKEND_READY=1
         break
+    fi
+    # Check if backend process died
+    if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+        echo -e "\n${RED}❌ Backend process exited unexpectedly. Check logs above.${NC}"
+        exit 1
     fi
     sleep 0.5
 done
+if [ "$BACKEND_READY" -eq 0 ]; then
+    echo -e "\n${YELLOW}⚠️  Backend health check timed out — it may still be starting up.${NC}"
+fi
 
 # ── 7. Launch Frontend (Next.js on port 3000) ─────────────────────────────────
 
 echo -e "${CYAN}🚀 Starting Next.js frontend on http://localhost:3000 ...${NC}"
 (
     cd "$FRONTEND_DIR"
-    exec $PACKAGE_MGR dev
+    exec $PACKAGE_MGR run dev
 ) &
 FRONTEND_PID=$!
 
 echo -e "\n${GREEN}${BOLD}==========================================================================="
 echo -e "  HireMe is now running!"
-echo -e "  🌐 Frontend Dashboard: ${CYAN}http://localhost:3000/dashboard${GREEN}"
+echo -e "  🌐 Job Explorer:        ${CYAN}http://localhost:3000/explore${GREEN}"
 echo -e "  🔌 Backend API Docs:   ${CYAN}http://localhost:8000/docs${GREEN}"
 echo -e "  🩺 Health Telemetry:   ${CYAN}http://localhost:8000/api/health${GREEN}"
 echo -e "===========================================================================${NC}"

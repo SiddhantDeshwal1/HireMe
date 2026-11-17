@@ -14,6 +14,7 @@ import {
   ArrowRight,
   Compass,
   Trophy,
+  Bookmark,
 } from 'lucide-react';
 import { JobApplication } from '@/types/job';
 import { deleteJobApplication, fetchJobApplications } from '@/lib/api';
@@ -22,9 +23,13 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
+import { CompanyLogo } from '@/components/ui/CompanyLogo';
+import SavedRolesPage from '@/app/saved-roles/page';
+
+type CareerTab = 'applications' | 'saved';
 
 export default function ApplicationHistoryPage() {
+  const [activeCareerTab, setActiveCareerTab] = useState<CareerTab>('applications');
   const { currentUser } = usePreferences();
   const username = currentUser?.username || 'admin';
 
@@ -105,27 +110,67 @@ export default function ApplicationHistoryPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-border/70 gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-foreground flex items-center gap-3">
-              <Trophy className="w-8 h-8 text-violet-500" />
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground flex items-center gap-3">
+              <Trophy className="w-7 h-7 text-navy-500" />
               Your Career
             </h1>
-            <Badge variant="outline" className="text-xs sm:text-sm bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-bold px-3 py-1">
-              <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-              Verified Submissions ({applications.length})
+            <Badge variant="outline" className="text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-semibold px-2.5 py-0.5">
+              <CheckCircle2 className="w-3 h-3 mr-1" />
+              {applications.length} Applied
             </Badge>
           </div>
-          <p className="text-sm sm:text-base text-muted-foreground mt-2 font-medium">
-            Keep track of every role you have officially applied to across monitored company career portals.
+          <p className="text-sm text-muted-foreground mt-1.5 font-medium">
+            Track applications and manage your saved roles in one place.
           </p>
         </div>
-
-        <Link href="/dashboard">
-          <Button className="rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-bold h-11 px-5 gap-2 shadow-sm cursor-pointer">
+        <Link href="/explore">
+          <Button className="rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-semibold h-10 px-4 gap-2">
             <Compass className="w-4 h-4" />
-            <span>Find More Roles</span>
+            <span>Explore Roles</span>
           </Button>
         </Link>
       </div>
+
+      {/* Tabs: Applications | Saved Roles */}
+      <div className="flex items-center gap-6 border-b border-border -mt-4 pb-0">
+        <button
+          type="button"
+          onClick={() => setActiveCareerTab('applications')}
+          className={`pb-3 text-sm font-medium border-b-2 transition-colors -mb-px flex items-center gap-1.5 ${
+            activeCareerTab === 'applications'
+              ? 'border-navy-600 text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <History className="w-4 h-4" />
+          Applications
+          {applications.length > 0 && (
+            <span className="text-xs bg-secondary text-muted-foreground rounded-full px-1.5 py-0.5 font-mono">{applications.length}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveCareerTab('saved')}
+          className={`pb-3 text-sm font-medium border-b-2 transition-colors -mb-px flex items-center gap-1.5 ${
+            activeCareerTab === 'saved'
+              ? 'border-navy-600 text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <Bookmark className="w-4 h-4" />
+          Saved Roles
+        </button>
+      </div>
+
+      {/* Saved Roles tab */}
+      {activeCareerTab === 'saved' && (
+        <div className="-mt-4">
+          <SavedRolesPage />
+        </div>
+      )}
+
+      {/* Applications tab content below */}
+      {activeCareerTab === 'applications' && (<>
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-card p-3 rounded-2xl border border-border shadow-xs">
@@ -136,7 +181,7 @@ export default function ApplicationHistoryPage() {
             placeholder="Search by role title or company..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-10 pl-10 pr-4 text-sm font-medium rounded-xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+            className="w-full h-10 pl-10 pr-4 text-sm font-medium rounded-xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
           />
         </div>
 
@@ -144,7 +189,7 @@ export default function ApplicationHistoryPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-10 px-3 text-xs sm:text-sm font-bold rounded-xl bg-secondary/60 border border-border text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-500"
+            className="h-10 px-3 text-xs sm:text-sm font-bold rounded-xl bg-secondary/60 border border-border text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-navy-500"
           >
             <option value="all" className="bg-card text-foreground">All Statuses</option>
             <option value="applied" className="bg-card text-foreground">Applied</option>
@@ -163,7 +208,7 @@ export default function ApplicationHistoryPage() {
       ) : filteredApplications.length === 0 ? (
         <Card className="p-12 rounded-3xl bg-card border-border text-center space-y-4">
           <div className="w-16 h-16 mx-auto rounded-2xl bg-secondary/80 border border-border flex items-center justify-center text-muted-foreground">
-            <History className="w-8 h-8 text-violet-500" />
+            <History className="w-8 h-8 text-navy-500" />
           </div>
           <div className="space-y-1">
             <h3 className="text-lg font-black text-foreground">
@@ -173,8 +218,8 @@ export default function ApplicationHistoryPage() {
               When you click &ldquo;Apply on Official Site&rdquo; on any job posting and confirm your submission, it will appear here in your permanent record.
             </p>
           </div>
-          <Link href="/dashboard" className="inline-block pt-2">
-            <Button className="rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold gap-2">
+          <Link href="/explore" className="inline-block pt-2">
+            <Button className="rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-bold gap-2">
               <Compass className="w-4 h-4" />
               <span>Browse Open Roles</span>
             </Button>
@@ -183,45 +228,29 @@ export default function ApplicationHistoryPage() {
       ) : (
         <div className="space-y-4">
           <AnimatePresence mode="popLayout">
-            {filteredApplications.map((app) => {
-              const compLogo = getCompanyLogo(app.company_name, undefined, app.company_logo_url);
-              const canonicalName = getCanonicalCompanyName(app.company_name);
-              return (
-                <motion.div
-                  key={app.id}
-                  layout
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.15 }}
-                >
-                  <Card className="p-6 bg-card border-border hover:border-violet-500/40 rounded-3xl shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {filteredApplications.map((app) => (
+              <motion.div
+                key={app.id}
+                layout
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                transition={{ duration: 0.15 }}
+              >
+                  <Card className="p-6 bg-card border-border hover:border-navy-500/40 rounded-3xl shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     {/* Left: Logo and Titles */}
                     <div className="flex items-start gap-4 min-w-0 flex-1">
-                      <div className="w-14 h-14 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2.5 shrink-0 overflow-hidden shadow-xs">
-                        <img
-                          src={compLogo}
-                          alt={canonicalName}
-                          className="w-full h-full object-contain"
-                          onError={(e) => {
-                            const target = e.currentTarget;
-                            if (target.src.endsWith('.png')) {
-                              target.src = target.src.replace(/\.png$/, '.svg');
-                            } else {
-                              target.style.display = 'none';
-                              if (target.parentElement) {
-                                target.parentElement.innerHTML = `<span class="text-xl font-black text-violet-600">${canonicalName.charAt(0)}</span>`;
-                              }
-                            }
-                          }}
-                        />
-                      </div>
+                      <CompanyLogo
+                        name={app.company_name}
+                        logoUrl={app.company_logo_url}
+                        size="md"
+                      />
 
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
                             href={`/jobs/${app.job_id}`}
-                            className="text-lg sm:text-xl font-black text-foreground hover:text-violet-600 dark:hover:text-violet-400 transition-colors truncate"
+                            className="text-lg sm:text-xl font-black text-foreground hover:text-navy-600 dark:hover:text-navy-400 transition-colors truncate"
                           >
                             {app.job_title}
                           </Link>
@@ -233,7 +262,7 @@ export default function ApplicationHistoryPage() {
 
                         <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm text-muted-foreground font-semibold">
                           <span className="text-foreground font-bold flex items-center gap-1.5">
-                            <Building2 className="w-3.5 h-3.5 text-violet-500" />
+                            <Building2 className="w-3.5 h-3.5 text-navy-500" />
                             {app.company_name}
                           </span>
                           <span>•</span>
@@ -266,7 +295,7 @@ export default function ApplicationHistoryPage() {
                       <Link href={`/jobs/${app.job_id}`}>
                         <Button
                           size="sm"
-                          className="rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs h-10 px-4 gap-1.5 shadow-xs"
+                          className="rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs h-10 px-4 gap-1.5 shadow-xs"
                         >
                           <span>View Role</span>
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -285,11 +314,11 @@ export default function ApplicationHistoryPage() {
                     </div>
                   </Card>
                 </motion.div>
-              );
-            })}
+            ))}
           </AnimatePresence>
         </div>
       )}
+      </>)}
     </div>
   );
 }

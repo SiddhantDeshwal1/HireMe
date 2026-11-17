@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import { AuthUser, Currency, UserPreferences, UserProfile } from '@/types/job';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -50,7 +50,10 @@ const STORAGE_KEY = 'hireme_user_profile_v2';
 const AUTH_KEY = 'hireme_auth_user_v2';
 
 let cachedProfile: UserProfile = INITIAL_PROFILE;
-let hasLoadedFromStorage = false;
+let cachedAuthUser: AuthUser | null = null;
+let cachedIsAuthModalOpen = false;
+let isHydratedState = false;
+
 const listeners = new Set<() => void>();
 
 function emitChange() {
@@ -60,29 +63,35 @@ function emitChange() {
 }
 
 function getStoredProfileSnapshot(): UserProfile {
-  if (typeof window === 'undefined') {
-    return INITIAL_PROFILE;
-  }
-  if (!hasLoadedFromStorage) {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        cachedProfile = {
-          ...INITIAL_PROFILE,
-          ...parsed,
-          preferences: {
-            ...INITIAL_PROFILE.preferences,
-            ...(parsed.preferences || {}),
-          },
-        };
-      }
-    } catch (e) {
-      console.error('Failed to load profile from localStorage', e);
-    }
-    hasLoadedFromStorage = true;
-  }
   return cachedProfile;
+}
+
+function getServerSnapshot(): UserProfile {
+  return INITIAL_PROFILE;
+}
+
+function getStoredUserSnapshot(): AuthUser | null {
+  return cachedAuthUser;
+}
+
+function getServerUserSnapshot(): AuthUser | null {
+  return null;
+}
+
+function getStoredModalSnapshot(): boolean {
+  return cachedIsAuthModalOpen;
+}
+
+function getServerModalSnapshot(): boolean {
+  return false;
+}
+
+function getHydratedSnapshot(): boolean {
+  return isHydratedState;
+}
+
+function getServerHydratedSnapshot(): boolean {
+  return false;
 }
 
 function subscribe(callback: () => void) {
@@ -118,28 +127,59 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   const profile = useSyncExternalStore(
     subscribe,
     getStoredProfileSnapshot,
-    () => INITIAL_PROFILE
+    getServerSnapshot
   );
 
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
-  const [isHydrated, setIsHydrated] = useState<boolean>(false);
+  const currentUser = useSyncExternalStore(
+    subscribe,
+    getStoredUserSnapshot,
+    getServerUserSnapshot
+  );
+
+  const isAuthModalOpen = useSyncExternalStore(
+    subscribe,
+    getStoredModalSnapshot,
+    getServerModalSnapshot
+  );
+
+  const isHydrated = useSyncExternalStore(
+    subscribe,
+    getHydratedSnapshot,
+    getServerHydratedSnapshot
+  );
 
   useEffect(() => {
-    queueMicrotask(() => {
-      try {
-        const storedAuth = localStorage.getItem(AUTH_KEY);
-        if (storedAuth) {
-          setCurrentUser(JSON.parse(storedAuth));
-        } else {
-          // Trigger login popup on startup for unauthenticated visitors
-          setIsAuthModalOpen(true);
-        }
-      } catch {
-        setIsAuthModalOpen(true);
+    if (isHydratedState) return;
+
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        cachedProfile = {
+          ...INITIAL_PROFILE,
+          ...parsed,
+          preferences: {
+            ...INITIAL_PROFILE.preferences,
+            ...(parsed.preferences || {}),
+          },
+        };
       }
-      setIsHydrated(true);
-    });
+    } catch (e) {
+      console.error('Failed to load profile from localStorage', e);
+    }
+
+    try {
+      const storedAuth = localStorage.getItem(AUTH_KEY);
+      if (storedAuth) {
+        cachedAuthUser = JSON.parse(storedAuth);
+      }
+      cachedIsAuthModalOpen = false;
+    } catch {
+      cachedIsAuthModalOpen = false;
+    }
+
+    isHydratedState = true;
+    emitChange();
   }, []);
 
   const saveToStorage = (updated: UserProfile) => {
@@ -153,13 +193,13 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   };
 
   const login = (user: AuthUser) => {
-    setCurrentUser(user);
+    cachedAuthUser = user;
+    cachedIsAuthModalOpen = false;
     try {
       localStorage.setItem(AUTH_KEY, JSON.stringify(user));
     } catch (e) {
       console.error('Failed to persist auth', e);
     }
-    setIsAuthModalOpen(false);
 
     // Sync profile name and email with authenticated user
     const updated = {
@@ -172,13 +212,14 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   };
 
   const logout = () => {
-    setCurrentUser(null);
+    cachedAuthUser = null;
+    cachedIsAuthModalOpen = true;
     try {
       localStorage.removeItem(AUTH_KEY);
     } catch (e) {
       console.error('Failed to clear auth', e);
     }
-    setIsAuthModalOpen(true);
+    emitChange();
   };
 
   const setCurrency = (c: Currency | string) => {
@@ -204,12 +245,15 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       preferences: prefs,
       updatedAt: new Date().toISOString(),
     };
-    saveToStorage(updated);
-    if (currentUser) {
-      const updatedUser = { ...currentUser, onboardingCompleted: true };
-      setCurrentUser(updatedUser);
-      localStorage.setItem(AUTH_KEY, JSON.stringify(updatedUser));
+    if (cachedAuthUser) {
+      cachedAuthUser = { ...cachedAuthUser, onboardingCompleted: true };
+      try {
+        localStorage.setItem(AUTH_KEY, JSON.stringify(cachedAuthUser));
+      } catch (e) {
+        console.error('Failed to persist auth', e);
+      }
     }
+    saveToStorage(updated);
   };
 
   const toggleSaveJob = (jobId: string): boolean => {
@@ -266,8 +310,14 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
         isAuthModalOpen,
         isHydrated,
         setCurrency,
-        openAuthModal: () => setIsAuthModalOpen(true),
-        closeAuthModal: () => setIsAuthModalOpen(false),
+        openAuthModal: () => {
+          cachedIsAuthModalOpen = true;
+          emitChange();
+        },
+        closeAuthModal: () => {
+          cachedIsAuthModalOpen = false;
+          emitChange();
+        },
         login,
         logout,
         updatePreferences,

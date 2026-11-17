@@ -3,14 +3,14 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Lock, User, Sparkles, ShieldCheck, ArrowRight, KeyRound } from 'lucide-react';
+import { Lock, User, Sparkles, ArrowRight, KeyRound, X } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 
 export function LoginModal() {
   const router = useRouter();
-  const { isAuthModalOpen, closeAuthModal, login } = usePreferences();
+  const { isAuthModalOpen, login, closeAuthModal } = usePreferences();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -86,7 +86,12 @@ export function LoginModal() {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-md">
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeAuthModal();
+        }}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-md"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -94,12 +99,21 @@ export function LoginModal() {
           transition={{ duration: 0.2 }}
           className="w-full max-w-md bg-card border border-border rounded-3xl p-7 shadow-2xl relative overflow-hidden"
         >
+          {/* Close button */}
+          <button
+            type="button"
+            onClick={closeAuthModal}
+            className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+            aria-label="Close modal"
+          >
+            <X className="w-4 h-4" />
+          </button>
           {/* Top highlight bar */}
-          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-violet-600 via-indigo-500 to-cyan-400" />
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-navy-600 via-indigo-500 to-cyan-400" />
 
           {/* Header */}
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-11 h-11 rounded-2xl bg-violet-600/10 border border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-navy-600/10 border border-navy-500/20 flex items-center justify-center text-navy-600 dark:text-navy-400 shrink-0">
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
@@ -115,10 +129,10 @@ export function LoginModal() {
           {/* Sudo Fast-Login Banner */}
           <div
             onClick={fillSudoAdmin}
-            className="mb-5 p-3 rounded-2xl bg-violet-500/10 border border-violet-500/25 flex items-center justify-between cursor-pointer hover:bg-violet-500/15 transition-all group"
+            className="mb-5 p-3 rounded-2xl bg-navy-500/10 border border-navy-500/25 flex items-center justify-between cursor-pointer hover:bg-navy-500/15 transition-all group"
           >
             <div className="flex items-center gap-2.5">
-              <KeyRound className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+              <KeyRound className="w-4 h-4 text-navy-600 dark:text-navy-400 shrink-0" />
               <div className="text-left">
                 <span className="text-xs font-bold text-foreground block">
                   Quick Sudo Admin Login
@@ -128,7 +142,7 @@ export function LoginModal() {
                 </span>
               </div>
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400 bg-violet-500/20 px-2 py-1 rounded-lg">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-navy-600 dark:text-navy-400 bg-navy-500/20 px-2 py-1 rounded-lg">
               Auto-fill
             </span>
           </div>
@@ -146,7 +160,7 @@ export function LoginModal() {
                   placeholder="e.g. admin or your name"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full h-11 pl-10 pr-4 text-sm rounded-xl bg-background border border-border focus:ring-2 focus:ring-violet-500 focus:outline-none text-foreground"
+                  className="w-full h-11 pl-10 pr-4 text-sm rounded-xl bg-background border border-border focus:ring-2 focus:ring-navy-500 focus:outline-none text-foreground"
                   required
                 />
               </div>
@@ -163,7 +177,7 @@ export function LoginModal() {
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full h-11 pl-10 pr-4 text-sm rounded-xl bg-background border border-border focus:ring-2 focus:ring-violet-500 focus:outline-none text-foreground"
+                  className="w-full h-11 pl-10 pr-4 text-sm rounded-xl bg-background border border-border focus:ring-2 focus:ring-navy-500 focus:outline-none text-foreground"
                   required
                 />
               </div>
@@ -172,7 +186,7 @@ export function LoginModal() {
             <Button
               type="submit"
               disabled={isLoading}
-              className="w-full h-11 text-sm font-bold bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white rounded-xl shadow-lg shadow-violet-600/20 gap-2 mt-2"
+              className="w-full h-11 text-sm font-bold bg-gradient-to-r from-navy-600 to-indigo-600 hover:from-navy-500 hover:to-indigo-500 text-white rounded-xl shadow-lg shadow-navy-600/20 gap-2 mt-2"
             >
               {isLoading ? (
                 <span>Authenticating...</span>

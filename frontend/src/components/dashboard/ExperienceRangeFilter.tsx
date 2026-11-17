@@ -292,7 +292,7 @@ export function ExperienceRangeFilter({
           {React.isValidElement(icon)
             ? icon
             : React.createElement(icon as React.ComponentType<{ className?: string }>, {
-                className: 'w-4 h-4 text-violet-500',
+                className: 'w-4 h-4 text-navy-500',
               })}
           <span>{title}</span>
         </label>

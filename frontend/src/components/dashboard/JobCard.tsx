@@ -18,7 +18,8 @@ import {
 import { JobPosting } from '@/types/job';
 import { usePreferences } from '@/context/PreferencesContext';
 import { Card } from '@/components/ui/card';
-import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
+import { getCanonicalCompanyName } from '@/lib/companyLogo';
+import { CompanyLogo } from '@/components/ui/CompanyLogo';
 import { formatExperienceRange, formatWorkArrangement, formatEmploymentType } from '@/lib/experience';
 import { formatSalary } from '@/lib/currency';
 
@@ -66,7 +67,6 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
   };
 
   const postedInfo = formattedPostedTime();
-  const compLogo = getCompanyLogo(job.company.name, job.company.domain, job.company.logoUrl);
   const canonicalName = getCanonicalCompanyName(job.company.name, job.company.domain);
   const matchedSkillsSet = new Set((job.matchedResumeSkills || []).map((s) => s.toLowerCase()));
 
@@ -84,8 +84,8 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
     }
     if (job.resumeMatchLevel === 'Good Match') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-violet-500/15 to-indigo-600/20 text-violet-700 dark:text-violet-300 border border-violet-500/40 text-xs sm:text-sm font-bold shadow-xs">
-          <Sparkles className="w-4 h-4 text-violet-500" />
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-navy-500/15 to-indigo-600/20 text-navy-700 dark:text-navy-300 border border-navy-500/40 text-xs sm:text-sm font-bold shadow-xs">
+          <Sparkles className="w-4 h-4 text-navy-500" />
           Good Match
         </span>
       );
@@ -113,33 +113,21 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
           transition={{ duration: 0.2 }}
           className="h-full"
         >
-          <Card className="p-5 bg-card hover:bg-card/95 border-border/80 hover:border-violet-500/50 transition-all rounded-3xl shadow-sm hover:shadow-xl hover:shadow-violet-500/5 relative overflow-hidden flex flex-col justify-between h-full gap-4">
+          <Card className="p-5 bg-card hover:bg-card/95 border-border/80 hover:border-navy-500/50 transition-all rounded-3xl shadow-sm hover:shadow-xl hover:shadow-navy-500/5 relative overflow-hidden flex flex-col justify-between h-full gap-4">
             {/* Top Indicator */}
-            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-violet-500/0 group-hover:via-violet-500/80 to-transparent transition-all" />
+            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-navy-500/0 group-hover:via-navy-500/80 to-transparent transition-all" />
 
             {/* Header: Company & Bookmark & Match Badge */}
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2 shrink-0 shadow-2xs overflow-hidden group-hover:scale-105 transition-transform">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={compLogo}
-                      alt={canonicalName}
-                      className="w-full h-full object-contain"
-                      onError={(e) => {
-                        const target = e.currentTarget;
-                        if (target.src.endsWith('.png')) {
-                          target.src = target.src.replace(/\.png$/, '.svg');
-                        } else {
-                          target.style.display = 'none';
-                          if (target.parentElement) {
-                            target.parentElement.innerHTML = `<span class="text-xl font-black text-violet-600">${canonicalName.charAt(0)}</span>`;
-                          }
-                        }
-                      }}
-                    />
-                  </div>
+                  <CompanyLogo
+                    name={job.company.name}
+                    domain={job.company.domain}
+                    logoUrl={job.company.logoUrl}
+                    size="sm"
+                    className="group-hover:scale-105 transition-transform"
+                  />
                   <div className="min-w-0">
                     <span className="font-extrabold text-foreground text-sm flex items-center gap-1.5 truncate">
                       {canonicalName}
@@ -165,19 +153,19 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
                     }}
                     className={`p-2 rounded-xl border transition-all cursor-pointer ${
                       saved
-                        ? 'bg-violet-600/15 text-violet-600 border-violet-500/50 shadow-xs'
-                        : 'bg-card text-muted-foreground border-border hover:text-foreground hover:border-violet-400'
+                        ? 'bg-navy-600/15 text-navy-600 border-navy-500/50 shadow-xs'
+                        : 'bg-card text-muted-foreground border-border hover:text-foreground hover:border-navy-400'
                     }`}
                     title={saved ? 'Remove bookmark' : 'Bookmark job'}
                   >
-                    <Bookmark className={`w-4 h-4 ${saved ? 'fill-violet-600 text-violet-600' : ''}`} />
+                    <Bookmark className={`w-4 h-4 ${saved ? 'fill-navy-600 text-navy-600' : ''}`} />
                   </button>
                 </div>
               </div>
 
               {/* Title & Resume Badge */}
               <div className="space-y-1.5">
-                <h3 className="text-base sm:text-lg font-black text-foreground group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors line-clamp-2 leading-snug">
+                <h3 className="text-base sm:text-lg font-black text-foreground group-hover:text-navy-600 dark:group-hover:text-navy-400 transition-colors line-clamp-2 leading-snug">
                   {job.title}
                 </h3>
                 {renderResumeMatchBadge()}
@@ -197,7 +185,7 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
                 </span>
                 {(job.studentEligible || job.studentFriendly) && (
                   <span className="px-2 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[11px] font-bold">
-                    🎓 {job.studentEligible ? 'Student' : 'Early Career'}
+                    {job.studentEligible ? 'Student' : 'Early Career'}
                   </span>
                 )}
               </div>
@@ -244,13 +232,13 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
               <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
                 {postedInfo ? (
                   <span className="flex items-center gap-1">
-                    <Clock className="w-3 h-3 text-violet-500" />
+                    <Clock className="w-3 h-3 text-navy-500" />
                     <span>{postedInfo.relative}</span>
                   </span>
                 ) : (
                   <span />
                 )}
-                <span className="text-xs font-bold text-violet-600 dark:text-violet-400 flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                <span className="text-xs font-bold text-navy-600 dark:text-navy-400 flex items-center gap-1 group-hover:translate-x-1 transition-transform">
                   <span>Details</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </span>
@@ -272,37 +260,26 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
         whileHover={{ y: -3, transition: { duration: 0.2, ease: 'easeOut' } }}
         transition={{ duration: 0.2 }}
       >
-        <Card className="p-6 sm:p-7 bg-card hover:bg-card/95 border-border/80 hover:border-violet-500/50 transition-all rounded-3xl shadow-sm hover:shadow-xl hover:shadow-violet-500/5 relative overflow-hidden">
+        <Card className="p-6 sm:p-7 bg-card hover:bg-card/95 border-border/80 hover:border-navy-500/50 transition-all rounded-3xl shadow-sm hover:shadow-xl hover:shadow-navy-500/5 relative overflow-hidden">
           {/* Subtle top indicator on hover */}
-          <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-transparent via-violet-500/0 group-hover:via-violet-500/70 to-transparent transition-all" />
+          <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-transparent via-navy-500/0 group-hover:via-navy-500/70 to-transparent transition-all" />
 
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
             {/* Left Info */}
             <div className="flex items-start gap-4 flex-1 min-w-0">
               {/* Company Logo Image */}
-              <div className="w-16 h-16 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2.5 shrink-0 shadow-xs overflow-hidden group-hover:scale-105 transition-transform">
-                <img
-                  src={compLogo}
-                  alt={canonicalName}
-                  className="w-full h-full object-contain"
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (target.src.endsWith('.png')) {
-                      target.src = target.src.replace(/\.png$/, '.svg');
-                    } else {
-                      target.style.display = 'none';
-                      if (target.parentElement) {
-                        target.parentElement.innerHTML = `<span class="text-2xl font-black text-violet-600">${canonicalName.charAt(0)}</span>`;
-                      }
-                    }
-                  }}
-                />
-              </div>
+              <CompanyLogo
+                name={job.company.name}
+                domain={job.company.domain}
+                logoUrl={job.company.logoUrl}
+                size="lg"
+                className="group-hover:scale-105 transition-transform"
+              />
 
               <div className="flex-1 min-w-0 space-y-2">
                 {/* Title & Badges */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-xl sm:text-2xl font-black text-foreground group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors tracking-tight leading-snug">
+                  <h3 className="text-xl sm:text-2xl font-black text-foreground group-hover:text-navy-600 dark:group-hover:text-navy-400 transition-colors tracking-tight leading-snug">
                     {job.title}
                   </h3>
 
@@ -312,7 +289,7 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
                 {/* Company & Core Keywords (Requirement 4) */}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm sm:text-base text-muted-foreground font-semibold">
                   <span className="font-extrabold text-foreground flex items-center gap-1.5">
-                    <Building2 className="w-4 h-4 text-violet-500" />
+                    <Building2 className="w-4 h-4 text-navy-500" />
                     {canonicalName}
                   </span>
 
@@ -336,13 +313,13 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
 
                   {(job.studentEligible || job.studentFriendly) && (
                     <span className="px-2.5 py-1 rounded-xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-xs">
-                      {job.studentEligible ? '🎓 Student Eligible' : '🎓 Early Career'}
+                      {job.studentEligible ? 'Student Eligible' : 'Early Career'}
                     </span>
                   )}
 
                   {postedInfo && (
                     <span className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground">
-                      <Clock className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                      <Clock className="w-3.5 h-3.5 text-navy-500 shrink-0" />
                       <span>{postedInfo.relative}</span>
                       <span className="opacity-40">•</span>
                       <span>{postedInfo.dateFormatted}</span>
@@ -357,8 +334,8 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
               <div className="flex items-center gap-2">
                 {/* Match Score from profile algorithm if present */}
                 {job.matchScore !== undefined && job.matchScore > 0 && (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/30 text-xs sm:text-sm font-mono font-bold shadow-xs">
-                    <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-navy-500/15 text-navy-700 dark:text-navy-300 border border-navy-500/30 text-xs sm:text-sm font-mono font-bold shadow-xs">
+                    <Sparkles className="w-3.5 h-3.5 text-navy-500" />
                     {job.matchScore}% Match
                   </div>
                 )}
@@ -373,12 +350,12 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
                   }}
                   className={`p-2.5 rounded-2xl border transition-all cursor-pointer ${
                     saved
-                      ? 'bg-violet-600/15 text-violet-600 border-violet-500/50 shadow-sm'
-                      : 'bg-card text-muted-foreground border-border hover:text-foreground hover:border-violet-400'
+                      ? 'bg-navy-600/15 text-navy-600 border-navy-500/50 shadow-sm'
+                      : 'bg-card text-muted-foreground border-border hover:text-foreground hover:border-navy-400'
                   }`}
                   title={saved ? 'Remove bookmark' : 'Bookmark job'}
                 >
-                  <Bookmark className={`w-5 h-5 ${saved ? 'fill-violet-600 text-violet-600' : ''}`} />
+                  <Bookmark className={`w-5 h-5 ${saved ? 'fill-navy-600 text-navy-600' : ''}`} />
                 </button>
               </div>
 
@@ -422,7 +399,7 @@ export function JobCard({ job, viewMode = 'list' }: JobCardProps) {
               )}
             </div>
 
-            <span className="text-xs sm:text-sm font-extrabold text-violet-600 dark:text-violet-400 flex items-center gap-1.5 group-hover:translate-x-1.5 transition-transform shrink-0 self-end sm:self-auto">
+            <span className="text-xs sm:text-sm font-extrabold text-navy-600 dark:text-navy-400 flex items-center gap-1.5 group-hover:translate-x-1.5 transition-transform shrink-0 self-end sm:self-auto">
               <span>View Full Details</span>
               <ArrowRight className="w-4 h-4" />
             </span>

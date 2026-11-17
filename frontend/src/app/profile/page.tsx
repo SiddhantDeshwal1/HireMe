@@ -8,8 +8,6 @@ import {
   Phone,
   MapPin,
   Shield,
-  Briefcase,
-  Calendar,
   Globe,
   Code2,
   Link2,
@@ -20,13 +18,11 @@ import {
   CheckCircle2,
   Plus,
   X,
-  SlidersHorizontal,
   ArrowRight,
   ExternalLink,
   Trash2,
   FolderGit2,
   Award,
-  Users,
 } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { BestProject, UserProfileDashboard } from '@/types/job';
@@ -41,7 +37,6 @@ export default function ProfileDashboardPage() {
   const { currentUser } = usePreferences();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [newSkillInput, setNewSkillInput] = useState('');
@@ -109,14 +104,11 @@ export default function ProfileDashboardPage() {
   useEffect(() => {
     let isMounted = true;
     async function loadData() {
-      setIsLoading(true);
       try {
         const data = await fetchUserProfile(currentUser?.username || 'admin');
         if (isMounted) setProfile(data);
       } catch (err) {
         console.error('Failed to load profile:', err);
-      } finally {
-        if (isMounted) setIsLoading(false);
       }
     }
     loadData();
@@ -275,7 +267,7 @@ export default function ProfileDashboardPage() {
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-border/70 gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-violet-600 via-indigo-600 to-cyan-500 p-[2px] shadow-md shrink-0">
+          <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-navy-600 via-indigo-600 to-cyan-500 p-[2px] shadow-md shrink-0">
             <div className="w-full h-full rounded-3xl bg-card flex items-center justify-center font-black text-foreground text-2xl">
               {(profile.firstName || 'U').charAt(0)}
             </div>
@@ -297,20 +289,10 @@ export default function ProfileDashboardPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.push('/onboarding')}
-            className="rounded-2xl border-border font-bold text-xs sm:text-sm h-11 px-4 gap-2"
-          >
-            <SlidersHorizontal className="w-4 h-4 text-violet-500" />
-            <span>Retake Survey</span>
-          </Button>
-
-          <Button
             size="sm"
             onClick={handleSaveProfile}
             disabled={isSaving}
-            className="rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs sm:text-sm h-11 px-5 gap-2 shadow-sm shadow-violet-500/20"
+            className="rounded-2xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs sm:text-sm h-11 px-5 gap-2 shadow-sm shadow-navy-500/20"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Saving...' : 'Save Profile'}</span>
@@ -324,7 +306,7 @@ export default function ProfileDashboardPage() {
           {/* Card 1: Personal & Contact Information */}
           <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
-              <User className="w-5 h-5 text-violet-500" />
+              <User className="w-5 h-5 text-navy-500" />
               <h2 className="text-lg font-bold text-foreground">Personal Information</h2>
             </div>
 
@@ -335,7 +317,7 @@ export default function ProfileDashboardPage() {
                   type="text"
                   value={profile.firstName}
                   onChange={(e) => handleFieldChange('firstName', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -345,7 +327,7 @@ export default function ProfileDashboardPage() {
                   type="text"
                   value={profile.lastName}
                   onChange={(e) => handleFieldChange('lastName', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -358,7 +340,7 @@ export default function ProfileDashboardPage() {
                   type="email"
                   value={profile.email}
                   onChange={(e) => handleFieldChange('email', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -371,7 +353,7 @@ export default function ProfileDashboardPage() {
                   type="tel"
                   value={profile.phone}
                   onChange={(e) => handleFieldChange('phone', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -384,7 +366,7 @@ export default function ProfileDashboardPage() {
                   type="text"
                   value={profile.location}
                   onChange={(e) => handleFieldChange('location', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
             </div>
@@ -393,7 +375,7 @@ export default function ProfileDashboardPage() {
           {/* Card 2: Online Portfolios & Competitive Programming (Requirement 5) */}
           <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
-              <Globe className="w-5 h-5 text-violet-500" />
+              <Globe className="w-5 h-5 text-navy-500" />
               <h2 className="text-lg font-bold text-foreground">Online Profiles & Competitive Coding</h2>
             </div>
 
@@ -408,13 +390,13 @@ export default function ProfileDashboardPage() {
                   value={profile.linkedinUrl || ''}
                   onChange={(e) => handleFieldChange('linkedinUrl', e.target.value)}
                   placeholder="https://linkedin.com/in/username"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
-                  <Code2 className="w-4 h-4 text-violet-500" />
+                  <Code2 className="w-4 h-4 text-navy-500" />
                   GitHub Profile
                 </label>
                 <input
@@ -422,7 +404,7 @@ export default function ProfileDashboardPage() {
                   value={profile.githubUrl || ''}
                   onChange={(e) => handleFieldChange('githubUrl', e.target.value)}
                   placeholder="https://github.com/username"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -436,7 +418,7 @@ export default function ProfileDashboardPage() {
                   value={profile.portfolioUrl || ''}
                   onChange={(e) => handleFieldChange('portfolioUrl', e.target.value)}
                   placeholder="https://yourportfolio.dev"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -450,7 +432,7 @@ export default function ProfileDashboardPage() {
                   value={profile.leetcodeUrl || ''}
                   onChange={(e) => handleFieldChange('leetcodeUrl', e.target.value)}
                   placeholder="https://leetcode.com/u/handle"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -464,7 +446,7 @@ export default function ProfileDashboardPage() {
                   value={profile.codeforcesUrl || ''}
                   onChange={(e) => handleFieldChange('codeforcesUrl', e.target.value)}
                   placeholder="https://codeforces.com/profile/handle"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
             </div>
@@ -474,7 +456,7 @@ export default function ProfileDashboardPage() {
           <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <div className="flex items-center gap-2.5">
-                <FolderGit2 className="w-5 h-5 text-violet-500" />
+                <FolderGit2 className="w-5 h-5 text-navy-500" />
                 <h2 className="text-lg font-bold text-foreground">Featured Best Projects</h2>
               </div>
               <Button
@@ -539,7 +521,7 @@ export default function ProfileDashboardPage() {
                     type="button"
                     size="sm"
                     onClick={handleCreateProject}
-                    className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold"
+                    className="bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold"
                   >
                     Save Project
                   </Button>
@@ -557,7 +539,7 @@ export default function ProfileDashboardPage() {
                 profile.bestProjects?.map((proj, idx) => (
                   <div
                     key={idx}
-                    className="p-4 rounded-2xl bg-secondary/20 border border-border/80 hover:border-violet-500/40 transition-all space-y-2 group"
+                    className="p-4 rounded-2xl bg-secondary/20 border border-border/80 hover:border-navy-500/40 transition-all space-y-2 group"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
@@ -568,7 +550,7 @@ export default function ProfileDashboardPage() {
                               href={proj.link}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-muted-foreground hover:text-violet-500"
+                              className="text-muted-foreground hover:text-navy-500"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                             </a>
@@ -592,7 +574,7 @@ export default function ProfileDashboardPage() {
                       {proj.skills.map((skill) => (
                         <span
                           key={skill}
-                          className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20"
+                          className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-navy-500/10 text-navy-600 dark:text-navy-400 border border-navy-500/20"
                         >
                           {skill}
                         </span>
@@ -607,7 +589,7 @@ export default function ProfileDashboardPage() {
           {/* Card 4: ATS Application Compliance & Authorization (Requirement 5) */}
           <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
-              <Shield className="w-5 h-5 text-violet-500" />
+              <Shield className="w-5 h-5 text-navy-500" />
               <h2 className="text-lg font-bold text-foreground">ATS Compliance & Work Authorization</h2>
             </div>
 
@@ -619,7 +601,7 @@ export default function ProfileDashboardPage() {
                   value={profile.citizenship || ''}
                   onChange={(e) => handleFieldChange('citizenship', e.target.value)}
                   placeholder="e.g. US Citizen, Indian, Canadian"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -630,7 +612,7 @@ export default function ProfileDashboardPage() {
                   value={profile.workAuthorization || ''}
                   onChange={(e) => handleFieldChange('workAuthorization', e.target.value)}
                   placeholder="e.g. Authorized to work for any employer"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
@@ -639,7 +621,7 @@ export default function ProfileDashboardPage() {
                 <select
                   value={profile.visaSponsorship || 'No'}
                   onChange={(e) => handleFieldChange('visaSponsorship', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 >
                   <option value="No" className="bg-card text-foreground">No, I do not require sponsorship</option>
                   <option value="Yes" className="bg-card text-foreground">Yes, I will require sponsorship now or in the future</option>
@@ -651,7 +633,7 @@ export default function ProfileDashboardPage() {
                 <select
                   value={profile.governmentEmployee || 'No'}
                   onChange={(e) => handleFieldChange('governmentEmployee', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 >
                   <option value="No" className="bg-card text-foreground">No, never a government employee</option>
                   <option value="Yes" className="bg-card text-foreground">Yes, currently or previously a public employee</option>
@@ -663,7 +645,7 @@ export default function ProfileDashboardPage() {
                 <select
                   value={profile.militaryVeteranStatus || 'I am not a protected veteran'}
                   onChange={(e) => handleFieldChange('militaryVeteranStatus', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 >
                   <option value="I am not a protected veteran" className="bg-card text-foreground">I am not a protected veteran</option>
                   <option value="I identify as one or more classifications of protected veteran" className="bg-card text-foreground">I identify as one or more classifications of protected veteran</option>
@@ -673,61 +655,6 @@ export default function ProfileDashboardPage() {
             </div>
           </Card>
 
-          {/* Card 5: Equal Employment Opportunity (EEO) Voluntary Disclosures (Requirement 5) */}
-          <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
-            <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
-              <Users className="w-5 h-5 text-violet-500" />
-              <h2 className="text-lg font-bold text-foreground">Voluntary EEO Disclosures (ATS Standard)</h2>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              These voluntary disclosures mirror standard career site application forms (Workday, Greenhouse, Lever).
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground">Gender Identity</label>
-                <select
-                  value={profile.gender || 'Prefer not to say'}
-                  onChange={(e) => handleFieldChange('gender', e.target.value)}
-                  className="w-full h-11 px-3 text-xs sm:text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
-                >
-                  <option value="Male" className="bg-card text-foreground">Male</option>
-                  <option value="Female" className="bg-card text-foreground">Female</option>
-                  <option value="Non-Binary" className="bg-card text-foreground">Non-Binary / Gender Diverse</option>
-                  <option value="Prefer not to say" className="bg-card text-foreground">Prefer not to say</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground">Race / Ethnicity</label>
-                <select
-                  value={profile.raceEthnicity || 'Decline to self-identify'}
-                  onChange={(e) => handleFieldChange('raceEthnicity', e.target.value)}
-                  className="w-full h-11 px-3 text-xs sm:text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
-                >
-                  <option value="Asian" className="bg-card text-foreground">Asian</option>
-                  <option value="Black or African American" className="bg-card text-foreground">Black or African American</option>
-                  <option value="Hispanic or Latino" className="bg-card text-foreground">Hispanic or Latino</option>
-                  <option value="White" className="bg-card text-foreground">White / Caucasian</option>
-                  <option value="Two or More Races" className="bg-card text-foreground">Two or More Races</option>
-                  <option value="Decline to self-identify" className="bg-card text-foreground">Decline to self-identify</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground">Disability Status</label>
-                <select
-                  value={profile.disabilityStatus || 'No, I do not have a disability'}
-                  onChange={(e) => handleFieldChange('disabilityStatus', e.target.value)}
-                  className="w-full h-11 px-3 text-xs sm:text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
-                >
-                  <option value="No, I do not have a disability" className="bg-card text-foreground">No, I do not have a disability</option>
-                  <option value="Yes, I have a disability" className="bg-card text-foreground">Yes, I have a disability</option>
-                  <option value="Prefer not to say" className="bg-card text-foreground">Prefer not to say</option>
-                </select>
-              </div>
-            </div>
-          </Card>
         </div>
 
         {/* Right Column: Resume Upload & Extracted Skills */}
@@ -736,10 +663,10 @@ export default function ProfileDashboardPage() {
           <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <div className="flex items-center gap-2.5">
-                <FileText className="w-5 h-5 text-violet-500" />
+                <FileText className="w-5 h-5 text-navy-500" />
                 <h2 className="text-lg font-bold text-foreground">Resume & Match Skills</h2>
               </div>
-              <Badge variant="outline" className="text-xs bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/30 font-bold">
+              <Badge variant="outline" className="text-xs bg-navy-500/10 text-navy-600 dark:text-navy-400 border-navy-500/30 font-bold">
                 PyPDF Engine
               </Badge>
             </div>
@@ -795,11 +722,11 @@ export default function ProfileDashboardPage() {
                   onDrop={handleDrop}
                   className={`border-2 border-dashed ${
                     isDraggingOver
-                      ? 'border-violet-500 bg-violet-500/15 scale-[1.01]'
-                      : 'border-violet-500/40 hover:border-violet-500 bg-violet-500/5 hover:bg-violet-500/10'
+                      ? 'border-navy-500 bg-navy-500/15 scale-[1.01]'
+                      : 'border-navy-500/40 hover:border-navy-500 bg-navy-500/5 hover:bg-navy-500/10'
                   } rounded-3xl p-6 text-center cursor-pointer transition-all space-y-3 group block`}
                 >
-                  <div className="w-14 h-14 mx-auto rounded-2xl bg-violet-600/15 border border-violet-500/30 flex items-center justify-center text-violet-600 dark:text-violet-400 group-hover:scale-110 transition-transform">
+                  <div className="w-14 h-14 mx-auto rounded-2xl bg-navy-600/15 border border-navy-500/30 flex items-center justify-center text-navy-600 dark:text-navy-400 group-hover:scale-110 transition-transform">
                     <UploadCloud className="w-7 h-7" />
                   </div>
                   <div>
@@ -816,7 +743,7 @@ export default function ProfileDashboardPage() {
                   </div>
                   {profile.resumeFileName && (
                     <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-bold text-foreground shadow-xs">
-                      <FileText className="w-3.5 h-3.5 text-violet-500" />
+                      <FileText className="w-3.5 h-3.5 text-navy-500" />
                       <span>Current: {profile.resumeFileName}</span>
                     </div>
                   )}
@@ -829,13 +756,13 @@ export default function ProfileDashboardPage() {
                   onChange={(e) => setPastedResumeText(e.target.value)}
                   placeholder="Paste your resume content, plain text, or markdown here..."
                   rows={6}
-                  className="w-full p-3.5 text-xs sm:text-sm font-mono rounded-2xl bg-secondary/30 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground resize-y"
+                  className="w-full p-3.5 text-xs sm:text-sm font-mono rounded-2xl bg-secondary/30 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground resize-y"
                 />
                 <Button
                   type="button"
                   onClick={handleParsePastedText}
                   disabled={isParsingText || !pastedResumeText.trim()}
-                  className="w-full rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs h-10 gap-2"
+                  className="w-full rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs h-10 gap-2"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>{isParsingText ? 'Parsing Skills...' : 'Extract Skills from Text'}</span>
@@ -847,7 +774,7 @@ export default function ProfileDashboardPage() {
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between">
                 <label className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-violet-500" />
+                  <Sparkles className="w-4 h-4 text-navy-500" />
                   Identified Skills ({profile.resumeSkills.length})
                 </label>
                 <span className="text-xs font-semibold text-muted-foreground">
@@ -859,13 +786,13 @@ export default function ProfileDashboardPage() {
                 {profile.resumeSkills.map((skill) => (
                   <span
                     key={skill}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/30 text-xs sm:text-sm font-bold shadow-xs"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy-500/15 text-navy-700 dark:text-navy-300 border border-navy-500/30 text-xs sm:text-sm font-bold shadow-xs"
                   >
                     <span>{skill}</span>
                     <button
                       type="button"
                       onClick={() => handleRemoveSkill(skill)}
-                      className="text-violet-500 dark:text-violet-400 hover:text-violet-800 dark:hover:text-white transition-colors"
+                      className="text-navy-500 dark:text-navy-400 hover:text-navy-800 dark:hover:text-white transition-colors"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -886,7 +813,7 @@ export default function ProfileDashboardPage() {
                       handleAddSkill();
                     }
                   }}
-                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
                 <Button
                   type="button"
@@ -901,9 +828,9 @@ export default function ProfileDashboardPage() {
           </Card>
 
           {/* Card: Return to Dashboard Callout */}
-          <Card className="p-6 rounded-3xl bg-gradient-to-br from-violet-600/10 via-card to-card border-border shadow-sm space-y-4">
+          <Card className="p-6 rounded-3xl bg-gradient-to-br from-navy-600/10 via-card to-card border-border shadow-sm space-y-4">
             <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-violet-500" />
+              <Sparkles className="w-4 h-4 text-navy-500" />
               Ready to explore matching jobs?
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground font-medium leading-relaxed">
@@ -911,7 +838,7 @@ export default function ProfileDashboardPage() {
             </p>
             <Button
               onClick={() => router.push('/dashboard')}
-              className="w-full rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm h-11 gap-2 shadow-sm"
+              className="w-full rounded-2xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-sm h-11 gap-2 shadow-sm"
             >
               <span>Go to Job Dashboard</span>
               <ArrowRight className="w-4 h-4" />

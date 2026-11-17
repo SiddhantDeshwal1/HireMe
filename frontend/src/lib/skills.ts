@@ -515,7 +515,7 @@ export function scanSkillsFromDescription(description: string): string[] {
   }
 
   // Also check any taxonomy terms not covered by specific scanner rules
-  for (const [domain, skills] of Object.entries(SKILL_TAXONOMY)) {
+  for (const skills of Object.values(SKILL_TAXONOMY)) {
     for (const skill of skills) {
       if (detected.has(skill)) continue;
       // Skip very short generic words to prevent false positives

@@ -12,10 +12,10 @@ import {
   recordJobApplication,
 } from '@/lib/api';
 import { toast } from 'sonner';
-import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
+import { CompanyLogo } from '@/components/ui/CompanyLogo';
 
 export function AppliedConfirmModal() {
-  const { currentUser, profile } = usePreferences();
+  const { currentUser } = usePreferences();
   const [pending, setPending] = useState<PendingApplicationData | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -90,9 +90,6 @@ export function AppliedConfirmModal() {
     }
   };
 
-  const compLogo = getCompanyLogo(pending.companyName, undefined, pending.companyLogoUrl);
-  const canonicalName = getCanonicalCompanyName(pending.companyName);
-
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
@@ -104,31 +101,18 @@ export function AppliedConfirmModal() {
           className="w-full max-w-md bg-card border border-border rounded-3xl p-6 sm:p-7 shadow-2xl space-y-6 relative overflow-hidden"
         >
           {/* Top highlight bar */}
-          <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-500" />
+          <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-navy-600 via-indigo-600 to-cyan-500" />
 
           {/* Header */}
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2 shrink-0 shadow-xs">
-              <img
-                src={compLogo}
-                alt={canonicalName}
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  const target = e.currentTarget;
-                  if (target.src.endsWith('.png')) {
-                    target.src = target.src.replace(/\.png$/, '.svg');
-                  } else {
-                    target.style.display = 'none';
-                    if (target.parentElement) {
-                      target.parentElement.innerHTML = `<span class="text-lg font-black text-violet-600">${canonicalName.charAt(0)}</span>`;
-                    }
-                  }
-                }}
-              />
-            </div>
+            <CompanyLogo
+              name={pending.companyName}
+              logoUrl={pending.companyLogoUrl}
+              size="sm"
+            />
             <div className="min-w-0 flex-1">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400 bg-violet-500/10 px-2.5 py-0.5 rounded-full border border-violet-500/20 mb-1">
-                <Sparkles className="w-3 h-3 text-violet-500" />
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-navy-600 dark:text-navy-400 bg-navy-500/10 px-2.5 py-0.5 rounded-full border border-navy-500/20 mb-1">
+                <Sparkles className="w-3 h-3 text-navy-500" />
                 Application Tracker
               </span>
               <h3 className="text-xl font-black text-foreground tracking-tight leading-snug">
@@ -143,14 +127,14 @@ export function AppliedConfirmModal() {
               {pending.jobTitle}
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
-              <Building2 className="w-3.5 h-3.5 text-violet-500" />
+              <Building2 className="w-3.5 h-3.5 text-navy-500" />
               <span>{pending.companyName}</span>
               <span>•</span>
               <a
                 href={pending.applyUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="hover:text-foreground text-violet-600 dark:text-violet-400 flex items-center gap-1 font-semibold truncate"
+                className="hover:text-foreground text-navy-600 dark:text-navy-400 flex items-center gap-1 font-semibold truncate"
               >
                 <span>View portal link</span>
                 <ExternalLink className="w-3 h-3 shrink-0" />
@@ -179,7 +163,7 @@ export function AppliedConfirmModal() {
               type="button"
               disabled={isSubmitting}
               onClick={() => handleConfirm(true)}
-              className="rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs sm:text-sm h-12 gap-2 shadow-md shadow-violet-600/20"
+              className="rounded-2xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs sm:text-sm h-12 gap-2 shadow-md shadow-navy-600/20"
             >
               <CheckCircle2 className="w-4 h-4 text-white" />
               <span>Yes, I Applied</span>

@@ -1,12 +1,15 @@
 import pytest
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 # Ensure backend root is on sys.path
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from scrapers.base import SearchFilters
+from scrapers.greenhouse_scraper import HTTPStatusError
 from scrapers import (
     get_scraper_for_url,
     is_supported_career_url,
@@ -50,6 +53,33 @@ def test_greenhouse_normalization():
     assert "Go" in norm.skills
     assert "Kubernetes" in norm.skills
     assert norm.sources[0].platform == "greenhouse"
+
+
+def test_greenhouse_404_graceful_handling():
+    scraper = GreenhouseJobsScraper(company_token="linear")
+
+    # 1. Direct status code 404
+    mock_resp_404 = MagicMock()
+    mock_resp_404.status_code = 404
+    scraper._session.get = MagicMock(return_value=mock_resp_404)
+    jobs = scraper.scrape_jobs(SearchFilters(keyword=""))
+    assert jobs == []
+
+    # 2. HTTPStatusError with status_code 404
+    mock_resp = MagicMock()
+    mock_resp.status_code = 404
+    exc = HTTPStatusError("404 Not Found")
+    exc.response = mock_resp
+    scraper._session.get = MagicMock(side_effect=exc)
+    jobs = scraper.scrape_jobs(SearchFilters(keyword=""))
+    assert jobs == []
+
+    # 3. curl_cffi or other exception with 404 status
+    generic_exc = Exception("HTTP Error 404: Not Found")
+    generic_exc.response = mock_resp
+    scraper._session.get = MagicMock(side_effect=generic_exc)
+    jobs = scraper.scrape_jobs(SearchFilters(keyword=""))
+    assert jobs == []
 
 
 def test_lever_token_extraction():

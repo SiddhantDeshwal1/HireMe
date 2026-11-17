@@ -45,7 +45,7 @@ def test_mark_job_dead_and_active_verification():
                 "acme.com",
                 "https://acme.com/jobs/test-verification-404",
                 now_iso,
-                now_iso,
+                "2020-01-01T00:00:00Z",  # very old updated_at to ensure it's picked up first
                 now_iso,
                 future_iso,
                 f"acmecorp:testverificationengineer_{test_id}",

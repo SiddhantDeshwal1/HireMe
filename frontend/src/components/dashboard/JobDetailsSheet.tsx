@@ -31,7 +31,8 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
 import { setPendingApplication } from '@/lib/api';
-import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
+import { getCanonicalCompanyName } from '@/lib/companyLogo';
+import { CompanyLogo } from '@/components/ui/CompanyLogo';
 import {
   formatExperienceRange,
   formatWorkArrangement,
@@ -127,7 +128,6 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
 
   if (!job) return null;
 
-  const compLogo = getCompanyLogo(job.company.name, job.company.domain, job.company.logoUrl);
   const canonicalName = getCanonicalCompanyName(job.company.name, job.company.domain);
 
   const saved = isJobSaved(job.id);
@@ -218,24 +218,12 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
         <SheetHeader className="p-6 border-b border-border/60 bg-secondary/30 shrink-0">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="w-14 h-14 rounded-2xl bg-white border border-border/60 flex items-center justify-center p-2.5 shrink-0 shadow-xs overflow-hidden">
-                <img
-                  src={compLogo}
-                  alt={canonicalName}
-                  className="w-full h-full object-contain"
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (target.src.endsWith('.png')) {
-                      target.src = target.src.replace(/\.png$/, '.svg');
-                    } else {
-                      target.style.display = 'none';
-                      if (target.parentElement) {
-                        target.parentElement.innerHTML = `<span class="text-xl font-black text-violet-600">${canonicalName.charAt(0)}</span>`;
-                      }
-                    }
-                  }}
-                />
-              </div>
+              <CompanyLogo
+                name={job.company.name}
+                domain={job.company.domain}
+                logoUrl={job.company.logoUrl}
+                size="md"
+              />
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-sm text-foreground">
@@ -266,12 +254,12 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
                 onClick={handleToggleSave}
                 className={`p-2 rounded-lg transition-colors ${
                   saved
-                    ? 'text-violet-600 dark:text-violet-400 bg-violet-500/10'
+                    ? 'text-navy-600 dark:text-navy-400 bg-navy-500/10'
                     : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
                 }`}
                 title={saved ? 'Remove from saved' : 'Save role'}
               >
-                <Bookmark className={`w-4 h-4 ${saved ? 'fill-violet-600 dark:fill-violet-400' : ''}`} />
+                <Bookmark className={`w-4 h-4 ${saved ? 'fill-navy-600 dark:fill-navy-400' : ''}`} />
               </motion.button>
             </div>
           </div>
@@ -295,7 +283,7 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
               <>
                 <span>•</span>
                 <span className="px-2 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-bold">
-                  {job.studentEligible ? '🎓 Student Eligible' : '🎓 Early Career'}
+                  {job.studentEligible ? 'Student Eligible' : 'Early Career'}
                 </span>
               </>
             )}
@@ -312,7 +300,7 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
               <>
                 <span>•</span>
                 <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                  <Clock className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+                  <Clock className="w-3.5 h-3.5 text-navy-600 dark:text-navy-400" />
                   <span>{postedInfo.relative}</span>
                   <span className="opacity-40">({postedInfo.dateFormatted})</span>
                 </span>
@@ -325,11 +313,11 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Match Score Reason Breakdown */}
           {job.matchScore && (
-            <div className="p-4 rounded-xl bg-violet-500/10 dark:bg-violet-950/30 border border-violet-500/30 space-y-2">
+            <div className="p-4 rounded-xl bg-navy-500/10 dark:bg-navy-950/30 border border-navy-500/30 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                  <span className="text-xs font-bold text-violet-700 dark:text-violet-300">
+                  <Sparkles className="w-4 h-4 text-navy-600 dark:text-navy-400" />
+                  <span className="text-xs font-bold text-navy-700 dark:text-navy-300">
                     Calculated Match Score: {job.matchScore}%
                   </span>
                 </div>
@@ -340,7 +328,7 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
               <ul className="space-y-1 text-xs text-muted-foreground">
                 {job.matchReasons?.map((reason, idx) => (
                   <li key={idx} className="flex items-center gap-2 text-foreground/90">
-                    <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-navy-600 dark:bg-navy-400" />
                     <span>{reason}</span>
                   </li>
                 ))}
@@ -363,9 +351,9 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
                   href={s.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono bg-card border border-border/80 hover:border-violet-500/40 text-muted-foreground hover:text-foreground transition-all"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono bg-card border border-border/80 hover:border-navy-500/40 text-muted-foreground hover:text-foreground transition-all"
                 >
-                  <Globe className="w-3 h-3 text-violet-600 dark:text-violet-400" />
+                  <Globe className="w-3 h-3 text-navy-600 dark:text-navy-400" />
                   <span className="uppercase">{s.platform}</span>
                   <ExternalLink className="w-2.5 h-2.5 opacity-60" />
                 </a>
@@ -386,7 +374,7 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
                     {availableCategories.map((cat) => (
                       <span
                         key={cat}
-                        className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/20"
+                        className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-navy-500/10 text-navy-700 dark:text-navy-300 border border-navy-500/20"
                       >
                         {cat}
                       </span>
@@ -427,10 +415,10 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
           {/* Degree & Education Requirements */}
           {(job.degreeRequirements || job.acceptedDegrees) &&
             formatDegreeRequirements(job.degreeRequirements || job.acceptedDegrees).length > 0 && (
-              <div className="p-3.5 rounded-xl bg-violet-500/10 dark:bg-violet-950/25 border border-violet-500/25 space-y-2">
+              <div className="p-3.5 rounded-xl bg-navy-500/10 dark:bg-navy-950/25 border border-navy-500/25 space-y-2">
                 <div className="flex items-center gap-2">
-                  <GraduationCap className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-violet-800 dark:text-violet-300">
+                  <GraduationCap className="w-4 h-4 text-navy-600 dark:text-navy-400 shrink-0" />
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-navy-800 dark:text-navy-300">
                     Degree & Education Requirements
                   </h4>
                 </div>
@@ -511,7 +499,7 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
                       value="expired"
                       checked={reportReason === 'expired'}
                       onChange={() => setReportReason('expired')}
-                      className="accent-violet-500"
+                      className="accent-navy-500"
                     />
                     <span>Role is closed or application portal unavailable</span>
                   </label>
@@ -522,7 +510,7 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
                       value="404"
                       checked={reportReason === '404'}
                       onChange={() => setReportReason('404')}
-                      className="accent-violet-500"
+                      className="accent-navy-500"
                     />
                     <span>Direct ATS link returns 404 / broken page</span>
                   </label>
@@ -533,7 +521,7 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
                       value="spam"
                       checked={reportReason === 'spam'}
                       onChange={() => setReportReason('spam')}
-                      className="accent-violet-500"
+                      className="accent-navy-500"
                     />
                     <span>Misleading salary, spam, or recruiter repost</span>
                   </label>
@@ -586,7 +574,7 @@ export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) 
             <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
               <Button
                 size="lg"
-                className="w-full sm:w-auto h-11 px-8 bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white font-semibold text-xs shadow-lg shadow-violet-600/25 rounded-xl gap-2"
+                className="w-full sm:w-auto h-11 px-8 bg-gradient-to-r from-navy-600 via-indigo-600 to-cyan-500 hover:from-navy-500 hover:to-cyan-400 text-white font-semibold text-xs shadow-lg shadow-navy-600/25 rounded-xl gap-2"
               >
                 <span>Apply on Company Site</span>
                 <ExternalLink className="w-3.5 h-3.5" />

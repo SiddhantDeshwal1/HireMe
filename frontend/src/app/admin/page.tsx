@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -14,12 +14,9 @@ import {
   Building2,
   ExternalLink,
   ShieldAlert,
-  Filter,
   Pause,
   Server,
   Sparkles,
-  CheckCircle2,
-  AlertCircle,
   ArrowRight,
   Radio,
   Search,
@@ -30,7 +27,6 @@ import { ActiveSiteStatus, AdminScraperStatus, ScraperLog } from '@/types/job';
 import { addAdminCareerLink, fetchAdminScraperStatus, triggerAdminScrape } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
 
@@ -160,7 +156,7 @@ export default function AdminScraperDashboard() {
           </p>
           <Button
             onClick={() => router.push('/dashboard')}
-            className="w-full rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-bold h-11"
+            className="w-full rounded-2xl bg-navy-600 hover:bg-navy-700 text-white font-bold h-11"
           >
             Return to Job Feed
           </Button>
@@ -204,8 +200,8 @@ export default function AdminScraperDashboard() {
                 Live Pipeline
               </span>
               {(statusData?.lastCycleNewJobs || 0) > 0 && (
-                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/30">
-                  <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-navy-500/15 text-navy-700 dark:text-navy-300 border border-navy-500/30">
+                  <Sparkles className="w-3.5 h-3.5 text-navy-500" />
                   +{statusData?.lastCycleNewJobs} New Found
                 </span>
               )}
@@ -244,7 +240,7 @@ export default function AdminScraperDashboard() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Metric 1: Next Sync Countdown */}
         <Card className="p-5 rounded-2xl bg-card border-border shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
+          <div className="w-12 h-12 rounded-2xl bg-navy-500/15 border border-navy-500/30 flex items-center justify-center text-navy-600 dark:text-navy-400 shrink-0">
             <Clock className="w-6 h-6" />
           </div>
           <div className="min-w-0 flex-1">
@@ -407,7 +403,7 @@ export default function AdminScraperDashboard() {
                     <div className="shrink-0 flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/60">
                       <div className="flex flex-col sm:items-end text-xs font-mono">
                         <span className="font-bold text-foreground flex items-center gap-1">
-                          <Database className="w-3.5 h-3.5 text-violet-500" />
+                          <Database className="w-3.5 h-3.5 text-navy-500" />
                           {site.totalInDb} in DB
                         </span>
                         <span className="text-muted-foreground text-[11px]">
@@ -426,7 +422,7 @@ export default function AdminScraperDashboard() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-8 px-2.5 rounded-xl text-xs font-bold text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 hover:bg-violet-500/10 gap-1"
+                          className="h-8 px-2.5 rounded-xl text-xs font-bold text-navy-600 dark:text-navy-400 hover:text-navy-700 dark:hover:text-navy-300 hover:bg-navy-500/10 gap-1"
                         >
                           <span>Feed</span>
                           <ArrowRight className="w-3 h-3" />

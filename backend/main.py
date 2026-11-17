@@ -41,6 +41,7 @@ from database import (
     create_webhook,
     list_webhooks,
     delete_webhook,
+    get_similar_jobs_fts,
 )
 from auth import (
     hash_password,
@@ -199,7 +200,7 @@ async def get_jobs(
     skills: str | None = Query(None, description="Comma-separated skills/qualifications"),
     sort_by: str = Query("relevant", description="relevant|date|newest|salary|experience"),
     page: int = Query(1, ge=1, description="Page number, 1-indexed"),
-    limit: int = Query(10, ge=1, le=50, description="Items per page"),
+    limit: int = Query(10, ge=1, le=100, description="Items per page"),
     match_resume: bool = Query(False, description="Filter/rank by resume skills"),
     resume_skills: str | None = Query(None, description="Comma-separated resume skills"),
 ):
@@ -365,6 +366,22 @@ async def get_job(job_id: str):
 
     cache.set(cache_key, job, ttl=300)
     return job
+
+
+@app.get("/api/v1/jobs/{job_id}/similar")
+async def get_similar_jobs_endpoint(
+    job_id: str,
+    limit: int = Query(5, ge=1, le=20),
+):
+    """Return similar jobs using FTS5 BM25 ranking on skills + title overlap."""
+    cache_key = f"similar:{job_id}:{limit}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    similar = get_similar_jobs_fts(job_id, limit)
+    result = {"jobs": similar, "count": len(similar)}
+    cache.set(cache_key, result, ttl=120)
+    return result
 
 
 @app.post("/api/v1/jobs/{job_id}/report-dead")

@@ -18,7 +18,6 @@ import {
   Check,
   ChevronsUpDown,
   ChevronsDownUp,
-  GraduationCap,
   Code2,
   ArrowUpDown,
   ChevronDown,
@@ -40,13 +39,6 @@ import { fetchCompanies } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
 import { FilterSection } from './FilterSection';
 import { ExperienceRangeFilter, formatExperienceBadge } from './ExperienceRangeFilter';
@@ -89,13 +81,6 @@ const EMPLOYMENT_TYPES: { id: EmploymentType; legacyId: JobType; label: string }
   { id: 'Part-time', legacyId: 'part-time', label: 'Part-time' },
   { id: 'Temporary', legacyId: 'contract', label: 'Temporary' },
   { id: 'Intern', legacyId: 'internship', label: 'Intern' },
-];
-
-const DEGREE_OPTIONS: DegreeType[] = [
-  'Associate',
-  'Bachelors',
-  'Masters',
-  'Ph.D.',
 ];
 
 const SECTION_KEYS = [
@@ -348,27 +333,11 @@ export function FilterSidebar({
     onChange({ skills: selectedSkills.filter((s) => s !== skill) });
   };
 
-  const handleSkillKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault();
-      addSkill(skillInput);
-    }
-  };
-
   const skillSuggestions = searchComprehensiveSkills(
     skillInput,
     selectedSkills,
     14
   );
-
-  // Handlers for Degrees
-  const toggleDegree = (degree: DegreeType) => {
-    const exists = selectedDegrees.includes(degree);
-    const updated = exists
-      ? selectedDegrees.filter((d) => d !== degree)
-      : [...selectedDegrees, degree];
-    onChange({ degrees: updated });
-  };
 
   // Handlers for Companies
   const toggleCompany = (companyName: string) => {
@@ -446,7 +415,7 @@ export function FilterSidebar({
             <span>Smart Filters</span>
           </h3>
           {totalActiveCount > 0 && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-violet-600 text-white shrink-0 animate-in fade-in">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-navy-600 text-white shrink-0 animate-in fade-in">
               {totalActiveCount}
             </span>
           )}
@@ -492,10 +461,10 @@ export function FilterSidebar({
       </div>
 
       {/* Profile Matcher Card */}
-      <div className="p-3.5 rounded-2xl bg-gradient-to-br from-violet-600/15 via-indigo-600/10 to-violet-600/10 border border-violet-500/35 space-y-2 shadow-xs">
+      <div className="p-3.5 rounded-2xl bg-gradient-to-br from-navy-600/15 via-indigo-600/10 to-navy-600/10 border border-navy-500/35 space-y-2 shadow-xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-violet-500" />
+            <Sparkles className="w-4 h-4 text-navy-500" />
             <span className="text-sm font-extrabold text-foreground">
               Match with Profile
             </span>
@@ -503,7 +472,7 @@ export function FilterSidebar({
               <button
                 type="button"
                 onClick={onSyncPreferences}
-                className="text-xs text-violet-600 dark:text-violet-400 font-semibold hover:underline cursor-pointer ml-1"
+                className="text-xs text-navy-600 dark:text-navy-400 font-semibold hover:underline cursor-pointer ml-1"
                 title="Sync preferences"
               >
                 Sync
@@ -518,7 +487,7 @@ export function FilterSidebar({
               className="sr-only peer"
               aria-label="Toggle profile matching"
             />
-            <div className="w-10 h-5 bg-secondary peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-violet-600"></div>
+            <div className="w-10 h-5 bg-secondary peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-navy-600"></div>
           </label>
         </div>
         <p className="text-xs font-medium text-muted-foreground leading-relaxed">
@@ -578,13 +547,13 @@ export function FilterSidebar({
                   }
                 }
               }}
-              className="w-full h-8 pl-8 pr-8 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-violet-500 text-foreground"
+              className="w-full h-8 pl-8 pr-8 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-navy-500 text-foreground"
             />
             {locationSearch && (
               <button
                 type="button"
                 onClick={() => addLocation(locationSearch)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-violet-600 hover:text-violet-700 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-navy-600 hover:text-navy-700 cursor-pointer"
                 title="Add location"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -604,7 +573,7 @@ export function FilterSidebar({
                     key={loc}
                     type="button"
                     onClick={() => addLocation(loc)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-secondary/60 hover:bg-violet-500/10 hover:text-violet-600 text-muted-foreground border border-border/50 cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-secondary/60 hover:bg-navy-500/10 hover:text-navy-600 text-muted-foreground border border-border/50 cursor-pointer transition-colors"
                   >
                     <Plus className="w-3 h-3 text-muted-foreground" />
                     <span>{loc}</span>
@@ -622,7 +591,7 @@ export function FilterSidebar({
                 <button
                   type="button"
                   onClick={() => onChange({ locations: [] })}
-                  className="text-violet-600 hover:underline cursor-pointer"
+                  className="text-navy-600 hover:underline cursor-pointer"
                 >
                   Clear all
                 </button>
@@ -631,14 +600,14 @@ export function FilterSidebar({
                 {selectedLocations.map((loc) => (
                   <span
                     key={loc}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-navy-500/10 text-navy-700 dark:text-navy-300 border border-navy-500/30"
                   >
-                    <MapPin className="w-3 h-3 text-violet-500 shrink-0" />
+                    <MapPin className="w-3 h-3 text-navy-500 shrink-0" />
                     <span className="truncate max-w-[130px]">{loc}</span>
                     <button
                       type="button"
                       onClick={() => removeLocation(loc)}
-                      className="text-violet-600 hover:text-violet-900 dark:hover:text-white ml-0.5 cursor-pointer"
+                      className="text-navy-600 hover:text-navy-900 dark:hover:text-white ml-0.5 cursor-pointer"
                       aria-label={`Remove ${loc}`}
                     >
                       <X className="w-3 h-3" />
@@ -892,13 +861,13 @@ export function FilterSidebar({
                   }
                 }
               }}
-              className="w-full h-8 pl-8 pr-8 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-violet-500 text-foreground"
+              className="w-full h-8 pl-8 pr-8 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-navy-500 text-foreground"
             />
             {skillInput && (
               <button
                 type="button"
                 onClick={() => addSkill(skillInput)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-violet-600 hover:text-violet-700 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-navy-600 hover:text-navy-700 cursor-pointer"
                 title="Add skill tag"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -918,7 +887,7 @@ export function FilterSidebar({
                     key={sk}
                     type="button"
                     onClick={() => addSkill(sk)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-secondary/60 hover:bg-violet-500/10 hover:text-violet-600 text-muted-foreground border border-border/50 cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-secondary/60 hover:bg-navy-500/10 hover:text-navy-600 text-muted-foreground border border-border/50 cursor-pointer transition-colors"
                   >
                     <Plus className="w-3 h-3 text-muted-foreground" />
                     <span>{sk}</span>
@@ -936,7 +905,7 @@ export function FilterSidebar({
                 <button
                   type="button"
                   onClick={() => onChange({ skills: [] })}
-                  className="text-violet-600 hover:underline cursor-pointer"
+                  className="text-navy-600 hover:underline cursor-pointer"
                 >
                   Clear all
                 </button>
@@ -945,14 +914,14 @@ export function FilterSidebar({
                 {selectedSkills.map((sk) => (
                   <span
                     key={sk}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30 shadow-2xs"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-navy-500/10 text-navy-700 dark:text-navy-300 border border-navy-500/30 shadow-2xs"
                   >
-                    <Code2 className="w-3 h-3 text-violet-500" />
+                    <Code2 className="w-3 h-3 text-navy-500" />
                     <span>{sk}</span>
                     <button
                       type="button"
                       onClick={() => removeSkill(sk)}
-                      className="text-violet-600 hover:text-violet-900 dark:hover:text-white ml-0.5 cursor-pointer"
+                      className="text-navy-600 hover:text-navy-900 dark:hover:text-white ml-0.5 cursor-pointer"
                       aria-label={`Remove skill ${sk}`}
                     >
                       <X className="w-3 h-3" />
@@ -994,7 +963,7 @@ export function FilterSidebar({
               placeholder="Search organisations..."
               value={companySearch}
               onChange={(e) => setCompanySearch(e.target.value)}
-              className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-violet-500 text-foreground"
+              className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-hidden focus:ring-1 focus:ring-navy-500 text-foreground"
             />
           </div>
 
@@ -1004,7 +973,7 @@ export function FilterSidebar({
               {selectedCompanies.map((cName) => (
                 <span
                   key={cName}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold bg-navy-500/10 text-navy-700 dark:text-navy-300 border border-navy-500/30"
                 >
                   <span className="truncate max-w-[120px]">
                     {getCanonicalCompanyName(cName)}
@@ -1012,7 +981,7 @@ export function FilterSidebar({
                   <button
                     type="button"
                     onClick={() => toggleCompany(cName)}
-                    className="text-violet-600 hover:text-violet-900 dark:hover:text-white"
+                    className="text-navy-600 hover:text-navy-900 dark:hover:text-white"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -1033,7 +1002,7 @@ export function FilterSidebar({
                   className={cn(
                     'flex items-center justify-between text-sm py-1.5 px-2 rounded-xl cursor-pointer select-none transition-all',
                     isChecked
-                      ? 'bg-violet-500/10 text-violet-900 dark:text-violet-200 font-bold border border-violet-500/30'
+                      ? 'bg-navy-500/10 text-navy-900 dark:text-navy-200 font-bold border border-navy-500/30'
                       : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
                   )}
                 >
@@ -1103,7 +1072,7 @@ export function FilterSidebar({
           <div className="space-y-1.5 relative">
             <label className="text-xs font-bold text-foreground flex items-center justify-between">
               <span className="flex items-center gap-1.5">
-                <Coins className="w-3.5 h-3.5 text-violet-500" />
+                <Coins className="w-3.5 h-3.5 text-navy-500" />
                 <span>Currency</span>
               </span>
               <span className="text-[11px] font-mono text-muted-foreground">
@@ -1132,7 +1101,7 @@ export function FilterSidebar({
                       placeholder="Search currency code or name..."
                       value={currencySearch}
                       onChange={(e) => setCurrencySearch(e.target.value)}
-                      className="w-full h-8 pl-8 pr-2 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-violet-500 text-foreground"
+                      className="w-full h-8 pl-8 pr-2 text-xs rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-navy-500 text-foreground"
                       autoFocus
                     />
                   </div>
@@ -1149,7 +1118,7 @@ export function FilterSidebar({
                           className={cn(
                             "w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer",
                             isSelected
-                              ? "bg-violet-600 text-white font-bold"
+                              ? "bg-navy-600 text-white font-bold"
                               : "hover:bg-secondary text-foreground"
                           )}
                         >
@@ -1200,7 +1169,7 @@ export function FilterSidebar({
                       const usd = val <= 0 ? 0 : Math.round(convertCurrencyToUSD(val, activeCurrency));
                       onChange({ minSalary: usd });
                     }}
-                    className="w-full h-8 pl-6 pr-2 text-xs font-semibold rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-violet-500 text-foreground"
+                    className="w-full h-8 pl-6 pr-2 text-xs font-semibold rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-navy-500 text-foreground"
                   />
                 </div>
               </div>
@@ -1231,7 +1200,7 @@ export function FilterSidebar({
                           : Math.round(convertCurrencyToUSD(val, activeCurrency));
                       onChange({ maxSalary: usd });
                     }}
-                    className="w-full h-8 pl-6 pr-2 text-xs font-semibold rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-violet-500 text-foreground"
+                    className="w-full h-8 pl-6 pr-2 text-xs font-semibold rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-1 focus:ring-navy-500 text-foreground"
                   />
                 </div>
               </div>
@@ -1259,7 +1228,7 @@ export function FilterSidebar({
               step={currencyConfig.sliderStep}
               value={currentLocalSalary}
               onChange={handleSalarySliderChange}
-              className="w-full h-2 bg-secondary rounded-lg appearance-none cursor-pointer accent-violet-600"
+              className="w-full h-2 bg-secondary rounded-lg appearance-none cursor-pointer accent-navy-600"
               aria-label="Minimum salary range"
             />
 
@@ -1317,7 +1286,7 @@ export function FilterSidebar({
                     className={cn(
                       'px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all border select-none',
                       isActive
-                        ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                        ? 'bg-navy-600 text-white border-navy-600 shadow-2xs'
                         : 'bg-secondary/50 hover:bg-secondary text-muted-foreground hover:text-foreground border-border/60'
                     )}
                   >
@@ -1387,7 +1356,7 @@ export function FilterSidebar({
                 className={cn(
                   'px-3 py-2 rounded-xl text-xs sm:text-sm font-bold text-left transition-all border cursor-pointer',
                   isSelected
-                    ? 'bg-violet-600 text-white border-violet-500 shadow-2xs'
+                    ? 'bg-navy-600 text-white border-navy-500 shadow-2xs'
                     : 'bg-card/70 text-muted-foreground border-border/80 hover:text-foreground hover:bg-secondary/60'
                 )}
               >
@@ -1427,7 +1396,7 @@ export function FilterSidebar({
             className={cn(
               'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer',
               filters.sortBy === 'relevant' || !filters.sortBy
-                ? 'bg-violet-600 text-white shadow-2xs'
+                ? 'bg-navy-600 text-white shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
             )}
           >
@@ -1441,7 +1410,7 @@ export function FilterSidebar({
             className={cn(
               'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer',
               filters.sortBy === 'newest'
-                ? 'bg-violet-600 text-white shadow-2xs'
+                ? 'bg-navy-600 text-white shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
             )}
           >
@@ -1455,7 +1424,7 @@ export function FilterSidebar({
             className={cn(
               'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer',
               filters.sortBy === 'salary'
-                ? 'bg-violet-600 text-white shadow-2xs'
+                ? 'bg-navy-600 text-white shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
             )}
           >

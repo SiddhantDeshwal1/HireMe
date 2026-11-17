@@ -171,7 +171,7 @@ export function StudentFilterSection({
       className={cn(
         'p-3.5 rounded-2xl border transition-all duration-200 space-y-3',
         effectiveEnabled
-          ? 'bg-gradient-to-br from-violet-600/15 via-indigo-600/10 to-violet-600/10 border-violet-500/35 shadow-xs'
+          ? 'bg-gradient-to-br from-navy-600/15 via-indigo-600/10 to-navy-600/10 border-navy-500/35 shadow-xs'
           : 'bg-secondary/30 border-border/60 hover:border-border',
         className
       )}
@@ -179,8 +179,8 @@ export function StudentFilterSection({
       {/* Header with Icon, Title, Active Badge, and Toggle Switch */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-violet-500/10 dark:bg-violet-500/20 flex items-center justify-center shrink-0 border border-violet-500/20">
-            <GraduationCap className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+          <div className="w-8 h-8 rounded-xl bg-navy-500/10 dark:bg-navy-500/20 flex items-center justify-center shrink-0 border border-navy-500/20">
+            <GraduationCap className="w-4 h-4 text-navy-600 dark:text-navy-400" />
           </div>
           <div className="min-w-0">
             <span className="text-sm font-extrabold text-foreground block truncate">
@@ -191,7 +191,7 @@ export function StudentFilterSection({
 
         <div className="flex items-center gap-2 shrink-0">
           {effectiveEnabled && totalSelectedCount > 0 && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/30">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-navy-500/15 text-navy-700 dark:text-navy-300 border border-navy-500/30">
               {totalSelectedCount} active
             </span>
           )}
@@ -203,8 +203,8 @@ export function StudentFilterSection({
             aria-checked={effectiveEnabled}
             onClick={() => handleToggleEnabled(!effectiveEnabled)}
             className={cn(
-              'relative inline-flex h-5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2',
-              effectiveEnabled ? 'bg-violet-600' : 'bg-muted dark:bg-muted/70'
+              'relative inline-flex h-5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-navy-500 focus-visible:ring-offset-2',
+              effectiveEnabled ? 'bg-navy-600' : 'bg-muted dark:bg-muted/70'
             )}
             aria-label="Toggle Students & Early Career filters"
           >
@@ -269,7 +269,7 @@ export function StudentFilterSection({
                     <button
                       type="button"
                       onClick={handleClearBatches}
-                      className="text-[11px] text-violet-600 dark:text-violet-400 font-medium hover:underline cursor-pointer"
+                      className="text-[11px] text-navy-600 dark:text-navy-400 font-medium hover:underline cursor-pointer"
                     >
                       Clear ({effectiveBatches.length})
                     </button>
@@ -286,7 +286,7 @@ export function StudentFilterSection({
                         className={cn(
                           'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium cursor-pointer transition-all border select-none',
                           isSelected
-                            ? 'bg-violet-600 text-white border-violet-600 shadow-xs font-semibold'
+                            ? 'bg-navy-600 text-white border-navy-600 shadow-xs font-semibold'
                             : 'bg-secondary/50 hover:bg-secondary text-muted-foreground hover:text-foreground border-border/60'
                         )}
                       >
@@ -308,7 +308,7 @@ export function StudentFilterSection({
                     <button
                       type="button"
                       onClick={handleClearDegrees}
-                      className="text-[11px] text-violet-600 dark:text-violet-400 font-medium hover:underline cursor-pointer"
+                      className="text-[11px] text-navy-600 dark:text-navy-400 font-medium hover:underline cursor-pointer"
                     >
                       Clear ({effectiveDegrees.length})
                     </button>
@@ -325,7 +325,7 @@ export function StudentFilterSection({
                         className={cn(
                           'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-all border select-none',
                           isSelected
-                            ? 'bg-violet-600 text-white border-violet-600 shadow-xs font-semibold'
+                            ? 'bg-navy-600 text-white border-navy-600 shadow-xs font-semibold'
                             : 'bg-secondary/50 hover:bg-secondary text-muted-foreground hover:text-foreground border-border/60'
                         )}
                       >

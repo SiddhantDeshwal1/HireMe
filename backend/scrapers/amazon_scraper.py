@@ -275,7 +275,7 @@ class AmazonJobsScraper(BaseScraper):
             )],
             posted_at         = posted_at,
             description_markdown = description_md,
-            description_html  = f"<p>{desc_short}</p>",
+            description_html  = f"<div>{desc_full}</div>",
             skills            = skills,
             salary            = SalaryRange(),  # Amazon rarely posts salary
             city              = city,

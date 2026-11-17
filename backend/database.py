@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -63,15 +64,22 @@ def normalize_salary_to_usd(amount: float | None, interval: str | None = "yearly
     return round(val * multiplier * rate, 2)
 
 
+_thread_local = threading.local()
+
+
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(DB_PATH), timeout=25.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.execute("PRAGMA cache_size=-64000;")  # 64MB cache for lightning queries
-    conn.execute("PRAGMA temp_store=MEMORY;")
-    conn.execute("PRAGMA mmap_size=268435456;")  # 256MB memory-mapped zero-copy I/O
-    conn.execute("PRAGMA foreign_keys=ON;")
+    """Return a per-thread SQLite connection. PRAGMAs are set once per thread."""
+    conn = getattr(_thread_local, "conn", None)
+    if conn is None:
+        conn = sqlite3.connect(str(DB_PATH), timeout=25.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA cache_size=-64000;")
+        conn.execute("PRAGMA temp_store=MEMORY;")
+        conn.execute("PRAGMA mmap_size=268435456;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        _thread_local.conn = conn
     return conn
 
 
@@ -282,6 +290,59 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_student ON jobs(is_student_eligible);")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_pay_disclosed ON jobs(salary_is_disclosed);")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_org ON jobs(organization_name);")
+        # Additional indexes for location and text search fallback
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_city ON jobs(city);")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_country ON jobs(country);")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_title ON jobs(title);")
+        conn.commit()
+
+        # FTS5 virtual table for sub-millisecond full-text search
+        conn.execute("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS jobs_fts USING fts5(
+                id UNINDEXED,
+                title,
+                company_name,
+                description_markdown,
+                skills_json,
+                tokenize='porter unicode61'
+            )
+        """)
+        # Populate FTS5 if stale (new DB or after bulk import)
+        fts_count = conn.execute("SELECT COUNT(*) FROM jobs_fts").fetchone()[0]
+        jobs_count = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+        if fts_count < jobs_count:
+            conn.execute("DELETE FROM jobs_fts")
+            conn.execute("""
+                INSERT INTO jobs_fts(id, title, company_name, description_markdown, skills_json)
+                SELECT id, title, company_name,
+                       COALESCE(description_markdown, ''),
+                       COALESCE(skills_json, '')
+                FROM jobs
+            """)
+            log.info("FTS5 index rebuilt: %d rows indexed", jobs_count)
+        # Triggers to keep FTS5 in sync with jobs table
+        conn.execute("""
+            CREATE TRIGGER IF NOT EXISTS jobs_fts_insert AFTER INSERT ON jobs BEGIN
+                INSERT INTO jobs_fts(id, title, company_name, description_markdown, skills_json)
+                VALUES (new.id, new.title, new.company_name,
+                        COALESCE(new.description_markdown, ''),
+                        COALESCE(new.skills_json, ''));
+            END
+        """)
+        conn.execute("""
+            CREATE TRIGGER IF NOT EXISTS jobs_fts_delete AFTER DELETE ON jobs BEGIN
+                DELETE FROM jobs_fts WHERE id = old.id;
+            END
+        """)
+        conn.execute("""
+            CREATE TRIGGER IF NOT EXISTS jobs_fts_update AFTER UPDATE ON jobs BEGIN
+                DELETE FROM jobs_fts WHERE id = old.id;
+                INSERT INTO jobs_fts(id, title, company_name, description_markdown, skills_json)
+                VALUES (new.id, new.title, new.company_name,
+                        COALESCE(new.description_markdown, ''),
+                        COALESCE(new.skills_json, ''));
+            END
+        """)
         conn.commit()
 
         # Seed default admin user if not present
@@ -766,9 +827,10 @@ def search_jobs_from_db(
     params: list[Any] = [now_iso]
 
     if q and q.strip():
-        q_term = f"%{q.strip().lower()}%"
-        clauses.append("(LOWER(title) LIKE ? OR LOWER(company_name) LIKE ? OR LOWER(description_markdown) LIKE ? OR LOWER(skills_json) LIKE ?)")
-        params.extend([q_term, q_term, q_term, q_term])
+        # FTS5 prefix search: each word becomes "word*" for prefix matching
+        fts_terms = " ".join(f'"{w}"*' for w in q.strip().split() if w)
+        clauses.append("id IN (SELECT id FROM jobs_fts WHERE jobs_fts MATCH ?)")
+        params.append(fts_terms)
 
     # Filter by Company / Organisation (with alias expansion)
     if all_companies and len(all_companies) > 0:
@@ -881,14 +943,11 @@ def search_jobs_from_db(
             loc_subclauses.append("(is_remote_eligible = 1 OR work_setup = 'remote')")
         clauses.append(f"({' OR '.join(loc_subclauses)})")
 
-    # Skills Match
+    # Skills Match — FTS5 for fast skill lookup across skills_json and description
     if skills and len(skills) > 0:
-        skill_clauses = []
-        for s in skills:
-            s_term = f"%{s.strip().lower()}%"
-            skill_clauses.append("(LOWER(skills_json) LIKE ? OR LOWER(title) LIKE ? OR LOWER(description_markdown) LIKE ?)")
-            params.extend([s_term, s_term, s_term])
-        clauses.append(f"({' OR '.join(skill_clauses)})")
+        fts_skill_terms = " OR ".join(f'"{s.strip()}"*' for s in skills if s.strip())
+        clauses.append("id IN (SELECT id FROM jobs_fts WHERE jobs_fts MATCH ?)")
+        params.append(fts_skill_terms)
 
     # Date Posted
     if date_posted != "all":
@@ -934,6 +993,50 @@ def search_jobs_from_db(
             jobs = [row_to_dict(r, resume_skills=resume_skills) for r in rows]
 
     return jobs, total_matching
+
+
+def get_similar_jobs_fts(job_id: str, limit: int = 5) -> list[dict[str, Any]]:
+    """Find similar jobs using FTS5 BM25 ranking on skills + title overlap."""
+    source = get_job_by_id(job_id)
+    if not source:
+        return []
+
+    raw_skills = source.get("skills") or []
+    if isinstance(raw_skills, str):
+        try:
+            raw_skills = json.loads(raw_skills)
+        except Exception:
+            raw_skills = []
+
+    STOP = {"the", "and", "for", "of", "at", "in", "a", "an", "or", "to", "is", "be", "with"}
+    title_words = [w for w in (source.get("title") or "").split() if len(w) > 2 and w.lower() not in STOP][:5]
+
+    all_terms = title_words + (raw_skills[:8] if isinstance(raw_skills, list) else [])
+    if not all_terms:
+        return []
+
+    fts_query = " OR ".join(f'"{term.strip()}"*' for term in all_terms if term.strip())
+    if not fts_query:
+        return []
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        try:
+            rows = conn.execute("""
+                SELECT j.*
+                FROM jobs j
+                JOIN jobs_fts ON jobs_fts.id = j.id
+                WHERE jobs_fts MATCH ?
+                  AND j.id != ?
+                  AND j.is_dead = 0
+                  AND j.expires_at > ?
+                ORDER BY bm25(jobs_fts)
+                LIMIT ?
+            """, (fts_query, job_id, now_iso, limit)).fetchall()
+            return [row_to_dict(r) for r in rows]
+        except Exception as exc:
+            log.warning("FTS similar jobs error: %s", exc)
+            return []
 
 
 def get_available_companies() -> list[dict[str, Any]]:

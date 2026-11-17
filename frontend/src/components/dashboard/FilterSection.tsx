@@ -72,7 +72,7 @@ export function FilterSection({
               {React.isValidElement(icon)
                 ? icon
                 : React.createElement(icon as React.ComponentType<{ className?: string }>, {
-                    className: 'w-4 h-4 text-violet-500',
+                    className: 'w-4 h-4 text-navy-500',
                   })}
             </span>
           )}
@@ -93,7 +93,7 @@ export function FilterSection({
                 e.stopPropagation();
                 onClear();
               }}
-              className="text-xs text-primary dark:text-violet-400 font-semibold hover:underline px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+              className="text-xs text-primary dark:text-navy-400 font-semibold hover:underline px-1.5 py-0.5 rounded cursor-pointer transition-colors"
               aria-label={`Clear ${typeof title === 'string' ? title : 'filters'}`}
             >
               {clearText}
@@ -101,7 +101,7 @@ export function FilterSection({
           )}
 
           {activeBadge != null && activeBadge !== '' && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary dark:bg-violet-500/15 dark:text-violet-300 border border-primary/20 dark:border-violet-500/30">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary dark:bg-navy-500/15 dark:text-navy-300 border border-primary/20 dark:border-navy-500/30">
               {activeBadge}
             </span>
           )}

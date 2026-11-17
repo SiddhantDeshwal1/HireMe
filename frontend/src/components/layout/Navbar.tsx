@@ -4,118 +4,61 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Sparkles, Bookmark, Compass, Activity } from 'lucide-react';
-import { usePreferences } from '@/context/PreferencesContext';
+import { Compass, Briefcase, Search } from 'lucide-react';
 import { ProfileDropdown } from '@/components/layout/ProfileDropdown';
-import { ThemeToggle } from './ThemeToggle';
-import { fetchAdminScraperStatus } from '@/lib/api';
+
+const navLinks = [
+  { name: 'Explore', href: '/explore', icon: Compass },
+];
 
 export function Navbar() {
   const pathname = usePathname();
-  const { profile, currentUser } = usePreferences();
-  const savedCount = profile.savedJobIds.length;
-  const isAdmin = currentUser?.role === 'admin';
-  const [newJobsCount, setNewJobsCount] = React.useState<number>(0);
-
-  React.useEffect(() => {
-    if (!isAdmin) return;
-    let isMounted = true;
-    fetchAdminScraperStatus().then((s) => {
-      if (isMounted && s.lastCycleNewJobs) {
-        setNewJobsCount(s.lastCycleNewJobs);
-      }
-    });
-    const interval = setInterval(() => {
-      fetchAdminScraperStatus().then((s) => {
-        if (isMounted && s.lastCycleNewJobs !== undefined) {
-          setNewJobsCount(s.lastCycleNewJobs);
-        }
-      });
-    }, 15000);
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, [isAdmin]);
-
-  const navLinks = [
-    { name: 'Curated Feed', href: '/dashboard', icon: Compass, badge: null },
-    { name: 'Saved Roles', href: '/saved', icon: Bookmark, badge: savedCount > 0 ? String(savedCount) : null },
-    ...(isAdmin ? [{
-      name: 'Scraper Monitor',
-      href: '/admin',
-      icon: Activity,
-      badge: newJobsCount > 0 ? `+${newJobsCount} New` : 'Live',
-    }] : []),
-  ];
 
   return (
-    <header className="sticky top-0 z-40 w-full glass-nav transition-all">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur-md">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
         {/* Brand Logo */}
-        <Link href="/" className="flex items-center gap-2.5 group">
-          <motion.div
-            whileHover={{ scale: 1.05, rotate: -2 }}
-            whileTap={{ scale: 0.95 }}
-            className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-600 via-indigo-600 to-cyan-400 flex items-center justify-center text-white shadow-lg shadow-violet-500/20 shrink-0"
-          >
-            <Sparkles className="w-5 h-5" />
-          </motion.div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-extrabold text-xl tracking-tight text-foreground">
-              HireMe
-            </span>
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
-              PRO
-            </span>
+        <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+          <div className="w-8 h-8 rounded-lg bg-navy-600 flex items-center justify-center text-white shrink-0 shadow-sm">
+            <Briefcase className="w-4 h-4" />
           </div>
+          <span className="font-bold text-lg tracking-tight text-foreground group-hover:text-navy-600 transition-colors">
+            HireMe
+          </span>
         </Link>
 
-        {/* Desktop Nav Items */}
-        <nav className="hidden md:flex items-center gap-1 bg-secondary/50 p-1 rounded-xl border border-border/60">
+        {/* Desktop Nav Links */}
+        <nav className="hidden md:flex items-center gap-1">
           {navLinks.map((link) => {
-            const isActive = pathname === link.href;
+            const isActive = pathname === link.href || pathname?.startsWith(link.href + '/') || pathname?.startsWith(link.href + '?');
             const Icon = link.icon;
             return (
-              <Link key={link.href} href={link.href} className="relative">
-                <motion.div
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
-                    isActive
-                      ? 'text-foreground'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{link.name}</span>
-                  {link.badge !== null && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-xs font-bold leading-tight ${
-                        link.badge === 'Live'
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                          : 'bg-violet-600 text-white'
-                      }`}
-                    >
-                      {link.badge}
-                    </span>
-                  )}
-                </motion.div>
-                {isActive && (
-                  <motion.div
-                    layoutId="navbar-active-pill"
-                    className="absolute inset-0 bg-background rounded-lg shadow-sm -z-10 border border-border/80"
-                    transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                  />
-                )}
+              <Link
+                key={link.name}
+                href={link.href}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'text-foreground bg-secondary'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{link.name}</span>
               </Link>
             );
           })}
         </nav>
 
-        {/* Right Circle Profile Dropdown */}
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
+        {/* Right section */}
+        <div className="flex items-center gap-1.5 ml-auto">
+          <motion.button
+            whileTap={{ scale: 0.95 }}
+            type="button"
+            className="hidden md:flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
+            aria-label="Search"
+          >
+            <Search className="w-4 h-4" />
+          </motion.button>
           <ProfileDropdown />
         </div>
       </div>

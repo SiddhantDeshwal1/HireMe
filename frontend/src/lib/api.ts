@@ -132,9 +132,7 @@ function buildJobsQuery(filters: JobFilters, limit: number = 10): string {
   if (maxExp !== undefined && maxExp !== null) {
     params.set('max_exp', String(maxExp));
   }
-  if (filters.includeUnmentionedExp !== undefined) {
-    params.set('include_unmentioned_exp', String(filters.includeUnmentionedExp));
-  }
+  params.set('include_unmentioned_exp', String(filters.includeUnmentionedExp ?? true));
 
   // Salary range & currency
   if (filters.minSalary > 0) {
@@ -190,7 +188,7 @@ function buildJobsQuery(filters: JobFilters, limit: number = 10): string {
   // Sort & Pagination
   params.set('sort_by', filters.sortBy || 'relevant');
   params.set('page', String(filters.page || 1));
-  params.set('limit', String(limit));
+  params.set('limit', String(filters.limit || limit));
 
   return `${API_BASE}/jobs?${params.toString()}`;
 }
@@ -205,50 +203,55 @@ function scoreJobs(jobs: JobPosting[], preferences: UserPreferences): JobPosting
 export async function fetchJobs(
   filters: JobFilters,
   preferences: UserPreferences,
-  limit: number = 10
+  limit: number = 10,
+  forceFresh: boolean = false,
+  signal?: AbortSignal
 ): Promise<PaginatedResponse<JobPosting>> {
-  const url = buildJobsQuery(filters, limit);
+  const actualLimit = filters.limit || limit;
+  const url = buildJobsQuery(filters, actualLimit);
   const now = Date.now();
 
-  // Check client cache
-  const cached = clientCache.get(url);
-  if (cached && now - cached.timestamp < CACHE_TTL_MS) {
-    const rescored = {
-      ...cached.data,
-      data: scoreJobs(cached.data.data, preferences),
-      fromCache: true,
-    };
-    return rescored;
-  }
-
-  const reachable = await isBackendReachable();
-
-  if (reachable) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-      if (res.ok) {
-        const body = (await res.json()) as PaginatedResponse<JobPosting>;
-        const scored = scoreJobs(body.data, preferences);
-        const result: PaginatedResponse<JobPosting> = {
-          data: scored,
-          pagination: body.pagination,
-          fromCache: body.fromCache,
-        };
-        clientCache.set(url, { data: result, timestamp: now });
-        return result;
-      }
-    } catch (e) {
-      console.warn('Backend fetch error, using fallback:', e);
+  // Check client cache (bypassed if forceFresh is true)
+  if (!forceFresh) {
+    const cached = clientCache.get(url);
+    if (cached && now - cached.timestamp < CACHE_TTL_MS) {
+      const rescored = {
+        ...cached.data,
+        data: scoreJobs(cached.data.data, preferences),
+        fromCache: true,
+      };
+      return rescored;
     }
   }
 
+  try {
+    const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(8000) });
+    if (res.ok) {
+      const body = (await res.json()) as PaginatedResponse<JobPosting>;
+      const scored = scoreJobs(body.data, preferences);
+      const result: PaginatedResponse<JobPosting> = {
+        data: scored,
+        pagination: body.pagination,
+        fromCache: body.fromCache,
+      };
+      clientCache.set(url, { data: result, timestamp: now });
+      return result;
+    }
+  } catch (e: unknown) {
+    if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') {
+      throw e;
+    }
+    console.warn('Backend fetch error, using fallback:', e);
+  }
+
   // Fallback to local mock data if offline
-  return fetchJobsMock(filters, preferences, limit);
+  return fetchJobsMock(filters, preferences, actualLimit);
 }
 
 export async function fetchJobById(
   jobId: string,
-  preferences: UserPreferences
+  preferences: UserPreferences,
+  signal?: AbortSignal
 ): Promise<JobPosting | null> {
   const now = Date.now();
   const cached = singleJobCache.get(jobId);
@@ -257,20 +260,22 @@ export async function fetchJobById(
     return { ...cached.data, matchScore: score, matchReasons: reasons };
   }
 
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/jobs/${jobId}`, { signal: AbortSignal.timeout(5000) });
-      if (res.ok) {
-        const job = (await res.json()) as JobPosting;
-        const { score, reasons } = calculateMatchScore(job, preferences);
-        const scored = { ...job, matchScore: score, matchReasons: reasons };
-        singleJobCache.set(jobId, { data: scored, timestamp: now });
-        return scored;
-      }
-    } catch (e) {
-      console.warn('Single job fetch error:', e);
+  try {
+    const res = await fetch(`${API_BASE}/jobs/${jobId}`, {
+      signal: signal ?? AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const job = (await res.json()) as JobPosting;
+      const { score, reasons } = calculateMatchScore(job, preferences);
+      const scored = { ...job, matchScore: score, matchReasons: reasons };
+      singleJobCache.set(jobId, { data: scored, timestamp: now });
+      return scored;
     }
+  } catch (e: unknown) {
+    if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') {
+      throw e;
+    }
+    console.warn('Single job fetch error:', e);
   }
 
   // Fallback search in raw mocks
@@ -535,16 +540,17 @@ async function fetchJobsMock(
     return true;
   });
 
+  const actualLimit = filters.limit || limit;
   const page = filters.page || 1;
-  const offset = (page - 1) * limit;
-  const paged = filtered.slice(offset, offset + limit);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
+  const offset = (page - 1) * actualLimit;
+  const paged = filtered.slice(offset, offset + actualLimit);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / actualLimit));
 
   return {
     data: paged,
     pagination: {
       page,
-      limit,
+      limit: actualLimit,
       totalMatching: filtered.length,
       totalPages,
       hasNextPage: page < totalPages,
@@ -553,20 +559,40 @@ async function fetchJobsMock(
       duplicatesMergedCount: 0,
     },
     fromCache: false,
+    isMockData: true,
   };
 }
 
-export async function fetchCompanies(): Promise<CompanyOption[]> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/companies`, { signal: AbortSignal.timeout(4000) });
-      if (res.ok) {
-        return (await res.json()) as CompanyOption[];
-      }
-    } catch (e) {
-      console.warn('Failed to fetch companies from backend:', e);
+export async function fetchSimilarJobs(
+  jobId: string,
+  limit: number = 5,
+  signal?: AbortSignal
+): Promise<JobPosting[]> {
+  try {
+    const res = await fetch(`${API_BASE}/jobs/${encodeURIComponent(jobId)}/similar?limit=${limit}`, {
+      signal: signal ?? AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return (data.jobs || []) as JobPosting[];
     }
+  } catch (e: unknown) {
+    if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') {
+      throw e;
+    }
+    console.warn('Similar jobs fetch failed:', e);
+  }
+  return [];
+}
+
+export async function fetchCompanies(): Promise<CompanyOption[]> {
+  try {
+    const res = await fetch(`${API_BASE}/companies`, { signal: AbortSignal.timeout(4000) });
+    if (res.ok) {
+      return (await res.json()) as CompanyOption[];
+    }
+  } catch (e) {
+    console.warn('Failed to fetch companies from backend:', e);
   }
   return [
     { name: 'Amazon', count: 68 },

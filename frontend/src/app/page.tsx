@@ -17,7 +17,7 @@ export default function LandingPage() {
   return (
     <div className="flex flex-col items-center overflow-hidden">
       {/* Background radial glow */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-gradient-to-b from-violet-600/15 via-indigo-500/10 to-transparent blur-3xl pointer-events-none -z-10" />
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-gradient-to-b from-navy-600/15 via-indigo-500/10 to-transparent blur-3xl pointer-events-none -z-10" />
 
       {/* Hero Section */}
       <section className="relative w-full max-w-6xl mx-auto px-4 pt-16 pb-20 sm:pt-24 sm:pb-28 text-center flex flex-col items-center">
@@ -28,7 +28,7 @@ export default function LandingPage() {
           transition={{ duration: 0.6, delay: 0.1, ease: 'easeOut' }}
           className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight max-w-4xl text-foreground leading-[1.08]"
         >
-          Verified tech jobs, <span className="bg-gradient-to-r from-violet-400 via-indigo-300 to-cyan-400 bg-clip-text text-transparent">direct</span> from top engineering teams.
+          Verified tech jobs, <span className="bg-gradient-to-r from-navy-400 via-indigo-300 to-cyan-400 bg-clip-text text-transparent">direct</span> from top engineering teams.
         </motion.h1>
 
         {/* Hero subhead */}
@@ -52,7 +52,7 @@ export default function LandingPage() {
             <motion.div whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}>
               <Button
                 size="lg"
-                className="w-full sm:w-auto h-12 px-7 bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white font-semibold text-sm shadow-xl shadow-violet-600/25 gap-2.5 rounded-xl"
+                className="w-full sm:w-auto h-12 px-7 bg-gradient-to-r from-navy-600 via-indigo-600 to-cyan-500 hover:from-navy-500 hover:to-cyan-400 text-white font-semibold text-sm shadow-xl shadow-navy-600/25 gap-2.5 rounded-xl"
               >
                 <span>Take Onboarding Questionnaire</span>
                 <ArrowRight className="w-4 h-4" />
@@ -60,14 +60,14 @@ export default function LandingPage() {
             </motion.div>
           </Link>
 
-          <Link href="/dashboard" className="w-full sm:w-auto">
+          <Link href="/explore" className="w-full sm:w-auto">
             <motion.div whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }}>
               <Button
                 variant="outline"
                 size="lg"
                 className="w-full sm:w-auto h-12 px-6 border-border/80 hover:bg-secondary/60 text-sm font-medium rounded-xl gap-2"
               >
-                <Compass className="w-4 h-4 text-violet-400" />
+                <Compass className="w-4 h-4 text-navy-400" />
                 <span>Explore Live Feed</span>
               </Button>
             </motion.div>
@@ -87,8 +87,8 @@ export default function LandingPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="p-6 bg-card/60 backdrop-blur border-border/60 hover:border-violet-500/40 transition-all rounded-xl group">
-            <div className="w-10 h-10 rounded-xl bg-violet-500/10 text-violet-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+          <Card className="p-6 bg-card/60 backdrop-blur border-border/60 hover:border-navy-500/40 transition-all rounded-xl group">
+            <div className="w-10 h-10 rounded-xl bg-navy-500/10 text-navy-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
               <Filter className="w-5 h-5" />
             </div>
             <h3 className="text-base font-semibold mb-2">Strict Onboarding Guardrail</h3>
@@ -97,7 +97,7 @@ export default function LandingPage() {
             </p>
           </Card>
 
-          <Card className="p-6 bg-card/60 backdrop-blur border-border/60 hover:border-violet-500/40 transition-all rounded-xl group">
+          <Card className="p-6 bg-card/60 backdrop-blur border-border/60 hover:border-navy-500/40 transition-all rounded-xl group">
             <div className="w-10 h-10 rounded-xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
               <Layers className="w-5 h-5" />
             </div>
@@ -107,7 +107,7 @@ export default function LandingPage() {
             </p>
           </Card>
 
-          <Card className="p-6 bg-card/60 backdrop-blur border-border/60 hover:border-violet-500/40 transition-all rounded-xl group">
+          <Card className="p-6 bg-card/60 backdrop-blur border-border/60 hover:border-navy-500/40 transition-all rounded-xl group">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
               <ShieldCheck className="w-5 h-5" />
             </div>
@@ -121,8 +121,8 @@ export default function LandingPage() {
 
       {/* Bottom CTA Banner */}
       <section className="w-full max-w-5xl mx-auto px-4 py-16 my-8 text-center">
-        <div className="rounded-3xl glass-panel p-8 sm:p-12 relative overflow-hidden border border-violet-500/30 shadow-2xl">
-          <div className="absolute inset-0 bg-gradient-to-r from-violet-600/10 via-indigo-600/10 to-cyan-600/10 pointer-events-none" />
+        <div className="rounded-3xl glass-panel p-8 sm:p-12 relative overflow-hidden border border-navy-500/30 shadow-2xl">
+          <div className="absolute inset-0 bg-gradient-to-r from-navy-600/10 via-indigo-600/10 to-cyan-600/10 pointer-events-none" />
           <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight mb-3">
             Ready to find your next engineering role?
           </h2>
@@ -132,7 +132,7 @@ export default function LandingPage() {
           </p>
           <Link href="/onboarding">
             <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="inline-block">
-              <Button size="lg" className="h-12 px-8 bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-semibold rounded-xl shadow-lg shadow-violet-600/30 text-sm gap-2">
+              <Button size="lg" className="h-12 px-8 bg-gradient-to-r from-navy-600 to-indigo-600 text-white font-semibold rounded-xl shadow-lg shadow-navy-600/30 text-sm gap-2">
                 Start Questionnaire Now
                 <ArrowRight className="w-4 h-4" />
               </Button>

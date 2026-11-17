@@ -15,10 +15,18 @@ from urllib.parse import urlparse
 
 from curl_cffi import requests
 
+try:
+    import httpx
+    HTTPStatusError = httpx.HTTPStatusError
+except (ImportError, AttributeError):
+    class HTTPStatusError(Exception):  # type: ignore[no-redef]
+        response: Any
+
 from models.job import JobSource, NormalizedJob, SalaryRange
 from scrapers.base import BaseScraper, FilterMap, FilterOption, SearchFilters
 
 log = logging.getLogger(__name__)
+logger = log
 
 
 def extract_greenhouse_company_token(url: str) -> str:
@@ -80,13 +88,29 @@ class GreenhouseJobsScraper(BaseScraper):
         )
 
     def scrape_jobs(self, filters: SearchFilters) -> list[NormalizedJob]:
-        log.info("[Greenhouse:%s] Scraping jobs keyword=%r", self.company_token, filters.keyword)
+        logger.info("[Greenhouse:%s] Scraping jobs keyword=%r", self.company_token, filters.keyword)
         try:
             resp = self._session.get(self.api_url, timeout=20)
+            if resp.status_code == 404:
+                logger.warning("[Greenhouse:%s] Board not found (HTTP 404): %s", self.company_token, self.api_url)
+                return []
             resp.raise_for_status()
             data = resp.json()
+        except HTTPStatusError as exc:
+            status_code = getattr(getattr(exc, "response", None), "status_code", None)
+            if status_code == 404:
+                logger.warning("[Greenhouse:%s] Board not found (HTTP 404): %s", self.company_token, exc)
+                return []
+            logger.error("[Greenhouse:%s] API request failed: %s", self.company_token, exc)
+            return []
         except Exception as exc:
-            log.error("[Greenhouse:%s] API request failed: %s", self.company_token, exc)
+            # Handle curl_cffi HTTPError, generic HTTP 404, or other client errors gracefully
+            response = getattr(exc, "response", None)
+            status_code = getattr(response, "status_code", None)
+            if status_code == 404 or "404" in str(exc):
+                logger.warning("[Greenhouse:%s] Board not found (HTTP 404): %s", self.company_token, exc)
+                return []
+            logger.error("[Greenhouse:%s] API request failed: %s", self.company_token, exc)
             return []
 
         raw_jobs = data.get("jobs", [])

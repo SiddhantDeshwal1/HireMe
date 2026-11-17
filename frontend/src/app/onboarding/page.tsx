@@ -275,12 +275,12 @@ export default function OnboardingPage() {
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 max-w-3xl mx-auto w-full relative">
       {/* Background glow */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-violet-600/10 rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-navy-600/10 rounded-full blur-3xl pointer-events-none -z-10" />
 
       {/* Progress & Header */}
       <div className="w-full mb-8">
         <div className="flex items-center justify-between text-xs text-muted-foreground mb-3 font-mono">
-          <span className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400 font-semibold">
+          <span className="flex items-center gap-1.5 text-navy-600 dark:text-navy-400 font-semibold">
             <Sparkles className="w-3.5 h-3.5" />
             STEP {step} OF {TOTAL_STEPS}
           </span>
@@ -302,7 +302,7 @@ export default function OnboardingPage() {
               transition={{ duration: 0.35, ease: 'easeInOut' }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-violet-600 dark:text-violet-400">
+              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
                 <UploadCloud className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-extrabold font-mono">
                   Fast-Track With Resume
@@ -363,11 +363,11 @@ export default function OnboardingPage() {
                         onDrop={handleDrop}
                         className={`p-8 sm:p-10 rounded-3xl border-2 border-dashed ${
                           isDraggingOver
-                            ? 'border-violet-500 bg-violet-500/15 scale-[1.01]'
-                            : 'border-violet-500/40 hover:border-violet-500 bg-violet-500/5 hover:bg-violet-500/10'
+                            ? 'border-navy-500 bg-navy-500/15 scale-[1.01]'
+                            : 'border-navy-500/40 hover:border-navy-500 bg-navy-500/5 hover:bg-navy-500/10'
                         } transition-all cursor-pointer text-center group flex flex-col items-center justify-center space-y-4 block`}
                       >
-                        <div className="w-16 h-16 rounded-2xl bg-violet-600/15 flex items-center justify-center text-violet-600 dark:text-violet-400 group-hover:scale-110 transition-transform shadow-xs">
+                        <div className="w-16 h-16 rounded-2xl bg-navy-600/15 flex items-center justify-center text-navy-600 dark:text-navy-400 group-hover:scale-110 transition-transform shadow-xs">
                           <UploadCloud className="w-8 h-8" />
                         </div>
                         <div>
@@ -397,13 +397,13 @@ export default function OnboardingPage() {
                         onChange={(e) => setPastedResumeText(e.target.value)}
                         placeholder="Paste your resume content, plain text, or markdown here..."
                         rows={7}
-                        className="w-full p-4 text-xs sm:text-sm font-mono rounded-2xl bg-secondary/30 border border-border focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground resize-y"
+                        className="w-full p-4 text-xs sm:text-sm font-mono rounded-2xl bg-secondary/30 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground resize-y"
                       />
                       <Button
                         type="button"
                         onClick={handleParsePastedText}
                         disabled={isParsingText || !pastedResumeText.trim()}
-                        className="w-full rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm h-11 gap-2 shadow-sm"
+                        className="w-full rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-sm h-11 gap-2 shadow-sm"
                       >
                         <Sparkles className="w-4 h-4" />
                         <span>{isParsingText ? 'Analyzing Resume Structure...' : 'Extract Skills & Auto-Fill Preferences'}</span>
@@ -415,7 +415,7 @@ export default function OnboardingPage() {
 
               {isAnalyzingResume && (
                 <div className="p-10 rounded-3xl border border-border bg-card flex flex-col items-center justify-center space-y-4 text-center">
-                  <Loader2 className="w-10 h-10 text-violet-600 animate-spin" />
+                  <Loader2 className="w-10 h-10 text-navy-600 animate-spin" />
                   <div>
                     <h4 className="text-lg font-bold text-foreground">
                       Analyzing resume structure...
@@ -460,7 +460,7 @@ export default function OnboardingPage() {
                       <span className="text-xs text-muted-foreground uppercase font-mono font-bold block mb-1">
                         Inferred Seniority Level
                       </span>
-                      <span className="text-sm font-extrabold capitalize text-violet-600 dark:text-violet-400 flex items-center gap-1.5">
+                      <span className="text-sm font-extrabold capitalize text-navy-600 dark:text-navy-400 flex items-center gap-1.5">
                         <Flame className="w-4 h-4 text-amber-500" />
                         {extractedResumeSummary.seniority} Level ({extractedResumeSummary.years} yrs experience)
                       </span>
@@ -484,7 +484,7 @@ export default function OnboardingPage() {
                       {extractedResumeSummary.skills.slice(0, 10).map((s) => (
                         <span
                           key={s}
-                          className="px-2.5 py-1 rounded-lg text-xs font-bold bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/30"
+                          className="px-2.5 py-1 rounded-lg text-xs font-bold bg-navy-500/15 text-navy-600 dark:text-navy-300 border border-navy-500/30"
                         >
                           {s}
                         </span>
@@ -522,7 +522,7 @@ export default function OnboardingPage() {
               transition={{ duration: 0.35, ease: 'easeInOut' }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-violet-600 dark:text-violet-400">
+              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
                 <Briefcase className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Target Occupations
@@ -548,7 +548,7 @@ export default function OnboardingPage() {
                       onClick={() => toggleRole(role)}
                       className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all border ${
                         isSelected
-                          ? 'bg-violet-600 text-white border-violet-500 shadow-md shadow-violet-600/20'
+                          ? 'bg-navy-600 text-white border-navy-500 shadow-md shadow-navy-600/20'
                           : 'bg-secondary/60 text-muted-foreground border-border/80 hover:text-foreground hover:bg-secondary'
                       }`}
                     >
@@ -566,7 +566,7 @@ export default function OnboardingPage() {
                   value={customRoleInput}
                   onChange={(e) => setCustomRoleInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addCustomRole())}
-                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/80 border border-border/80 focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/80 border border-border/80 focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
                 <Button
                   type="button"
@@ -597,7 +597,7 @@ export default function OnboardingPage() {
               transition={{ duration: 0.35, ease: 'easeInOut' }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-violet-600 dark:text-violet-400">
+              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
                 <Layers className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Seniority Level
@@ -621,18 +621,18 @@ export default function OnboardingPage() {
                       onClick={() => toggleExp(exp.id)}
                       className={`p-4 rounded-2xl border cursor-pointer transition-all ${
                         isSelected
-                          ? 'bg-violet-500/10 dark:bg-violet-950/30 border-violet-500 text-foreground shadow-sm shadow-violet-500/10'
+                          ? 'bg-navy-500/10 dark:bg-navy-950/30 border-navy-500 text-foreground shadow-sm shadow-navy-500/10'
                           : 'bg-card/40 border-border/70 hover:border-border hover:bg-card/70 text-muted-foreground'
                       }`}
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className={`text-sm sm:text-base font-bold ${isSelected ? 'text-violet-600 dark:text-violet-300' : 'text-foreground'}`}>
+                        <span className={`text-sm sm:text-base font-bold ${isSelected ? 'text-navy-600 dark:text-navy-300' : 'text-foreground'}`}>
                           {exp.title}
                         </span>
                         <div
                           className={`w-5 h-5 rounded-full border flex items-center justify-center ${
                             isSelected
-                              ? 'border-violet-500 bg-violet-600 text-white'
+                              ? 'border-navy-500 bg-navy-600 text-white'
                               : 'border-border'
                           }`}
                         >
@@ -657,7 +657,7 @@ export default function OnboardingPage() {
               transition={{ duration: 0.35, ease: 'easeInOut' }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-violet-600 dark:text-violet-400">
+              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
                 <MapPin className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Workplace Setup
@@ -681,18 +681,18 @@ export default function OnboardingPage() {
                       onClick={() => toggleWorkSetup(setup.id)}
                       className={`p-4 rounded-2xl border cursor-pointer text-left transition-all ${
                         isSelected
-                          ? 'bg-violet-500/10 dark:bg-violet-950/30 border-violet-500 shadow-md shadow-violet-500/10'
+                          ? 'bg-navy-500/10 dark:bg-navy-950/30 border-navy-500 shadow-md shadow-navy-500/10'
                           : 'bg-card/40 border-border/70 hover:border-border hover:bg-card/70'
                       }`}
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <span className={`text-sm sm:text-base font-bold ${isSelected ? 'text-violet-600 dark:text-violet-300' : 'text-foreground'}`}>
+                        <span className={`text-sm sm:text-base font-bold ${isSelected ? 'text-navy-600 dark:text-navy-300' : 'text-foreground'}`}>
                           {setup.label}
                         </span>
                         <div
                           className={`w-5 h-5 rounded-full border flex items-center justify-center ${
                             isSelected
-                              ? 'border-violet-500 bg-violet-600 text-white'
+                              ? 'border-navy-500 bg-navy-600 text-white'
                               : 'border-border'
                           }`}
                         >
@@ -724,7 +724,7 @@ export default function OnboardingPage() {
               transition={{ duration: 0.35, ease: 'easeInOut' }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-violet-600 dark:text-violet-400">
+              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
                 <DollarSign className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Compensation Floor
@@ -751,7 +751,7 @@ export default function OnboardingPage() {
                     }
                     className={`px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
                       (draft.currency || 'USD') === 'USD'
-                        ? 'bg-violet-600 text-white shadow-sm'
+                        ? 'bg-navy-600 text-white shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -768,7 +768,7 @@ export default function OnboardingPage() {
                     }
                     className={`px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
                       draft.currency === 'INR'
-                        ? 'bg-violet-600 text-white shadow-sm'
+                        ? 'bg-navy-600 text-white shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -805,7 +805,7 @@ export default function OnboardingPage() {
                   onChange={(e) =>
                     setDraft((prev) => ({ ...prev, minSalary: Number(e.target.value) }))
                   }
-                  className="w-full accent-violet-600 h-2 bg-secondary rounded-lg appearance-none cursor-pointer"
+                  className="w-full accent-navy-600 h-2 bg-secondary rounded-lg appearance-none cursor-pointer"
                 />
               </div>
             </motion.div>
@@ -821,7 +821,7 @@ export default function OnboardingPage() {
               transition={{ duration: 0.35, ease: 'easeInOut' }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-violet-600 dark:text-violet-400">
+              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
                 <Code2 className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Stack & Tooling
@@ -847,7 +847,7 @@ export default function OnboardingPage() {
                       onClick={() => toggleSkill(skill)}
                       className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all border ${
                         isSelected
-                          ? 'bg-violet-600 text-white border-violet-500 shadow-md shadow-violet-600/20'
+                          ? 'bg-navy-600 text-white border-navy-500 shadow-md shadow-navy-600/20'
                           : 'bg-secondary/60 text-muted-foreground border-border/80 hover:text-foreground hover:bg-secondary'
                       }`}
                     >
@@ -865,7 +865,7 @@ export default function OnboardingPage() {
                   value={customSkillInput}
                   onChange={(e) => setCustomSkillInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addCustomSkill())}
-                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/80 border border-border/80 focus:outline-none focus:ring-2 focus:ring-violet-500 text-foreground"
+                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/80 border border-border/80 focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
                 <Button
                   type="button"
@@ -887,7 +887,7 @@ export default function OnboardingPage() {
                   {draft.primaryTechStack.map((skill) => (
                     <span
                       key={skill}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs sm:text-sm font-bold bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/30"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs sm:text-sm font-bold bg-navy-500/15 text-navy-600 dark:text-navy-300 border border-navy-500/30"
                     >
                       {skill}
                       <button
@@ -926,7 +926,7 @@ export default function OnboardingPage() {
               type="button"
               size="sm"
               onClick={handleNext}
-              className="h-11 px-7 bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-bold text-xs sm:text-sm shadow-md shadow-violet-600/25 gap-2 rounded-xl"
+              className="h-11 px-7 bg-gradient-to-r from-navy-600 to-indigo-600 text-white font-bold text-xs sm:text-sm shadow-md shadow-navy-600/25 gap-2 rounded-xl"
             >
               <span>
                 {step === 1 && !uploadedResumeName
