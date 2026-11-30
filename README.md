@@ -49,6 +49,7 @@ HireMe solves job-search fatigue and aggregator spam by crawling career portals 
 - **Sub-100ms Query Performance**: SQLite in WAL (Write-Ahead Logging) mode with an indexed job store and in-memory TTL query caching.
 - **Resume Skill Extraction & ATS Matching**: Server-side PDF parser (`pypdf`) paired with keyword and skill extraction to score postings based on candidate background.
 - **Autonomous Scraper Daemon**: Background worker running 5-minute crawl cycles across registered company adapters.
+- **HireMe Copilot (AI Career & Compensation Side-Assistant)**: Floating circular side-widget powered by NVIDIA NIM (`meta/llama-3.3-70b-instruct`) with SSE token streaming, stateless SQLite live-snapshot grounding (zero RAG overhead), active job & candidate context injection, and 3-layer guardrails with PII scrubbing.
 - **Modern Responsive UI**: Built with Next.js 16 (App Router), Tailwind CSS v4, Framer Motion, and Base UI components.
 
 ---
@@ -58,37 +59,47 @@ HireMe solves job-search fatigue and aggregator spam by crawling career portals 
 ```mermaid
 flowchart TD
     subgraph Frontend ["Next.js 16 (React 19) — Port 3000"]
-        UI[Curated Dashboard / Feed]
-        Pref[Candidate Preferences & Onboarding]
-        ResumeUI[ATS Resume Analyzer]
-        AdminUI[Scraper Pipeline Telemetry]
+        UI["Curated Dashboard / Feed"]
+        Pref["Candidate Preferences & Onboarding"]
+        ResumeUI["ATS Resume Analyzer"]
+        AdminUI["Scraper Pipeline Telemetry"]
+        ChatUI["HireMe Copilot (ChatWidget)"]
     end
 
     subgraph Backend ["FastAPI — Port 8000"]
-        API[FastAPI REST Endpoints]
-        Cache[In-Memory Query Cache]
-        DB[(SQLite DB — WAL Mode)]
-        Worker[Background Worker Loop]
-        ResumeEngine[PyPDF Skill Extraction Engine]
+        API["FastAPI REST & SSE Endpoints"]
+        Cache["In-Memory Query Cache"]
+        DB[("SQLite DB — WAL Mode")]
+        Worker["Background Worker Loop"]
+        ResumeEngine["PyPDF Skill Extraction Engine"]
+        ChatAgent["Chat Agent & 3-Layer Guardrails"]
+    end
+
+    subgraph AI ["External AI Inference"]
+        NIM["NVIDIA NIM API (integrate.api.nvidia.com)"]
     end
 
     subgraph Pipeline ["Ingestion Pipeline (curl_cffi)"]
-        Registry[Scraper Registry]
-        Amazon[Amazon Jobs Adapter]
-        Google[Google Careers Adapter]
-        Microsoft[Microsoft Careers Adapter]
-        Meta[Meta Careers Adapter]
-        Netflix[Netflix Careers Adapter]
-        Uber[Uber Careers Adapter]
-        Rubrik[Rubrik Careers Adapter]
+        Registry["Scraper Registry"]
+        Amazon["Amazon Jobs Adapter"]
+        Google["Google Careers Adapter"]
+        Microsoft["Microsoft Careers Adapter"]
+        Meta["Meta Careers Adapter"]
+        Netflix["Netflix Careers Adapter"]
+        Uber["Uber Careers Adapter"]
+        Rubrik["Rubrik Careers Adapter"]
     end
 
     UI -->|REST / Cursor Pagination| API
     AdminUI -->|Telemetry / Trigger| API
     ResumeUI -->|Upload PDF / Text| API
+    ChatUI -->|"SSE Stream (/api/v1/chat/stream)"| API
     API --> Cache
     API --> DB
     API --> ResumeEngine
+    API --> ChatAgent
+    ChatAgent -->|Live DB Snapshot| DB
+    ChatAgent -->|HTTPS / SSE| NIM
 
     Worker -->|Every 5 mins| Registry
     Registry --> Amazon & Google & Microsoft & Meta & Netflix & Uber & Rubrik
@@ -121,7 +132,11 @@ HireMe/
 │   ├── filters.py                  # Cursor-based pagination & query filtering
 │   ├── cache.py                    # In-memory query caching layer
 │   ├── resume_analyzer.py          # PyPDF text extraction & skill analysis
+│   ├── chat_agent.py               # NVIDIA NIM SSE/JSON client & live DB snapshot builder
+│   ├── chat_prompts.py             # HireMe Copilot persona & epistemic truthfulness prompt
+│   ├── chat_guardrails.py          # 3-layer guardrails, PII scrubber, <think> filter & rate limiter
 │   ├── requirements.txt            # Python backend dependencies
+│   ├── models/                     # NormalizedJob, User & Chat Pydantic data models
 │   ├── scrapers/                   # Modular company scrapers
 │   │   ├── base.py                 # Base scraper interface & search filters
 │   │   ├── amazon_scraper.py       # Amazon Jobs adapter
@@ -131,14 +146,15 @@ HireMe/
 │   │   ├── netflix_scraper.py      # Netflix Careers adapter
 │   │   ├── uber_scraper.py         # Uber Careers adapter
 │   │   └── rubrik_scraper.py       # Rubrik Careers adapter
+│   ├── tests/                      # Automated pytest suite (scrapers, auth, chat guardrails)
 │   ├── media/logos/                # Company SVG/PNG assets
 │   └── sites/                      # Monitored URLs (links.txt, new_links.txt)
 │
 ├── frontend/                       # Next.js 16 Web Application
 │   ├── src/
 │   │   ├── app/                    # App Router pages (dashboard, admin, history, profile)
-│   │   ├── components/             # Reusable UI components & dialogs
-│   │   ├── context/                # Preferences & Auth Context
+│   │   ├── components/             # Reusable UI, dialogs & chat/ (ChatWidget, ChatMarkdown)
+│   │   ├── context/                # Preferences, Auth & ChatContext
 │   │   ├── lib/                    # API client, logo & match-scoring utilities
 │   │   └── types/                  # Strict TypeScript data contracts
 │   ├── public/                     # Static assets & SVG icons
@@ -228,6 +244,9 @@ Visit `http://localhost:3000` in your browser.
 | `GET` | `/api/admin/scraper/status` | Crawler telemetry, active portals, and scraping log stream |
 | `POST` | `/api/admin/scraper/trigger` | Manually trigger a scrape cycle across all registered portals |
 | `POST` | `/api/admin/scraper/add-link` | Queue a new career site URL for onboarding |
+| `GET` | `/api/v1/chat/status` | HireMe Copilot readiness, configuration status & active NIM model |
+| `POST` | `/api/v1/chat/stream` | Stream HireMe Copilot SSE responses with context & 3-layer guardrails |
+| `POST` | `/api/v1/chat` | Synchronous JSON fallback for HireMe Copilot career & salary queries |
 
 Interactive Swagger documentation is available at `http://localhost:8000/docs`.
 
@@ -244,6 +263,11 @@ cp .env.example .env
 | Variable | Default | Purpose |
 |---|---|---|
 | `NEXT_PUBLIC_BACKEND_URL` | `http://localhost:8000` | Target FastAPI backend URL for client requests |
+| `NVIDIA_API_KEY` | *(empty)* | NVIDIA NIM API key (`nvapi-...`) enabling HireMe Copilot |
+| `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` | OpenAI-compatible NVIDIA NIM inference base URL |
+| `NVIDIA_MODEL` | `meta/llama-3.3-70b-instruct` | Default LLM identifier used by HireMe Copilot |
+| `NVIDIA_MAX_TOKENS` | `1024` | Maximum completion tokens per Copilot response |
+| `NVIDIA_TEMPERATURE` | `0.35` | Sampling temperature tuned for factual career & compensation guidance |
 
 ---
 

@@ -1424,6 +1424,74 @@ def get_available_companies() -> list[dict[str, Any]]:
         return [{"name": r["canonical_name"], "count": r["job_count"]} for r in cursor.fetchall()]
 
 
+def get_company_compensation_summary(company_name: str) -> dict[str, Any] | None:
+    """Return active opening count and disclosed USD salary bounds for a company."""
+    if not company_name or not isinstance(company_name, str):
+        return None
+    clean_name = re.sub(r"[%_\\]", "", company_name).strip()
+    if not clean_name:
+        return None
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    like_pattern = f"%{clean_name.lower()}%"
+
+    with get_connection() as conn:
+        if clean_name.lower() == "amazon":
+            row = conn.execute(
+                """
+                SELECT
+                    company_name,
+                    COUNT(*) AS total_active,
+                    SUM(CASE WHEN salary_is_disclosed = 1 OR salary_min_usd IS NOT NULL OR salary_max_usd IS NOT NULL THEN 1 ELSE 0 END) AS disclosed_count,
+                    MIN(CASE WHEN salary_min_usd > 0 THEN salary_min_usd WHEN salary_currency = 'USD' AND salary_min > 0 THEN salary_min ELSE NULL END) AS min_usd,
+                    MAX(CASE WHEN salary_max_usd > 0 THEN salary_max_usd WHEN salary_min_usd > 0 THEN salary_min_usd WHEN salary_currency = 'USD' AND salary_max > 0 THEN salary_max ELSE NULL END) AS max_usd
+                FROM jobs
+                WHERE is_dead = 0
+                  AND expires_at > ?
+                  AND (
+                      LOWER(company_name) LIKE ?
+                      OR company_name LIKE 'ADCI%'
+                      OR company_name LIKE 'ADSIPL%'
+                      OR company_name LIKE 'ASSPL%'
+                      OR company_name LIKE 'AWS%'
+                      OR company_name IN ('Annapurna Labs Ltd.', 'PillPack, LLC', 'Prime Now LLC', 'Prime Now LLC - E78')
+                  )
+                """,
+                (now_iso, like_pattern),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT
+                    company_name,
+                    COUNT(*) AS total_active,
+                    SUM(CASE WHEN salary_is_disclosed = 1 OR salary_min_usd IS NOT NULL OR salary_max_usd IS NOT NULL THEN 1 ELSE 0 END) AS disclosed_count,
+                    MIN(CASE WHEN salary_min_usd > 0 THEN salary_min_usd WHEN salary_currency = 'USD' AND salary_min > 0 THEN salary_min ELSE NULL END) AS min_usd,
+                    MAX(CASE WHEN salary_max_usd > 0 THEN salary_max_usd WHEN salary_min_usd > 0 THEN salary_min_usd WHEN salary_currency = 'USD' AND salary_max > 0 THEN salary_max ELSE NULL END) AS max_usd
+                FROM jobs
+                WHERE is_dead = 0
+                  AND expires_at > ?
+                  AND LOWER(company_name) LIKE ?
+                """,
+                (now_iso, like_pattern),
+            ).fetchone()
+
+    if not row or not row["total_active"]:
+        return None
+
+    canonical_name, _ = resolve_company_info(row["company_name"] or clean_name)
+    min_usd = row["min_usd"]
+    max_usd = row["max_usd"]
+
+    return {
+        "companyName": canonical_name,
+        "activeCount": int(row["total_active"]),
+        "disclosedCount": int(row["disclosed_count"] or 0),
+        "minSalaryUsd": float(min_usd) if min_usd is not None else None,
+        "maxSalaryUsd": float(max_usd) if max_usd is not None else None,
+    }
+
+
 # ── User Profile Storage (Requirement 5 & 8) ───────────────────────────────────
 
 def get_or_create_user_profile(username: str = "admin") -> dict[str, Any]:

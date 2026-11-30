@@ -4,10 +4,12 @@ import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
 import { PreferencesProvider } from '@/context/PreferencesContext';
+import { ChatProvider } from '@/context/ChatContext';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { LoginModal } from '@/components/auth/LoginModal';
 import { AppliedConfirmModal } from '@/components/dashboard/AppliedConfirmModal';
+import { ChatWidget } from '@/components/chat/ChatWidget';
 
 export const metadata: Metadata = {
   title: { default: 'HireMe — Tech jobs from company career pages', template: '%s | HireMe' },
@@ -37,17 +39,20 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <PreferencesProvider>
-            <TooltipProvider>
-              <div className="relative flex flex-col min-h-screen">
-                <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-[100] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:shadow-md">Skip to content</a>
-                <Navbar />
-                <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-h-0 scroll-mt-16">{children}</main>
-                <Footer />
-              </div>
-              <LoginModal />
-              <AppliedConfirmModal />
-              <Toaster richColors position="bottom-right" />
-            </TooltipProvider>
+            <ChatProvider>
+              <TooltipProvider>
+                <div className="relative flex flex-col min-h-screen">
+                  <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-[100] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:shadow-md">Skip to content</a>
+                  <Navbar />
+                  <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-h-0 scroll-mt-16">{children}</main>
+                  <Footer />
+                </div>
+                <LoginModal />
+                <AppliedConfirmModal />
+                <ChatWidget />
+                <Toaster richColors position="bottom-left" />
+              </TooltipProvider>
+            </ChatProvider>
           </PreferencesProvider>
         </ThemeProvider>
       </body>

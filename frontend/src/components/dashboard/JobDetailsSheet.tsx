@@ -12,10 +12,14 @@ interface JobDetailsSheetProps {
 
 // Retain the legacy entry point while sharing reporting, saving, and detail content.
 export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) {
-  return <Sheet open={isOpen} onOpenChange={open => { if (!open) onClose(); }}>
-    <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
-      <SheetHeader className="sr-only"><SheetTitle>{job?.title || 'Job details'}</SheetTitle></SheetHeader>
-      <JobDetailPanel key={job?.id} job={job} isLoading={false} />
-    </SheetContent>
-  </Sheet>;
+  return (
+    <Sheet open={isOpen} onOpenChange={open => { if (!open) onClose(); }}>
+      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
+        <SheetHeader className="sr-only">
+          <SheetTitle>{job?.title || 'Job details'}</SheetTitle>
+        </SheetHeader>
+        <JobDetailPanel key={job?.id} job={job} isLoading={false} />
+      </SheetContent>
+    </Sheet>
+  );
 }

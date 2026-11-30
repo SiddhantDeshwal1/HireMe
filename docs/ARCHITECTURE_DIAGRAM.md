@@ -1,6 +1,6 @@
 # HireMe — Clean Architecture Diagram
 
-> **System Overview:** High-performance, multi-source job aggregator with direct ATS ingestion, cross-platform deduplication, candidate preference vector matching, and application history tracking.
+> **System Overview:** High-performance, multi-source job aggregator with direct ATS ingestion, cross-platform deduplication, candidate preference vector matching, application history tracking, and **HireMe Copilot** (stateless AI career & compensation side-assistant powered by NVIDIA NIM).
 
 ---
 
@@ -30,6 +30,8 @@ flowchart TD
         PrefCtx["PreferencesContext (Per-account Browser Storage)"]:::frontend
         ScoreEngine["Client Match Scorer (matchScore.ts)"]:::frontend
         APIClient["API Client (lib/api.ts + lib/auth.ts)"]:::frontend
+        ChatWidget["ChatWidget (HireMe Copilot Side-Widget)"]:::frontend
+        ChatCtx["ChatContext (SSE Stream & Active Job Context)"]:::frontend
     end
 
     subgraph BE ["Backend Layer (FastAPI · Uvicorn · Port 8000)"]
@@ -41,9 +43,14 @@ flowchart TD
         AdminRouter["Scraper Telemetry API (/api/v1/admin/scraper)"]:::backend
         WebhookEngine["Alert Engine (/api/v1/admin/webhooks)"]:::backend
         ResumeEngine["Resume Analyzer (pypdf + skill extractor)"]:::backend
+        ChatAgent["Chat Agent & Guardrails (/api/v1/chat)"]:::backend
         FilterEngine["Query Filter & Cursor Paginator (filters.py)"]:::backend
         DualCache["Dual Cache (Redis & In-Memory TTL)"]:::backend
         WorkerDaemon["Background Worker Daemon (worker.py)"]:::backend
+    end
+
+    subgraph AI ["External AI Inference"]
+        NvidiaNIM["NVIDIA NIM API (integrate.api.nvidia.com)"]:::external
     end
 
     subgraph DB ["Data & Persistence Layer"]
@@ -94,6 +101,7 @@ flowchart TD
     User -->|Manages Applied Status| History
     User -->|Uploads Resume PDF / Links| Profile
     User -->|Views In-Depth Role| JobDetail
+    User -->|"Career & Compensation Chat"| ChatWidget
 
     %% Frontend Internal Flow
     Dashboard --> PrefCtx
@@ -103,9 +111,12 @@ flowchart TD
     History --> APIClient
     Profile --> APIClient
     JobDetail --> APIClient
+    JobDetail -.->|"Sets active_job_context"| ChatCtx
+    ChatWidget --> ChatCtx
 
     %% Client to Backend
-    APIClient -->|HTTP / JSON (REST)| Router
+    APIClient -->|"HTTP / JSON (REST)"| Router
+    ChatCtx -->|"SSE Stream (/api/v1/chat/stream)"| Router
 
     %% Backend Routing
     Router --> JobsRouter
@@ -113,6 +124,7 @@ flowchart TD
     Router -->|Authenticated account| AppsRouter
     Router -->|Administrator| AdminRouter
     Router --> AuthModule
+    Router --> ChatAgent
 
     %% Query & Persistence
     JobsRouter <--> QueryCache
@@ -121,6 +133,8 @@ flowchart TD
     ProfileRouter <--> SQLite
     ProfileRouter --> ResumeEngine
     AppsRouter <--> SQLite
+    ChatAgent -->|"hireme_live_snapshot"| DBStore
+    ChatAgent -->|"HTTPS SSE / JSON (llama-3.3-70b)"| NvidiaNIM
 
     %% Scraping Cycle
     AdminRouter -->|Manual Trigger| WorkerDaemon
@@ -272,7 +286,6 @@ erDiagram
     JOBS ||--o{ DEAD_REPORTS : "receives"
 ```
 
-
 ## Platform expansion additions
 
 ```mermaid
@@ -290,3 +303,33 @@ flowchart LR
 ```
 
 Production PostgreSQL and distributed workers are future delivery gates.
+
+---
+
+## 4. HireMe Copilot — Stateless Context & Guardrail Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as "ChatWidget & ChatContext"
+    participant API as "FastAPI (/api/v1/chat/stream)"
+    participant GR as "Chat Guardrails (3-Layer)"
+    participant DB as "SQLite DB (WAL)"
+    participant NIM as "NVIDIA NIM API (integrate.api.nvidia.com)"
+
+    UI->>API: POST messages + active_job_context + candidate_context
+    API->>GR: Layer 1 Check (rate limit, injection, off-topic, PII scrub)
+    alt Blocked by Layer 1 Guardrail
+        GR-->>UI: Safe policy refusal response
+    else Valid Career / Compensation Query
+        API->>DB: Query deterministic hireme_live_snapshot
+        DB-->>API: Live counts, company metrics, salary ranges & matching roles
+        API->>NIM: Layer 2 System Prompt + Snapshot + Scrubbed History (SSE)
+        loop Token Stream
+            NIM-->>GR: Stream completion delta chunks
+            GR->>GR: Layer 3 Filter (strip reasoning blocks & prompt leaks)
+            GR-->>UI: SSE data chunk (rendered via ChatMarkdown)
+        end
+    end
+```
+>>>>>>> feature/hireme-copilot
