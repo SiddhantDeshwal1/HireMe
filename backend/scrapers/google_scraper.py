@@ -58,7 +58,7 @@ class GoogleJobsScraper(BaseScraper):
         )
 
     def scrape_jobs(self, filters: SearchFilters) -> list[NormalizedJob]:
-        query = filters.keyword or "software"
+        query = filters.keyword or ""
         target_url = f"{BASE_URL}/jobs/results/?q={query}&page=1"
         log.info("[Google] scrape_jobs fetching %s", target_url)
 

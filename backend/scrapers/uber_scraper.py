@@ -56,7 +56,7 @@ class UberJobsScraper(BaseScraper):
         )
 
     def scrape_jobs(self, filters: SearchFilters) -> list[NormalizedJob]:
-        query = filters.keyword or "software"
+        query = filters.keyword or ""
         params = {
             "q": query,
             "page": 1,

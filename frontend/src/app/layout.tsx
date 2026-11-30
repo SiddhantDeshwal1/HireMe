@@ -1,61 +1,18 @@
 import type { Metadata } from 'next';
-import localFont from 'next/font/local';
-import { Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
 import { PreferencesProvider } from '@/context/PreferencesContext';
-import { SmoothScroll } from '@/components/providers/SmoothScroll';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { LoginModal } from '@/components/auth/LoginModal';
 import { AppliedConfirmModal } from '@/components/dashboard/AppliedConfirmModal';
 
-const sfProRounded = localFont({
-  src: [
-    {
-      path: './fonts/SF-Pro-Rounded-Regular.otf',
-      weight: '400',
-      style: 'normal',
-    },
-    {
-      path: './fonts/SF-Pro-Rounded-Medium.otf',
-      weight: '500',
-      style: 'normal',
-    },
-    {
-      path: './fonts/SF-Pro-Rounded-Semibold.otf',
-      weight: '600',
-      style: 'normal',
-    },
-    {
-      path: './fonts/SF-Pro-Rounded-Bold.otf',
-      weight: '700',
-      style: 'normal',
-    },
-  ],
-  variable: '--font-sans',
-  display: 'swap',
-  fallback: [
-    'SF Pro Rounded',
-    'SF Pro',
-    'SF Pro Text',
-    'system-ui',
-    '-apple-system',
-    'sans-serif',
-  ],
-});
-
-const geistMono = Geist_Mono({
-  variable: '--font-mono',
-  subsets: ['latin'],
-});
-
 export const metadata: Metadata = {
-  title: 'HireMe | Multi-Board Tech Job Aggregator',
+  title: { default: 'HireMe — Tech jobs from company career pages', template: '%s | HireMe' },
   description:
-    'Curated tech job aggregator powered by automated direct ATS crawlers and candidate matching.',
+    'Browse tech jobs, filter by your preferences, save roles, and track your applications.',
 };
 
 export default function RootLayout({
@@ -67,7 +24,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${sfProRounded.variable} ${geistMono.variable} antialiased`}
+      className="antialiased"
     >
       <body
         suppressHydrationWarning
@@ -79,20 +36,19 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <SmoothScroll>
-            <PreferencesProvider>
-              <TooltipProvider>
-                <div className="relative flex flex-col min-h-screen">
-                  <Navbar />
-                  <main className="flex-1 flex flex-col min-h-0">{children}</main>
-                  <Footer />
-                </div>
-                <LoginModal />
-                <AppliedConfirmModal />
-                <Toaster richColors position="bottom-right" />
-              </TooltipProvider>
-            </PreferencesProvider>
-          </SmoothScroll>
+          <PreferencesProvider>
+            <TooltipProvider>
+              <div className="relative flex flex-col min-h-screen">
+                <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-[100] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:shadow-md">Skip to content</a>
+                <Navbar />
+                <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-h-0 scroll-mt-16">{children}</main>
+                <Footer />
+              </div>
+              <LoginModal />
+              <AppliedConfirmModal />
+              <Toaster richColors position="bottom-right" />
+            </TooltipProvider>
+          </PreferencesProvider>
         </ThemeProvider>
       </body>
     </html>

@@ -43,14 +43,14 @@ actor "User\n(Candidate/Admin)" as USER #8b5cf6
 
 ' ── Frontend ─────────────────────────────────────────────────────
 package "Next.js Frontend (Port 3000)" as FE {
-  component "dashboard/page.tsx\n[Curated Feed & Filters]" as DASH
+  component "explore/page.tsx\n[Jobs; dashboard redirects]" as DASH
   component "admin/page.tsx\n[Crawler Telemetry & Control]" as ADMINUI
   component "history/page.tsx\n[Application Tracker]" as HISTUI
   component "profile/page.tsx\n[Profile & Resume Upload]" as PROFUI
-  component "lib/api.ts\n[REST Client]" as APICLIENT
+  component "lib/api.ts + lib/auth.ts\n[REST Client & Bearer Session]" as APICLIENT
   component "lib/matchScore.ts\n[Client-side Scoring]" as SCORE
-  component "context/PreferencesContext\n[localStorage & Sync]" as CTX
-  component "components/dashboard/\nJobCard · FilterSidebar\nJobDetailsSheet · AppliedConfirmModal" as UICOMP
+  component "context/PreferencesContext\n[Per-account Browser Storage]" as CTX
+  component "components/explore/\nJobListCard · SearchSubHeader\nJobDetailPanel" as UICOMP
 }
 
 ' ── Backend ─────────────────────────────────────────────────────
@@ -133,7 +133,16 @@ NETFLIX -down-> NFLXWEB
 UBER -down-> UBERWEB
 RUBRIK -down-> RUBRIKWEB
 
-BASE --> SQLITEDB : "upsert_jobs() + 48h fuzzy dedup"
+BASE --> SQLITEDB : "upsert_jobs() + stable source identity"
 SQLITEDB ..> CACHE : "cache invalidation on write"
 
+component "Career facts and eligibility" as CAREER
+component "Listing history" as HISTORY
+component "Ashby adapter" as ASHBY
+MAIN --> CAREER
+CAREER --> SQLITEDB
+MAIN --> HISTORY
+WORKER --> HISTORY
+HISTORY --> SQLITEDB
+BASE <|-- ASHBY
 @enduml

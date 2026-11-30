@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
+import Link from 'next/link';
 import {
   MapPin,
   Loader2,
@@ -15,7 +15,6 @@ import {
   DollarSign,
   Globe,
   CheckCircle2,
-  Upload,
   Flag,
   AlertTriangle,
   GraduationCap,
@@ -36,41 +35,8 @@ import { getCanonicalCompanyName } from '@/lib/companyLogo';
 import { formatExperienceRange, formatWorkArrangement, formatEmploymentType, formatDegreeRequirements } from '@/lib/experience';
 import { formatSalary } from '@/lib/currency';
 import { CompanyLogo } from '@/components/ui/CompanyLogo';
-
-// ── Company Profiles (Requirement 9) ──────────────────────────
-export const COMPANY_PROFILES: Record<string, string> = {
-  amazon:
-    'Amazon is a global technology enterprise guided by customer obsession. World leader in cloud infrastructure (AWS), global e-commerce, digital streaming, and frontier artificial intelligence innovation.',
-  microsoft:
-    'Microsoft develops platforms and enterprise tools powered by artificial intelligence. Global leader in cloud infrastructure (Azure), productivity software, personal computing, and gaming.',
-  uber:
-    'Uber reimagines how the world moves for the better. Operating across 70+ countries, revolutionizing urban transit, delivery platforms, freight, and autonomous logistics.',
-  google:
-    "Google organizes the world's information and makes it universally accessible and useful. Industry pioneer in search technology, cloud computing (GCP), Android, and artificial intelligence.",
-  meta:
-    'Meta builds technologies that help people connect, find communities, and grow businesses. Creator of Facebook, Instagram, WhatsApp, and the open-source Llama AI ecosystem.',
-  netflix:
-    "Netflix is the world's leading streaming entertainment service with over 260 million subscribers worldwide, operating massive-scale distributed media streaming architectures.",
-  rubrik:
-    "Rubrik is on a mission to secure the world's data. Leading enterprise zero-trust cybersecurity and data management platform protecting against ransomware and cyber risk.",
-  stripe:
-    'Stripe is a financial infrastructure platform for businesses, powering billions of dollars in global transactions annually from startups to Fortune 500 enterprises.',
-  figma:
-    'Figma is the leading collaborative design and prototyping platform connecting design, engineering, and product teams to build software together.',
-};
-
-export function getCompanyProfile(canonicalName: string, companyName: string, domain?: string): string {
-  const cNorm = canonicalName.toLowerCase();
-  const nameNorm = companyName.toLowerCase();
-  const dNorm = (domain || '').toLowerCase();
-
-  for (const [key, bio] of Object.entries(COMPANY_PROFILES)) {
-    if (cNorm.includes(key) || nameNorm.includes(key) || dNorm.includes(key)) {
-      return bio;
-    }
-  }
-  return `${canonicalName} is an industry-leading technology organization actively hiring engineering and product talent.`;
-}
+import { JobEvidencePanel } from '@/components/explore/JobEvidencePanel';
+import { AskHireMeDrawer } from '@/components/explore/AskHireMePanel';
 
 // ── ATS Taxonomy & Extraction (Requirement 7) ─────────────────
 interface AtsCategory {
@@ -171,7 +137,7 @@ export function extractAtsKeywordsByCategory(job: JobPosting): { category: strin
   return result;
 }
 
-// ── Role Snapshot Extractors (Requirement 6) ──────────────────
+// ── Job summary Extractors (Requirement 6) ──────────────────
 function getSnapshotTopSkills(job: JobPosting): string {
   if (job.skills && job.skills.length > 0) {
     return job.skills.slice(0, 5).join(', ');
@@ -181,28 +147,11 @@ function getSnapshotTopSkills(job: JobPosting): string {
   if (flat.length > 0) {
     return flat.slice(0, 5).join(', ');
   }
-  return 'Full-Stack, Software Engineering';
+  return 'Skills not listed';
 }
 
 function getSnapshotExperience(job: JobPosting): string {
-  const exp = formatExperienceRange(job);
-  if (exp && exp !== 'Experience not specified') {
-    return exp;
-  }
-  switch (job.experienceLevel) {
-    case 'entry':
-      return '0–2 years (Early Career / Entry)';
-    case 'mid':
-      return '2–5 years (Mid-Level)';
-    case 'senior':
-      return '5+ years (Senior)';
-    case 'lead':
-      return '7+ years (Staff / Principal)';
-    case 'executive':
-      return '10+ years (Leadership / Exec)';
-    default:
-      return 'Not specified (All levels welcome)';
-  }
+  return formatExperienceRange(job) || 'Experience not listed';
 }
 
 function getSnapshotCoreFocus(job: JobPosting): string {
@@ -230,7 +179,7 @@ function getSnapshotCoreFocus(job: JobPosting): string {
   }
 
   if (focusMatches.length === 0) {
-    return 'Distributed Systems, High-Scale APIs, Cloud Infrastructure';
+    return 'No focus areas identified';
   }
   return focusMatches.join(', ');
 }
@@ -241,14 +190,21 @@ function getSnapshotWorkSetup(job: JobPosting): string {
   const loc =
     job.workSetup === 'remote'
       ? 'Remote'
-      : [job.location?.city, job.location?.country].filter(Boolean).join(', ') || 'Remote Eligible';
+      : [job.location?.city, job.location?.country].filter(Boolean).join(', ') || 'Location not listed';
   return `${emp} · ${arr} · ${loc}`;
 }
 
-// ── Markdown Parser & Formatter (Requirement 6) ───────────────
+// ── Structured Job Description Parser & Formatter ─────────────
+interface ParsedDescBlock {
+  type: 'HEADING' | 'BULLETS' | 'PARA';
+  content?: string;
+  items?: string[];
+}
+
 function parseInlineMarkdown(text: string): React.ReactNode {
+  if (!text) return '';
   const parts: React.ReactNode[] = [];
-  const regex = /(\*\*.*?\*\*|\*.*?\*|`.*?`)/g;
+  const regex = /(\*\*.*?\*\*|\*.*?\*|`.*?`|<(?:strong|b)[^>]*>.*?<\/(?:strong|b)>|<(?:em|i)[^>]*>.*?<\/(?:em|i)>)/gi;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let idx = 0;
@@ -260,7 +216,7 @@ function parseInlineMarkdown(text: string): React.ReactNode {
     const token = match[0];
     if (token.startsWith('**') && token.endsWith('**')) {
       parts.push(
-        <strong key={idx++} className="font-semibold text-foreground">
+        <strong key={idx++} className="font-bold text-foreground">
           {token.slice(2, -2)}
         </strong>
       );
@@ -276,6 +232,20 @@ function parseInlineMarkdown(text: string): React.ReactNode {
           {token.slice(1, -1)}
         </code>
       );
+    } else if (/^<(?:strong|b)[^>]*>(.*?)<\/(?:strong|b)>$/i.test(token)) {
+      const inner = token.replace(/^<(?:strong|b)[^>]*>/i, '').replace(/<\/(?:strong|b)>$/i, '');
+      parts.push(
+        <strong key={idx++} className="font-bold text-foreground">
+          {inner}
+        </strong>
+      );
+    } else if (/^<(?:em|i)[^>]*>(.*?)<\/(?:em|i)>$/i.test(token)) {
+      const inner = token.replace(/^<(?:em|i)[^>]*>/i, '').replace(/<\/(?:em|i)>$/i, '');
+      parts.push(
+        <em key={idx++} className="italic text-foreground/90">
+          {inner}
+        </em>
+      );
     }
     lastIndex = regex.lastIndex;
   }
@@ -285,83 +255,183 @@ function parseInlineMarkdown(text: string): React.ReactNode {
   return parts.length > 0 ? parts : text;
 }
 
-function renderFormattedMarkdown(rawText: string) {
-  if (!rawText) return null;
-  const cleanText = rawText.replace(/<br\s*\/?>/gi, '\n').replace(/\r\n/g, '\n');
-  const blocks = cleanText.split(/\n\s*\n+/);
+function parseJobDescriptionBlocks(raw: string): ParsedDescBlock[] {
+  if (!raw || typeof raw !== 'string') return [];
+
+  // 1. Decode entities & clean boilerplate
+  let text = raw
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&mdash;/gi, '—')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&bull;/gi, '•');
+
+  text = text.replace(/<!DOCTYPE[^>]*>/gi, '');
+  text = text.replace(/<html[^>]*>[\s\S]*?<body[^>]*>/gi, '');
+  text = text.replace(/<\/?(?:html|body|head|title)[^>]*>/gi, '');
+  text = text.replace(/^\s*Cleaned Document\s*$/gim, '');
+
+  // 2. Normalize HTML block elements to clean line breaks
+  text = text.replace(/<br\s*\/?>/gi, '\n');
+  text = text.replace(/<\/?(?:p|div|section|article|blockquote)[^>]*>/gi, '\n\n');
+  text = text.replace(/<li[^>]*>/gi, '\n• ');
+  text = text.replace(/<\/li>/gi, '\n');
+  text = text.replace(/<h([1-6])[^>]*>(.*?)<\/h\1>/gi, '\n\n### $2\n\n');
+  text = text.replace(/<(?!(\/?(?:b|strong|i|em|code)\b))[^>]+>/gi, '');
+  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  const rawLines = text.split('\n').map((l) => l.trim());
+
+  const HEADING_REGEX =
+    /^(#{1,6}\s+.*|(?:key job responsibilities|responsibilities|core responsibilities|duties & responsibilities|basic qualifications|preferred qualifications|minimum qualifications|required qualifications|qualifications|requirements|about the team|a day in the life|about us|who we are|what you['’]ll do|what you will do|what you['’]ll be doing|role responsibilities|what we offer|benefits|perks & benefits|compensation|equal opportunity employer|diversity & inclusion):?)$/i;
+
+  const blocks: ParsedDescBlock[] = [];
+  let currentBullets: string[] = [];
+  let currentPara: string[] = [];
+
+  const flushPara = () => {
+    if (currentPara.length > 0) {
+      blocks.push({ type: 'PARA', content: currentPara.join(' ') });
+      currentPara = [];
+    }
+  };
+
+  const flushBullets = () => {
+    if (currentBullets.length > 0) {
+      blocks.push({ type: 'BULLETS', items: currentBullets });
+      currentBullets = [];
+    }
+  };
+
+  for (const line of rawLines) {
+    if (!line) {
+      flushPara();
+      continue;
+    }
+
+    // Heading Detection
+    let isHeading = false;
+    let cleanHeading = '';
+
+    if (line.startsWith('#')) {
+      isHeading = true;
+      cleanHeading = line.replace(/^#{1,6}\s*/, '').trim();
+    } else if (HEADING_REGEX.test(line)) {
+      isHeading = true;
+      cleanHeading = line.replace(/:$/, '').trim();
+    } else if (line.length <= 60 && line.endsWith(':') && !/^[-*•·–—\d]/.test(line)) {
+      isHeading = true;
+      cleanHeading = line.slice(0, -1).trim();
+    } else if (
+      line.length >= 4 &&
+      line.length <= 50 &&
+      line === line.toUpperCase() &&
+      /[A-Z]/.test(line) &&
+      !/^[-*•·–—\d]/.test(line)
+    ) {
+      isHeading = true;
+      cleanHeading = line.trim();
+    }
+
+    if (isHeading) {
+      flushPara();
+      flushBullets();
+      blocks.push({ type: 'HEADING', content: cleanHeading });
+      continue;
+    }
+
+    // Bullet Point Detection
+    const bulletMatch = line.match(/^[-*•·–—\u2022\u25cf\u25aa\u2023\u2219]\s+(.*)/);
+    if (bulletMatch) {
+      flushPara();
+      currentBullets.push(bulletMatch[1]);
+      continue;
+    }
+
+    const numMatch = line.match(/^\d+[\.)]\s+(.*)/);
+    if (numMatch) {
+      flushPara();
+      currentBullets.push(numMatch[1]);
+      continue;
+    }
+
+    // Continue bullets if line was an item clause without explicit bullet symbol
+    if (
+      currentBullets.length > 0 &&
+      (line.length < 150 || line.endsWith(';') || line.endsWith('.')) &&
+      !line.includes('. ') &&
+      line.length < 120
+    ) {
+      currentBullets.push(line);
+      continue;
+    }
+
+    flushBullets();
+    currentPara.push(line);
+  }
+
+  flushPara();
+  flushBullets();
+
+  return blocks;
+}
+
+function renderFormattedJobDescription(raw: string) {
+  if (!raw || !raw.trim()) {
+    return (
+      <p className="text-base text-muted-foreground italic">No detailed description available for this role.</p>
+    );
+  }
+
+  const blocks = parseJobDescriptionBlocks(raw);
+
+  if (blocks.length === 0) {
+    return (
+      <p className="text-base sm:text-lg text-foreground/85 leading-relaxed">{raw}</p>
+    );
+  }
 
   return (
-    <div className="space-y-4 text-sm leading-relaxed text-foreground/85">
-      {blocks.map((block, bIdx) => {
-        const trimmed = block.trim();
-        if (!trimmed) return null;
-
-        if (trimmed.startsWith('#### ')) {
+    <div className="space-y-4 sm:space-y-5 text-base sm:text-[17px] leading-relaxed text-foreground/85">
+      {blocks.map((block, idx) => {
+        if (block.type === 'HEADING') {
           return (
-            <h5 key={bIdx} className="text-sm font-bold text-foreground mt-4 mb-1">
-              {parseInlineMarkdown(trimmed.slice(5))}
-            </h5>
-          );
-        }
-        if (trimmed.startsWith('### ')) {
-          return (
-            <h4 key={bIdx} className="text-base font-bold text-foreground mt-5 mb-1.5">
-              {parseInlineMarkdown(trimmed.slice(4))}
-            </h4>
-          );
-        }
-        if (trimmed.startsWith('## ')) {
-          return (
-            <h3 key={bIdx} className="text-lg font-bold text-foreground mt-6 mb-2">
-              {parseInlineMarkdown(trimmed.slice(3))}
-            </h3>
-          );
-        }
-        if (trimmed.startsWith('# ')) {
-          return (
-            <h2 key={bIdx} className="text-xl font-bold text-foreground mt-6 mb-2">
-              {parseInlineMarkdown(trimmed.slice(2))}
-            </h2>
+            <div key={idx} className="pt-6 pb-2 border-b border-border/50 first:pt-1">
+              <h3 className="text-base sm:text-lg font-bold text-foreground tracking-tight flex items-center gap-2.5">
+                <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
+                <span>{parseInlineMarkdown(block.content || '')}</span>
+              </h3>
+            </div>
           );
         }
 
-        const lines = trimmed.split('\n').map((l) => l.trim()).filter(Boolean);
-        const isBulletList = lines.length > 0 && lines.every((l) => /^[-*•]\s+/.test(l));
-        const isNumberedList = lines.length > 0 && lines.every((l) => /^\d+\.\s+/.test(l));
-
-        if (isBulletList) {
+        if (block.type === 'BULLETS') {
           return (
-            <ul key={bIdx} className="space-y-1.5 my-2.5 pl-2">
-              {lines.map((line, lIdx) => (
-                <li key={lIdx} className="flex items-start gap-2.5 text-foreground/85">
-                  <span className="w-1.5 h-1.5 rounded-full bg-navy-500 mt-2 shrink-0" />
-                  <span className="flex-1">{parseInlineMarkdown(line.replace(/^[-*•]\s+/, ''))}</span>
+            <ul key={idx} className="space-y-2.5 my-3 pl-1">
+              {block.items?.map((item, iIdx) => (
+                <li
+                  key={iIdx}
+                  className="flex items-start gap-3 text-base sm:text-[17px] text-foreground/90 leading-relaxed"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-navy-500/80 mt-2.5 shrink-0" />
+                  <span className="flex-1">{parseInlineMarkdown(item)}</span>
                 </li>
               ))}
             </ul>
           );
         }
 
-        if (isNumberedList) {
-          return (
-            <ol key={bIdx} className="space-y-1.5 my-2.5 pl-2 list-decimal list-inside text-foreground/85">
-              {lines.map((line, lIdx) => (
-                <li key={lIdx} className="pl-1">
-                  {parseInlineMarkdown(line.replace(/^\d+\.\s+/, ''))}
-                </li>
-              ))}
-            </ol>
-          );
-        }
-
         return (
-          <p key={bIdx} className="leading-relaxed">
-            {lines.map((line, lIdx) => (
-              <React.Fragment key={lIdx}>
-                {lIdx > 0 && <br />}
-                {parseInlineMarkdown(line)}
-              </React.Fragment>
-            ))}
+          <p
+            key={idx}
+            className="text-base sm:text-[17px] text-foreground/85 leading-relaxed sm:leading-7 mb-4"
+          >
+            {parseInlineMarkdown(block.content || '')}
           </p>
         );
       })}
@@ -369,19 +439,25 @@ function renderFormattedMarkdown(rawText: string) {
   );
 }
 
-function relativeTime(dateStr?: string | null): { relative: string; formatted: string } | null {
+function relativeTime(dateStr?: string | null): { display: string; relative: string; formatted: string } | null {
   if (!dateStr) return null;
   try {
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return null;
     const diffHours = (Date.now() - d.getTime()) / 3_600_000;
-    let relative = 'Just now';
+    let relative = 'just now';
     if (diffHours >= 48) relative = `${Math.floor(diffHours / 24)} days ago`;
     else if (diffHours >= 24) relative = '1 day ago';
     else if (diffHours >= 2) relative = `${Math.floor(diffHours)} hours ago`;
     else if (diffHours >= 1) relative = '1 hour ago';
-    const formatted = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    return { relative, formatted };
+    else if (diffHours > 0) {
+      const mins = Math.floor(diffHours * 60);
+      relative = mins <= 1 ? 'just now' : `${mins} minutes ago`;
+    }
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const formatted = `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+    const display = `${formatted} (${relative})`;
+    return { display, relative, formatted };
   } catch {
     return null;
   }
@@ -391,16 +467,21 @@ interface JobDetailPanelProps {
   job: JobPosting | null;
   isLoading: boolean;
   hasResume?: boolean;
+  error?: string | null;
+  standalone?: boolean;
   onSelectJob?: (id: string) => void;
 }
 
-export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob }: JobDetailPanelProps) {
-  const { isJobSaved, toggleSaveJob, currency, isJobReported, reportJobDead, profile } = usePreferences();
+export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone = false }: JobDetailPanelProps) {
+  const { isJobSaved, toggleSaveJob, currency, isJobReported, reportJobDead, profile, currentUser } = usePreferences();
   const [isCopied, setIsCopied] = useState(false);
   const [isReportingOpen, setIsReportingOpen] = useState(false);
   const [reportReason, setReportReason] = useState('expired');
+  const [isReporting, setIsReporting] = useState(false);
   const [similarJobs, setSimilarJobs] = useState<JobPosting[]>([]);
+  const [isAskHireMeOpen, setIsAskHireMeOpen] = useState(false);
   const carouselRef = useRef<HTMLDivElement>(null);
+  const Title = standalone ? 'h1' : 'h2';
 
   useEffect(() => {
     if (!job?.id) {
@@ -430,14 +511,14 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
     const scrollAmount = 240;
     carouselRef.current.scrollBy({
       left: direction === 'left' ? -scrollAmount : scrollAmount,
-      behavior: 'smooth',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
     });
   };
 
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-3 text-muted-foreground">
-        <Loader2 className="w-8 h-8 animate-spin text-navy-600" />
+      <div role="status" className="flex flex-col items-center justify-center min-h-60 h-full gap-3 text-muted-foreground">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
         <span className="text-sm font-medium">Loading role details…</span>
       </div>
     );
@@ -445,18 +526,19 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
 
   if (!job) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-4 text-muted-foreground px-8 text-center">
+      <div role={error ? "alert" : "status"} className="flex flex-col items-center justify-center min-h-60 h-full gap-4 text-muted-foreground px-8 text-center">
         <div className="w-16 h-16 rounded-2xl bg-secondary/60 border border-border flex items-center justify-center">
           <FileSearch className="w-7 h-7 text-muted-foreground" />
         </div>
         <div>
-          <p className="text-sm font-semibold text-foreground">Select a role to view details</p>
-          <p className="text-xs text-muted-foreground mt-1">Choose any position from the list on the left</p>
+          <p className="text-sm font-semibold text-foreground">{error ? 'Job details unavailable' : 'Select a job to view details'}</p>
+          <p className="text-xs text-muted-foreground mt-1">{error || 'Choose a job from the list.'}</p>
         </div>
       </div>
     );
   }
 
+  const isSampleData = 'isSampleData' in job && Boolean(job.isSampleData);
   const canonicalName = getCanonicalCompanyName(job.company.name, job.company.domain);
   const saved = isJobSaved(job.id);
   const reported = isJobReported ? isJobReported(job.id) : false;
@@ -474,19 +556,30 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
     toast[isNowSaved ? 'success' : 'info'](isNowSaved ? `Saved "${job.title}"` : 'Bookmark removed');
   };
 
-  const handleShare = () => {
-    if (typeof window !== 'undefined') {
-      navigator.clipboard.writeText(window.location.href);
+  const handleShare = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/jobs/${encodeURIComponent(job.id)}`);
       setIsCopied(true);
-      toast.success('Link copied to clipboard');
+      toast.success('Job link copied');
       setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      toast.error('Could not copy the link. Copy the address from your browser instead.');
     }
   };
 
   const handleReportDead = async () => {
-    if (reportJobDead) await reportJobDead(job.id, 'broken_link');
-    setIsReportingOpen(false);
-    toast.error('Dead link reported');
+    if (isReporting) return;
+    setIsReporting(true);
+    try {
+      const submitted = await reportJobDead(job.id, reportReason);
+      if (!submitted) throw new Error('Report was not submitted');
+      setIsReportingOpen(false);
+      toast.success('Listing reported');
+    } catch {
+      toast.error('Your report could not be sent. Please try again.');
+    } finally {
+      setIsReporting(false);
+    }
   };
 
   const degrees = formatDegreeRequirements(job.degreeRequirements || job.acceptedDegrees);
@@ -494,31 +587,26 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
   // ATS keywords grouped by category
   const atsCategorized = extractAtsKeywordsByCategory(job);
 
-  // Role Snapshot values
+  // Job summary values
   const snapshotTopSkills = getSnapshotTopSkills(job);
   const snapshotExperience = getSnapshotExperience(job);
   const snapshotCoreFocus = getSnapshotCoreFocus(job);
   const snapshotWorkSetup = getSnapshotWorkSetup(job);
 
   // Description resolver logic (Requirement 6)
-  const isHtmlShort = !job.descriptionHtml || job.descriptionHtml.trim().length < 300;
-  const hasLongerMarkdown = (job.descriptionMarkdown?.trim().length || 0) > (job.descriptionHtml?.trim().length || 0);
-  const shouldUseMarkdown = isHtmlShort && hasLongerMarkdown;
+  const rawDescription =
+    (job.descriptionHtml?.trim().length || 0) >= (job.descriptionMarkdown?.trim().length || 0)
+      ? job.descriptionHtml || job.descriptionMarkdown || ''
+      : job.descriptionMarkdown || job.descriptionHtml || '';
 
   return (
-    <motion.div
-      key={job.id}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.15 }}
-      className="flex flex-col h-full min-h-0 overflow-hidden"
-    >
+    <div key={job.id} className={standalone ? 'flex flex-col' : 'flex flex-col h-full min-h-0 overflow-hidden'}>
       <div
         data-lenis-prevent
-        className="flex-1 min-h-0 overflow-y-auto panel-scroll-container"
+        className={standalone ? '' : 'flex-1 min-h-0 overflow-y-auto panel-scroll-container'}
       >
         {/* ── Header: Company + Title + Actions ── */}
-        <div className="px-6 pt-6 pb-5 border-b border-border bg-background">
+        <div className="px-4 sm:px-6 pt-6 pb-5 border-b border-border bg-background">
           {/* Row 1: Company logo + name + utility icons */}
           <div className="flex items-start justify-between gap-4 mb-4">
             <div className="flex items-center gap-3 min-w-0">
@@ -529,15 +617,15 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
                 size="md"
               />
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-foreground truncate">{canonicalName}</p>
+                <p className="text-base font-semibold text-foreground truncate">{canonicalName}</p>
                 {job.company.domain && (
                   <a
                     href={`https://${job.company.domain}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-xs text-navy-600 dark:text-navy-400 hover:underline flex items-center gap-1 mt-0.5"
+                    className="text-xs sm:text-sm text-primary hover:underline flex items-center gap-1 mt-0.5"
                   >
-                    <Globe className="w-3 h-3" />
+                    <Globe className="w-3.5 h-3.5" />
                     {job.company.domain}
                   </a>
                 )}
@@ -549,63 +637,104 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
                 onClick={handleShare}
                 className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
                 title="Share"
+                aria-label="Copy job link"
               >
                 {isCopied ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
               </button>
               <button
                 type="button"
+                onClick={() => setIsAskHireMeOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card text-foreground hover:bg-accent hover:text-accent-foreground transition-colors shadow-xs"
+                title="Ask HireMe about this job"
+                aria-label="Ask HireMe about this job"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>Ask HireMe</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleToggleSave}
                 className={`p-2 rounded-lg transition-colors ${
-                  saved ? 'text-navy-600 bg-navy-500/10' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                  saved ? 'text-primary bg-accent' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
                 }`}
-                title={saved ? 'Remove bookmark' : 'Save role'}
+                title={saved ? 'Remove bookmark' : 'Save job'}
+                aria-label={saved ? 'Unsave job' : 'Save job'}
+                aria-pressed={saved}
               >
-                <Bookmark className={`w-4 h-4 ${saved ? 'fill-navy-600' : ''}`} />
+                <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
               </button>
             </div>
           </div>
 
+          {isSampleData && <p role="status" className="mb-4 rounded-lg border border-border bg-secondary p-3 text-sm text-muted-foreground">Sample job · This listing demonstrates the interface and is not an active vacancy.</p>}
+          {job.isDead && <p role="status" className="mb-4 rounded-lg border border-border bg-secondary p-3 text-sm text-muted-foreground">This listing is no longer available. You can keep it saved for reference or browse other jobs.</p>}
           {/* Row 2: Job Title */}
-          <h1 className="text-2xl font-bold text-foreground leading-tight mb-4">{job.title}</h1>
+          <Title className="text-2xl font-semibold text-foreground leading-tight tracking-tight mb-4">{job.title}</Title>
+          {!isSampleData && <JobEvidencePanel jobId={job.id} />}
+
+          {/* Decision sequence step: Prepare application */}
+          {!isSampleData && !job.isDead && (
+            <div className="mb-4 rounded-xl border border-primary/25 bg-primary/5 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center justify-center px-2 py-0.5 text-xs font-semibold rounded bg-primary/10 text-primary">
+                    Decision Step
+                  </span>
+                  <h3 className="text-sm font-semibold text-foreground">Prepare Application</h3>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Complete the decision sequence (Overview &rarr; Eligibility &rarr; Requirements &rarr; History) and draft a targeted resume.
+                </p>
+              </div>
+              <Link
+                href={`/resumes?jobId=${encodeURIComponent(job.id)}`}
+                className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity shadow-sm"
+              >
+                <FileSearch className="w-4 h-4" />
+                <span>Prepare Application</span>
+              </Link>
+            </div>
+          )}
 
           {/* Row 3: Tags */}
           <div className="flex flex-wrap gap-2 mb-4">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary text-foreground text-xs font-semibold">
-              <MapPin className="w-3 h-3 text-muted-foreground" />
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-secondary text-foreground text-xs sm:text-sm font-semibold">
+              <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
               {job.workSetup === 'remote'
-                ? '100% Remote'
-                : [job.location?.city, job.location?.country].filter(Boolean).join(', ') || 'Location N/A'}
+                ? 'Remote'
+                : [job.location?.city, job.location?.country].filter(Boolean).join(', ') || 'Location not listed'}
             </span>
-            <span className="px-3 py-1 rounded-full bg-secondary text-foreground text-xs font-semibold">
+            <span className="px-3.5 py-1.5 rounded-md bg-secondary text-foreground text-xs sm:text-sm font-semibold">
               {formatWorkArrangement(job.workSetup)}
             </span>
-            <span className="px-3 py-1 rounded-full bg-secondary text-foreground text-xs font-semibold">
+            <span className="px-3.5 py-1.5 rounded-md bg-secondary text-foreground text-xs sm:text-sm font-semibold">
               {formatEmploymentType(job.jobType)}
             </span>
-            <span className="px-3 py-1 rounded-full bg-secondary text-foreground text-xs font-semibold">
+            <span className="px-3.5 py-1.5 rounded-md bg-secondary text-foreground text-xs sm:text-sm font-semibold">
               {formatExperienceRange(job)}
             </span>
             {(job.studentEligible || job.studentFriendly) && (
-              <span className="px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-xs font-semibold">
+              <span className="px-3.5 py-1.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-xs sm:text-sm font-semibold">
                 {job.studentEligible ? 'Student Eligible' : 'Early Career'}
               </span>
             )}
           </div>
 
           {/* Row 4: Match Score */}
-          {job.matchScore && (
-            <div className="mb-4 p-3 rounded-xl bg-navy-500/10 border border-navy-500/25">
+          {typeof job.matchScore === 'number' && (
+            <div className="mb-4 p-3.5 rounded-xl bg-secondary/40 border border-border">
               <div className="flex items-center gap-2 mb-1">
-                <Sparkles className="w-4 h-4 text-navy-600 dark:text-navy-400" />
-                <span className="text-xs font-semibold text-navy-700 dark:text-navy-300">
-                  {job.matchScore}% Profile Match
+                <Target aria-hidden="true" className="w-4 h-4 text-primary" />
+                <span className="text-xs sm:text-sm font-semibold text-primary">
+                  {job.matchScore}% preference match
                 </span>
               </div>
+              <p className="mb-2 text-xs text-muted-foreground">Based on your saved preferences. This score does not predict hiring outcomes.</p>
               {job.matchReasons && job.matchReasons.length > 0 && (
                 <ul className="space-y-0.5">
                   {job.matchReasons.map((reason, i) => (
-                    <li key={i} className="flex items-center gap-2 text-xs text-foreground/80">
-                      <span className="w-1.5 h-1.5 rounded-full bg-navy-600 shrink-0" />
+                    <li key={i} className="flex items-center gap-2 text-xs sm:text-sm text-foreground/80">
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
                       {reason}
                     </li>
                   ))}
@@ -615,13 +744,23 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
           )}
 
           {/* Row 5: Apply + Save buttons */}
-          <div className="flex items-center gap-2">
-            <a
+          <div className="flex flex-wrap items-center gap-2">
+            {!isSampleData && !job.isDead && (
+              <Link
+                href={`/resumes?jobId=${encodeURIComponent(job.id)}`}
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity shadow-sm"
+              >
+                <FileSearch className="h-4 w-4" />
+                <span>Prepare Application</span>
+              </Link>
+            )}
+            {!isSampleData && !job.isDead && job.applyUrl ? <a
               href={job.applyUrl}
               target="_blank"
               rel="noreferrer"
               onClick={() =>
                 setPendingApplication({
+                  username: currentUser?.username,
                   jobId: job.id,
                   jobTitle: job.title,
                   companyName: job.company.name,
@@ -630,81 +769,65 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
                 })
               }
             >
-              <Button size="sm" className="bg-navy-600 hover:bg-navy-700 text-white font-semibold gap-1.5 h-9 px-4">
-                <span>Apply Now</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Button>
-            </a>
+              <span className="inline-flex items-center gap-2 rounded-lg border border-input bg-background px-4 py-2.5 text-sm font-medium hover:bg-secondary hover:text-foreground">Apply on company site<ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></span>
+            </a> : <span className="rounded-lg border border-border px-4 py-2.5 text-sm text-muted-foreground">{isSampleData ? 'Sample listing' : job.isDead ? 'Listing closed' : 'Application link unavailable'}</span>}
             <Button
               size="sm"
               variant="outline"
               onClick={handleToggleSave}
-              className={`font-semibold gap-1.5 h-9 px-4 ${
-                saved ? 'border-navy-500/40 text-navy-600 bg-navy-500/10' : ''
+              className={`font-semibold gap-1.5 h-10 px-4 text-sm ${
+                saved ? 'border-primary/40 text-primary bg-accent' : ''
               }`}
             >
-              <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-current text-navy-600' : ''}`} />
-              <span>{saved ? 'Saved' : 'Save Role'}</span>
+              <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-current text-primary' : ''}`} />
+              <span>{saved ? 'Saved' : 'Save job'}</span>
             </Button>
           </div>
 
-          {/* Resume prompt — only shown if user has not uploaded a resume */}
-          {!hasResume && (
-            <div className="flex items-center justify-between gap-3 mt-3 px-4 py-2.5 rounded-xl bg-secondary/50 border border-border/60">
-              <span className="text-xs text-muted-foreground">Boost your application — upload your resume to match your skills</span>
-              <a
-                href="/profile"
-                className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-700 dark:text-sky-300 text-xs font-semibold transition-colors"
-              >
-                <Upload className="w-3 h-3" />
-                <span>Resume</span>
-              </a>
-            </div>
-          )}
+
         </div>
 
         {/* ── Body ── */}
-        <div className="px-6 py-5 space-y-6">
+        <div className="px-4 sm:px-6 py-5 space-y-6">
           {/* Job Details grid */}
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">Job Details</h4>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+            <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground mb-3">Job Details</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
               {salary && (
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-0.5 flex items-center gap-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5 flex items-center gap-1">
                     <DollarSign className="w-3 h-3" /> Salary
                   </p>
-                  <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">{salary}</p>
+                  <p className="text-sm sm:text-base font-semibold text-emerald-600 dark:text-emerald-400">{salary}</p>
                 </div>
               )}
               {postedInfo && (
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-0.5 flex items-center gap-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5 flex items-center gap-1">
                     <Clock className="w-3 h-3" /> Date Posted
                   </p>
-                  <p className="text-sm font-medium text-foreground">{postedInfo.relative}</p>
-                  <p className="text-xs text-muted-foreground font-mono">{postedInfo.formatted}</p>
+                  <p className="text-sm sm:text-base font-semibold text-foreground">{postedInfo.display}</p>
                 </div>
               )}
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-0.5 flex items-center gap-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5 flex items-center gap-1">
                   <MapPin className="w-3 h-3" /> Work Type
                 </p>
-                <p className="text-sm font-medium text-foreground">{formatWorkArrangement(job.workSetup)}</p>
+                <p className="text-sm sm:text-base font-medium text-foreground">{formatWorkArrangement(job.workSetup)}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-0.5 flex items-center gap-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5 flex items-center gap-1">
                   <Briefcase className="w-3 h-3" /> Employment
                 </p>
-                <p className="text-sm font-medium text-foreground">{formatEmploymentType(job.jobType)}</p>
+                <p className="text-sm sm:text-base font-medium text-foreground">{formatEmploymentType(job.jobType)}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">Experience</p>
-                <p className="text-sm font-medium text-foreground">{formatExperienceRange(job)}</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">Experience</p>
+                <p className="text-sm sm:text-base font-medium text-foreground">{formatExperienceRange(job)}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">Source</p>
-                <p className="text-sm font-medium text-foreground capitalize">{job.sources[0]?.platform || 'Direct ATS'}</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">Source</p>
+                <p className="text-sm sm:text-base font-medium text-foreground capitalize">{job.sources[0]?.platform || 'Source not listed'}</p>
               </div>
             </div>
           </div>
@@ -712,16 +835,16 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
           {/* Key Skills */}
           {job.skills.length > 0 && (
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+              <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">
                 Key Skills
-              </h4>
+              </h2>
               <div className="flex flex-wrap gap-1.5">
                 {job.skills.map((skill) => {
                   const isMatched = matchedSkillsSet.has(skill.toLowerCase());
                   return (
                     <span
                       key={skill}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border ${
+                      className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs sm:text-sm font-medium border ${
                         isMatched
                           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                           : 'bg-secondary text-foreground border-border/80'
@@ -736,35 +859,35 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
             </div>
           )}
 
-          {/* ── ATS-Friendly Keywords Section (Requirement 7) ── */}
+          {/* ── Keywords found in this listing Section (Requirement 7) ── */}
           {atsCategorized.length > 0 && (
-            <div className="space-y-3 p-4 rounded-xl bg-gradient-to-br from-indigo-500/5 via-sky-500/5 to-cyan-500/5 border border-indigo-500/20">
+            <div className="space-y-3 p-4 rounded-xl bg-secondary/30 border border-border">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Target className="w-4 h-4 text-indigo-600 dark:text-cyan-400" />
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-950 dark:text-cyan-300">
-                    ATS-Friendly Keywords
-                  </h4>
+                  <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-indigo-950 dark:text-cyan-300">
+                    Keywords found in this listing
+                  </h2>
                 </div>
-                <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
+                <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                   Scanner Matches
                 </span>
               </div>
 
               <div className="space-y-2.5">
                 {atsCategorized.map((group) => (
-                  <div key={group.category} className="space-y-1">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <div key={group.category} className="space-y-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       {group.category}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {group.keywords.map((kw) => (
                         <span
                           key={kw}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-500/10 text-indigo-700 dark:text-cyan-300 border border-indigo-500/20 dark:border-cyan-500/30 hover:bg-indigo-500/15 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs sm:text-sm font-medium bg-indigo-500/10 text-indigo-700 dark:text-cyan-300 border border-indigo-500/20 dark:border-cyan-500/30 hover:bg-indigo-500/15 transition-colors"
                         >
-                          <Target className="w-3 h-3 text-indigo-600 dark:text-cyan-400 shrink-0" />
+                          <Target className="w-3.5 h-3.5 text-indigo-600 dark:text-cyan-400 shrink-0" />
                           <span>{kw}</span>
                         </span>
                       ))}
@@ -777,14 +900,14 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
 
           {/* Degree requirements */}
           {degrees.length > 0 && (
-            <div className="p-3.5 rounded-xl bg-navy-500/10 border border-navy-500/25">
+            <div className="p-3.5 rounded-xl bg-secondary/40 border border-border">
               <div className="flex items-center gap-2 mb-2">
-                <GraduationCap className="w-4 h-4 text-navy-600" />
-                <h4 className="text-xs font-bold uppercase tracking-wider text-navy-800 dark:text-navy-300">Degree Requirements</h4>
+                <GraduationCap className="w-4 h-4 text-primary" />
+                <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-navy-800 dark:text-navy-300">Degree Requirements</h2>
               </div>
               <div className="flex flex-wrap gap-2">
                 {degrees.map((deg, i) => (
-                  <Badge key={i} variant="outline" className="text-xs rounded-lg bg-card/80 border-border/70">
+                  <Badge key={i} variant="outline" className="text-xs sm:text-sm rounded-lg bg-card/80 border-border/70">
                     {deg}
                   </Badge>
                 ))}
@@ -795,10 +918,10 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
           {/* Benefits */}
           {job.benefits && job.benefits.length > 0 && (
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Benefits</h4>
+              <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">Benefits</h2>
               <div className="grid grid-cols-2 gap-1.5">
                 {job.benefits.map((b, i) => (
-                  <div key={i} className="flex items-center gap-2 p-2 rounded-lg bg-card border border-border/60 text-xs text-foreground/90">
+                  <div key={i} className="flex items-center gap-2 p-2 rounded-lg bg-card border border-border/60 text-xs sm:text-sm text-foreground/90">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>{b}</span>
                   </div>
@@ -809,21 +932,21 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
 
           {/* ── Full Job Description Section (Requirement 6) ── */}
           <div className="border-t border-border/60 pt-5">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">Job Description</h4>
+            <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground mb-3">Job Description</h2>
 
-            {/* Role Snapshot / 3-4 Point Summary Card (Requirement 6) */}
-            <div className="rounded-2xl border border-indigo-500/25 bg-gradient-to-br from-indigo-500/10 via-background to-cyan-500/10 p-4 sm:p-5 mb-5 shadow-xs">
+            {/* Job summary / 3-4 Point Summary Card (Requirement 6) */}
+            <div className="rounded-lg border border-border bg-secondary/30 p-4 sm:p-5 mb-5">
               <div className="flex items-center justify-between gap-2 mb-3.5 pb-2.5 border-b border-indigo-500/15">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-indigo-600 dark:text-cyan-400" />
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-950 dark:text-cyan-300">
-                    Role Snapshot
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-indigo-950 dark:text-cyan-300">
+                    Job summary
                   </h3>
                 </div>
-                <span className="text-[11px] font-medium text-muted-foreground">High-Signal Summary</span>
+                <span className="text-xs font-medium text-muted-foreground">Extracted from this listing</span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
                 {/* Point 1: Key Skills Required */}
                 <div className="flex items-start gap-2.5">
                   <div className="p-1.5 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 shrink-0 mt-0.5">
@@ -878,23 +1001,14 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
               </div>
             </div>
 
-            {/* Un-truncated Description Resolver */}
-            {shouldUseMarkdown ? (
-              renderFormattedMarkdown(job.descriptionMarkdown)
-            ) : job.descriptionHtml ? (
-              <div
-                className="prose dark:prose-invert max-w-none text-sm text-foreground/90 leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: job.descriptionHtml }}
-              />
-            ) : (
-              renderFormattedMarkdown(job.descriptionMarkdown || '')
-            )}
+            {/* Un-truncated Structured Description */}
+            {renderFormattedJobDescription(rawDescription)}
           </div>
 
-          {/* ── About Company Section (Requirement 9) ── */}
+          {/* ── Company and sources Section (Requirement 9) ── */}
           <div className="border-t border-border/60 pt-5">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">About Company</h4>
-            <div className="p-4 rounded-xl bg-card border border-border/70 space-y-3">
+            <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground mb-3">Company and sources</h2>
+            <div className="p-4 sm:p-5 rounded-xl bg-card border border-border/70 space-y-3">
               <div className="flex items-center gap-3">
                 <CompanyLogo
                   name={job.company.name}
@@ -903,23 +1017,20 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
                   size="md"
                 />
                 <div>
-                  <p className="text-sm font-semibold text-foreground">{canonicalName}</p>
+                  <p className="text-sm sm:text-base font-semibold text-foreground">{canonicalName}</p>
                   {job.company.domain && (
                     <a
                       href={`https://${job.company.domain}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-xs text-navy-600 dark:text-navy-400 hover:underline flex items-center gap-1 mt-0.5"
+                      className="text-xs sm:text-sm text-primary hover:underline flex items-center gap-1 mt-0.5"
                     >
-                      <Globe className="w-3 h-3" />
+                      <Globe className="w-3.5 h-3.5" />
                       {job.company.domain}
                     </a>
                   )}
                 </div>
               </div>
-              <p className="text-xs sm:text-sm text-foreground/85 leading-relaxed">
-                {getCompanyProfile(canonicalName, job.company.name, job.company.domain)}
-              </p>
               {job.sources.length > 0 && (
                 <div className="flex flex-wrap gap-2 pt-2 border-t border-border/40">
                   {job.sources.map((s, i) => (
@@ -928,9 +1039,9 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
                       href={s.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono bg-background border border-border hover:border-navy-500/40 text-muted-foreground hover:text-foreground transition-all"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono bg-background border border-border hover:border-navy-500/40 text-muted-foreground hover:text-foreground transition-colors"
                     >
-                      <Globe className="w-3 h-3 text-navy-600 dark:text-navy-400" />
+                      <Globe className="w-3 h-3 text-primary" />
                       <span className="uppercase">{s.platform}</span>
                       <ExternalLink className="w-2.5 h-2.5 opacity-60" />
                     </a>
@@ -944,7 +1055,7 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
           {similarJobs.length > 0 && (
             <div className="border-t border-border/60 pt-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Similar Roles</h4>
+                <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground">Similar Roles</h2>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -975,53 +1086,83 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
                   const sjLocation =
                     sj.workSetup === 'remote'
                       ? 'Remote'
-                      : [sj.location?.city, sj.location?.country].filter(Boolean).join(', ') || 'Remote Eligible';
+                      : [sj.location?.city, sj.location?.country].filter(Boolean).join(', ') || 'Location not listed';
+                  const sjWorkSetup =
+                    formatWorkArrangement(sj.workSetup) || (sj.workSetup === 'remote' ? 'Remote' : 'Onsite');
+                  const sjJobType = formatEmploymentType(sj.jobType) || 'Full-time';
+                  const sjExp = formatExperienceRange(sj);
 
                   return (
-                    <button
+                    <Link
                       key={sj.id}
-                      type="button"
-                      onClick={() => (onSelectJob ? onSelectJob(sj.id) : undefined)}
-                      className="w-56 h-56 shrink-0 snap-start flex flex-col justify-between p-4 rounded-2xl border border-border bg-card/70 hover:border-navy-500/50 hover:shadow-md transition-all text-left group cursor-pointer"
+                      href={`/jobs/${encodeURIComponent(sj.id)}`}
+                      onClick={event => {
+                        if (onSelectJob && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                          event.preventDefault();
+                          onSelectJob(sj.id);
+                        }
+                      }}
+                      className="w-64 min-h-52 shrink-0 snap-start flex flex-col justify-between p-3.5 sm:p-4 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors text-left group cursor-pointer"
                     >
-                      {/* Top: Company logo (sm) + Company name + Work setup tag */}
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <CompanyLogo
-                              name={sj.company.name}
-                              domain={sj.company.domain}
-                              logoUrl={sj.company.logoUrl}
-                              size="sm"
-                            />
-                            <span className="text-xs font-medium text-foreground truncate max-w-[95px]">
-                              {sj.company.name}
-                            </span>
-                          </div>
-                          <span className="px-2 py-0.5 rounded-full bg-secondary text-[10px] font-medium text-muted-foreground capitalize shrink-0">
-                            {sj.workSetup}
+                      {/* Top: Company logo (sm) + Company name */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CompanyLogo
+                            name={sj.company.name}
+                            domain={sj.company.domain}
+                            logoUrl={sj.company.logoUrl}
+                            size="sm"
+                          />
+                          <span className="text-xs sm:text-sm font-semibold text-foreground truncate max-w-[130px]">
+                            {sj.company.name}
                           </span>
                         </div>
+                        <span className="text-primary opacity-0 group-hover:opacity-100 transition-opacity text-xs font-bold">
+                          &rarr;
+                        </span>
                       </div>
 
-                      {/* Middle: Job Title (line-clamp-3) */}
-                      <div className="my-auto py-1">
-                        <p className="text-sm font-semibold line-clamp-3 group-hover:text-navy-600 dark:group-hover:text-navy-400 transition-colors leading-snug">
+                      {/* Middle: Job Title (line-clamp-2) */}
+                      <div className="my-1.5">
+                        <p className="text-sm sm:text-base font-bold line-clamp-2 group-hover:text-primary transition-colors leading-snug">
                           {sj.title}
                         </p>
                       </div>
 
-                      {/* Bottom: Location + View Role -> */}
-                      <div className="pt-2 border-t border-border/50 flex items-center justify-between gap-1 text-xs text-muted-foreground">
-                        <span className="truncate flex items-center gap-1 max-w-[130px]">
-                          <MapPin className="w-3 h-3 shrink-0" />
-                          <span className="truncate">{sjLocation}</span>
+                      {/* Overview Tags: Location, Work Setup, Job Type, Experience (Requirement 2) */}
+                      <div className="flex flex-wrap gap-1.5 my-auto">
+                        {/* Location Tag */}
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-secondary text-xs font-medium text-foreground/80 max-w-full">
+                          <MapPin className="w-3 h-3 shrink-0 text-navy-500" />
+                          <span className="truncate max-w-[150px]">{sjLocation}</span>
                         </span>
-                        <span className="shrink-0 text-navy-600 dark:text-navy-400 font-medium group-hover:translate-x-0.5 transition-transform flex items-center text-[11px]">
+
+                        {/* Work Setup Tag */}
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-secondary text-xs font-medium text-foreground/80">
+                          {sjWorkSetup}
+                        </span>
+
+                        {/* Job Type Tag */}
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-secondary text-xs font-medium text-foreground/80">
+                          {sjJobType}
+                        </span>
+
+                        {/* Experience Tag */}
+                        {sjExp && sjExp !== 'Exp: Not specified' && (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-secondary text-xs font-medium text-foreground/80">
+                            {sjExp}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Bottom Footer: View Role -> */}
+                      <div className="pt-2 border-t border-border/50 flex items-center justify-between text-xs text-muted-foreground">
+                        <span className="text-[11px] text-muted-foreground/80 font-medium">Similar Opening</span>
+                        <span className="text-primary font-semibold group-hover:translate-x-0.5 transition-transform flex items-center text-[11px]">
                           View Role &rarr;
                         </span>
                       </div>
-                    </button>
+                    </Link>
                   );
                 })}
               </div>
@@ -1029,17 +1170,17 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
           )}
 
           {/* ── Report a Problem ── */}
-          <div className="border-t border-border/60 pt-4 pb-6">
+          {!isSampleData && <div className="border-t border-border/60 pt-4 pb-6">
             {reported ? (
               <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2 font-medium">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>You reported this listing for de-indexing.</span>
+                <span>You reported a problem with this listing.</span>
               </div>
             ) : isReportingOpen ? (
               <div className="p-3.5 rounded-xl bg-card border border-destructive/30 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-destructive flex items-center gap-1.5">
-                    <Flag className="w-3.5 h-3.5" /> Report Inactive / Dead Listing
+                    <Flag className="w-3.5 h-3.5" /> Report a listing problem
                   </span>
                   <button
                     type="button"
@@ -1068,8 +1209,8 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
                     </label>
                   ))}
                 </div>
-                <Button variant="destructive" size="sm" onClick={handleReportDead} className="w-full text-xs font-semibold">
-                  Confirm Report
+                <Button variant="destructive" size="sm" disabled={isReporting} onClick={handleReportDead} className="w-full text-xs font-semibold">
+                  {isReporting ? 'Sending report…' : 'Send report'}
                 </Button>
               </div>
             ) : (
@@ -1080,12 +1221,21 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
                 className="w-full text-xs text-muted-foreground hover:text-destructive hover:border-destructive/40 gap-1.5"
               >
                 <Flag className="w-3.5 h-3.5" />
-                Report Dead Link or Expired Job
+                Report a problem
               </Button>
             )}
-          </div>
+          </div>}
+          {!isSampleData && (
+            <AskHireMeDrawer
+              jobId={job.id}
+              jobTitle={job.title}
+              companyName={job.company?.name}
+              isOpen={isAskHireMeOpen}
+              onClose={() => setIsAskHireMeOpen(false)}
+            />
+          )}
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }

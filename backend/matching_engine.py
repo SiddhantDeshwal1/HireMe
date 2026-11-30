@@ -526,12 +526,35 @@ def calculate_composite_match_score(
     else:
         match_level = "Standard"
 
+    reasons: list[str] = []
+    if matched_skills:
+        reasons.append(
+            f"Matched {len(matched_skills)} skill{'s' if len(matched_skills) > 1 else ''}: "
+            f"{', '.join(matched_skills[:3])}{f' (+{len(matched_skills) - 3} more)' if len(matched_skills) > 3 else ''}"
+        )
+    if title_score >= 0.75:
+        reasons.append(f"Strong role title alignment for '{job_title}'")
+    elif title_score >= 0.55:
+        reasons.append(f"Related role domain for '{job_title}'")
+
+    if seniority_score >= 0.85:
+        reasons.append(f"Fits {job_seniority or 'expected'} seniority level")
+    elif seniority_score >= 0.70:
+        reasons.append(f"High-potential stretch opportunity ({job_seniority or 'target'} level)")
+
+    if setup_score >= 0.85 and job_work_setup and job_work_setup != "unknown":
+        reasons.append(f"Matches preferred work setup ({job_work_setup})")
+
+    if comp_score >= 0.85:
+        reasons.append("Compensation aligns with target expectations")
+
     return {
         "score": score_100,
         "compositeScore": score_100,
         "matchLevel": match_level,
         "matchedSkills": matched_skills,
         "missingSkills": missing_skills,
+        "matchReasons": reasons,
         "breakdown": {
             "skill": round(skill_score, 4),
             "title": round(title_score, 4),

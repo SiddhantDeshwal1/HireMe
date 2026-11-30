@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sqlite3
 import threading
@@ -15,13 +16,14 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from models.job import NormalizedJob
 from skill_extractor import extract_skills_from_text
 
 log = logging.getLogger(__name__)
 
-DB_PATH = Path(__file__).parent / "hireme_jobs.db"
+DB_PATH = Path(os.getenv("HIREME_DB_PATH") or Path(__file__).parent / "hireme_jobs.db")
 
 
 CURRENCY_TO_USD = {
@@ -71,6 +73,7 @@ def get_connection() -> sqlite3.Connection:
     """Return a per-thread SQLite connection. PRAGMAs are set once per thread."""
     conn = getattr(_thread_local, "conn", None)
     if conn is None:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(DB_PATH), timeout=25.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
@@ -227,9 +230,15 @@ def init_db() -> None:
                 apply_url TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'applied',
                 applied_at TEXT NOT NULL,
-                notes TEXT DEFAULT ''
+                notes TEXT DEFAULT '',
+                description_snapshot TEXT DEFAULT ''
             );
         """)
+
+        # Automated schema migration for job_applications
+        existing_app_cols = {r["name"] for r in conn.execute("PRAGMA table_info(job_applications)").fetchall()}
+        if "description_snapshot" not in existing_app_cols:
+            conn.execute("ALTER TABLE job_applications ADD COLUMN description_snapshot TEXT DEFAULT '';")
 
         # Users table (Phase 9 Authentication)
         conn.execute("""
@@ -268,6 +277,45 @@ def init_db() -> None:
                 created_at TEXT NOT NULL
             );
         """)
+
+        # User saved searches & company watches
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_saved_searches (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                name TEXT NOT NULL,
+                search_query_json TEXT NOT NULL DEFAULT '{}',
+                alert_channel TEXT DEFAULT 'webhook',
+                is_active INTEGER DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_saved_searches_user ON user_saved_searches(username, is_active);")
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_company_watches (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                company_name TEXT NOT NULL,
+                company_domain TEXT DEFAULT '',
+                is_active INTEGER DEFAULT 1,
+                created_at TEXT NOT NULL,
+                UNIQUE(username, company_name)
+            );
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_company_watches_user ON user_company_watches(username, is_active);")
+
+        # Notification deduplication log
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS notification_sent_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                job_id TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                sent_at TEXT NOT NULL
+            );
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_notification_sent_dedup ON notification_sent_log(username, job_id, sent_at);")
 
         # Performance Indexes for fast multi-filter queries
         conn.execute("CREATE INDEX IF NOT EXISTS idx_apps_user ON job_applications(username, applied_at DESC);")
@@ -345,18 +393,25 @@ def init_db() -> None:
         """)
         conn.commit()
 
-        # Seed default admin user if not present
-        admin_row = conn.execute("SELECT id FROM users WHERE username = 'admin'").fetchone()
-        if not admin_row:
-            from auth import hash_password
-            admin_id = "usr_sudo_admin"
-            admin_hash = hash_password("admin")
-            now_str = datetime.now(timezone.utc).isoformat()
-            conn.execute("""
-                INSERT OR IGNORE INTO users (id, username, email, name, password_hash, role, onboarding_completed, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, (admin_id, "admin", "admin@hireme.dev", "Admin (Sudo)", admin_hash, "admin", 1, now_str))
-            conn.commit()
+        # Disable only the known legacy seeded credential. Explicitly bootstrapped
+        # administrators have different IDs and are preserved.
+        seeded = conn.execute("SELECT id, password_hash FROM users WHERE id = 'usr_sudo_admin'").fetchone()
+        if seeded:
+            from auth import hash_password, verify_password
+            if verify_password("admin", seeded["password_hash"]):
+                conn.execute(
+                    "UPDATE users SET role = 'user', password_hash = ? WHERE id = 'usr_sudo_admin'",
+                    (hash_password(uuid.uuid4().hex + uuid.uuid4().hex),),
+                )
+                conn.commit()
+
+        # Initialize source registry table
+        try:
+            from source_registry import init_source_registry_db
+            init_source_registry_db(conn)
+        except Exception as reg_err:
+            log.warning("Source registry auto-init skipped: %s", reg_err)
+
     log.info("SQLite database initialized at %s with WAL mode, mmap & 64MB cache", DB_PATH)
 
 
@@ -526,34 +581,36 @@ def upsert_job(job: NormalizedJob | dict[str, Any], ttl_days: int = 5) -> bool:
         salary_max_usd = normalize_salary_to_usd(sal_max, sal_interval, sal_curr)
 
     with get_connection() as conn:
-        cursor = conn.execute(
-            "SELECT id, sources_json FROM jobs WHERE dedup_key = ? AND expires_at > ? LIMIT 1",
-            (dedup, now_iso)
-        )
-        row = cursor.fetchone()
-        if row:
-            existing_id = row["id"]
-            existing_sources = json.loads(row["sources_json"] or "[]")
-            existing_urls = {s.get("url") for s in existing_sources}
-
-            new_sources = [s for s in sources if s.get("url") not in existing_urls]
-            merged = existing_sources + new_sources if new_sources else existing_sources
-            conn.execute(
-                """UPDATE jobs SET
-                    sources_json = ?, updated_at = ?, expires_at = ?, is_dead = 0,
-                    min_exp = ?, max_exp = ?, salary_min_usd = ?, salary_max_usd = ?,
-                    salary_is_disclosed = ?, is_student_eligible = ?, accepts_pursuing_degree = ?,
-                    organization_name = ?
-                WHERE id = ?""",
-                (
-                    json.dumps(merged), now_iso, expires_at,
-                    min_exp, max_exp, salary_min_usd, salary_max_usd,
-                    salary_is_disclosed, is_student_eligible, accepts_pursuing_degree,
-                    organization_name, existing_id
-                )
-            )
-            conn.commit()
-            return False
+        # A shared title does not identify a requisition. Prefer stable row/source
+        # identities and canonical application URLs, scoped to the employer.
+        row = conn.execute("SELECT id, sources_json FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if row is None and apply_url:
+            row = conn.execute(
+                "SELECT id, sources_json FROM jobs WHERE company_domain = ? AND apply_url = ? LIMIT 1",
+                (company_domain, apply_url),
+            ).fetchone()
+        if row is None:
+            for source in sources:
+                source_id = source.get("sourceJobId") or source.get("source_job_id")
+                platform = source.get("platform")
+                if not source_id or not platform:
+                    continue
+                row = conn.execute(
+                    """SELECT jobs.id, jobs.sources_json FROM jobs, json_each(jobs.sources_json) AS src
+                    WHERE company_domain = ? AND json_extract(src.value, '$.platform') = ?
+                    AND COALESCE(json_extract(src.value, '$.sourceJobId'),
+                                 json_extract(src.value, '$.source_job_id')) = ? LIMIT 1""",
+                    (company_domain, platform, str(source_id)),
+                ).fetchone()
+                if row is not None:
+                    break
+        is_new = row is None
+        if row is not None:
+            job_id = row["id"]
+            previous_sources = json.loads(row["sources_json"] or "[]")
+            # Replace refreshed source entries while retaining other origins.
+            current_urls = {source.get("url") for source in sources}
+            sources = [source for source in previous_sources if source.get("url") not in current_urls] + sources
 
         conn.execute("""
             INSERT INTO jobs (
@@ -578,11 +635,24 @@ def upsert_job(job: NormalizedJob | dict[str, Any], ttl_days: int = 5) -> bool:
                 ?, ?, ?
             )
             ON CONFLICT(id) DO UPDATE SET
-                updated_at = excluded.updated_at,
-                expires_at = excluded.expires_at,
-                description_markdown = excluded.description_markdown,
-                skills_json = excluded.skills_json,
-                apply_url = excluded.apply_url,
+                slug = excluded.slug,
+                title = excluded.title,
+                company_name = excluded.company_name,
+                company_domain = excluded.company_domain,
+                company_id = excluded.company_id,
+                company_logo_url = excluded.company_logo_url,
+                city = excluded.city,
+                state = excluded.state,
+                country = excluded.country,
+                is_remote_eligible = excluded.is_remote_eligible,
+                work_setup = excluded.work_setup,
+                job_type = excluded.job_type,
+                experience_level = excluded.experience_level,
+                salary_min = excluded.salary_min,
+                salary_max = excluded.salary_max,
+                salary_currency = excluded.salary_currency,
+                salary_interval = excluded.salary_interval,
+                salary_is_estimated = excluded.salary_is_estimated,
                 min_exp = excluded.min_exp,
                 max_exp = excluded.max_exp,
                 salary_min_usd = excluded.salary_min_usd,
@@ -595,7 +665,18 @@ def upsert_job(job: NormalizedJob | dict[str, Any], ttl_days: int = 5) -> bool:
                 locations_json = excluded.locations_json,
                 organization_name = excluded.organization_name,
                 basic_qualifications_json = excluded.basic_qualifications_json,
-                preferred_qualifications_json = excluded.preferred_qualifications_json
+                preferred_qualifications_json = excluded.preferred_qualifications_json,
+                description_markdown = excluded.description_markdown,
+                description_html = excluded.description_html,
+                skills_json = excluded.skills_json,
+                sources_json = excluded.sources_json,
+                posted_at = excluded.posted_at,
+                updated_at = excluded.updated_at,
+                is_dead = excluded.is_dead,
+                report_count = excluded.report_count,
+                apply_url = excluded.apply_url,
+                expires_at = excluded.expires_at,
+                dedup_key = excluded.dedup_key
         """, (
             job_id,
             job_slug,
@@ -643,7 +724,7 @@ def upsert_job(job: NormalizedJob | dict[str, Any], ttl_days: int = 5) -> bool:
             dedup,
         ))
         conn.commit()
-        return True
+        return is_new
 
 
 def upsert_jobs(jobs: list[NormalizedJob], ttl_days: int = 5) -> int:
@@ -779,6 +860,204 @@ def get_job_by_id(job_id: str) -> dict[str, Any] | None:
         row = cursor.fetchone()
         if row:
             return row_to_dict(row)
+
+        # Fallback 1: check job_observations (snapshot_json) from backend/job_history.py
+        try:
+            obs_row = conn.execute(
+                "SELECT * FROM job_observations WHERE job_id = ? OR source_id = ? ORDER BY last_checked_at DESC LIMIT 1",
+                (job_id, job_id)
+            ).fetchone()
+            if obs_row:
+                try:
+                    snapshot = json.loads(obs_row["snapshot_json"])
+                except Exception:
+                    snapshot = {}
+
+                title = snapshot.get("title") or "Untitled Role"
+                desc_md = snapshot.get("description") or ""
+                skills = extract_skills_from_text(desc_md)
+                loc_data = snapshot.get("location") or {}
+                work_setup = snapshot.get("workSetup") or "on-site"
+                sal_data = snapshot.get("salary") or {}
+                apply_url = snapshot.get("applyUrl") or obs_row["source_url"] or ""
+
+                domain = ""
+                if apply_url:
+                    try:
+                        parsed = urlparse(apply_url)
+                        domain = parsed.netloc.lower().replace("www.", "")
+                    except Exception:
+                        domain = ""
+                canonical_company, logo_url = resolve_company_info("", domain)
+                if not canonical_company and domain:
+                    canonical_company = domain.split(".")[0].capitalize()
+                if not canonical_company:
+                    canonical_company = "Company"
+
+                is_dead = bool(snapshot.get("isDead", True))
+                sal_min = sal_data.get("min")
+                sal_max = sal_data.get("max")
+                sal_curr = sal_data.get("currency") or "USD"
+                sal_interval = sal_data.get("interval") or "yearly"
+                sal_min_usd = normalize_salary_to_usd(sal_min, sal_interval, sal_curr)
+                sal_max_usd = normalize_salary_to_usd(sal_max, sal_interval, sal_curr)
+                salary_is_disclosed = 1 if (sal_data.get("isDisclosed") or sal_min is not None or sal_max is not None) else 0
+
+                slug_text = re.sub(r"[^a-zA-Z0-9]+", "-", title).strip("-").lower()
+                return {
+                    "id": job_id,
+                    "officialJobId": job_id[:8].upper(),
+                    "slug": f"{slug_text}-{job_id[:8]}",
+                    "title": title,
+                    "company": {
+                        "id": f"comp-{canonical_company.lower().replace(' ', '-')}",
+                        "name": canonical_company,
+                        "logoUrl": logo_url or None,
+                        "websiteUrl": f"https://{domain}" if domain else "",
+                        "isVerified": False,
+                        "domain": domain,
+                    },
+                    "location": {
+                        "city": loc_data.get("city"),
+                        "state": loc_data.get("state"),
+                        "country": loc_data.get("country") or "USA",
+                        "isRemoteEligible": work_setup == "remote",
+                    },
+                    "locations": loc_data.get("locations") or [],
+                    "workSetup": work_setup,
+                    "jobType": "full-time",
+                    "experienceLevel": "mid",
+                    "minExp": None,
+                    "maxExp": None,
+                    "min_exp": None,
+                    "max_exp": None,
+                    "isStudentEligible": False,
+                    "is_student_eligible": False,
+                    "acceptsPursuingDegree": False,
+                    "accepts_pursuing_degree": False,
+                    "graduationYears": [],
+                    "graduation_years": [],
+                    "degreeRequirements": [],
+                    "degree_requirements": [],
+                    "organizationName": "",
+                    "organization_name": "",
+                    "salaryIsDisclosed": salary_is_disclosed,
+                    "salary_is_disclosed": salary_is_disclosed,
+                    "salaryMinUsd": sal_min_usd,
+                    "salaryMaxUsd": sal_max_usd,
+                    "basicQualifications": [],
+                    "preferredQualifications": [],
+                    "salary": {
+                        "min": sal_min,
+                        "max": sal_max,
+                        "currency": sal_curr,
+                        "interval": sal_interval,
+                        "isEstimated": bool(sal_data.get("isEstimated")),
+                        "isDisclosed": bool(salary_is_disclosed),
+                        "minUsd": sal_min_usd,
+                        "maxUsd": sal_max_usd,
+                    },
+                    "descriptionMarkdown": desc_md,
+                    "descriptionHtml": "",
+                    "skills": skills,
+                    "sources": [{
+                        "platform": "history_archive",
+                        "url": apply_url,
+                        "sourceJobId": obs_row["source_id"],
+                        "scrapedAt": obs_row["last_checked_at"],
+                    }],
+                    "postedAt": obs_row["first_seen"],
+                    "updatedAt": obs_row["last_checked_at"],
+                    "isDead": is_dead,
+                    "reportCount": 0,
+                    "applyUrl": apply_url,
+                    "resumeMatchScore": 0,
+                    "resumeMatchLevel": "Standard",
+                    "matchedResumeSkills": [],
+                    "isArchived": True,
+                }
+        except Exception as exc:
+            log.warning("Fallback to job_observations failed: %s", exc)
+
+        # Fallback 2: check job_applications
+        try:
+            app_row = conn.execute(
+                "SELECT * FROM job_applications WHERE job_id = ? LIMIT 1",
+                (job_id,)
+            ).fetchone()
+            if app_row:
+                desc_md = app_row["description_snapshot"] if "description_snapshot" in app_row.keys() else ""
+                skills = extract_skills_from_text(desc_md)
+                return {
+                    "id": job_id,
+                    "officialJobId": job_id[:8].upper(),
+                    "slug": job_id,
+                    "title": app_row["job_title"],
+                    "company": {
+                        "id": f"comp-{app_row['company_name'].lower().replace(' ', '-')}",
+                        "name": app_row["company_name"],
+                        "logoUrl": app_row["company_logo_url"] or None,
+                        "websiteUrl": "",
+                        "isVerified": False,
+                        "domain": "",
+                    },
+                    "location": {
+                        "city": None,
+                        "state": None,
+                        "country": "USA",
+                        "isRemoteEligible": False,
+                    },
+                    "locations": [],
+                    "workSetup": "on-site",
+                    "jobType": "full-time",
+                    "experienceLevel": "mid",
+                    "minExp": None,
+                    "maxExp": None,
+                    "min_exp": None,
+                    "max_exp": None,
+                    "isStudentEligible": False,
+                    "is_student_eligible": False,
+                    "acceptsPursuingDegree": False,
+                    "accepts_pursuing_degree": False,
+                    "graduationYears": [],
+                    "graduation_years": [],
+                    "degreeRequirements": [],
+                    "degree_requirements": [],
+                    "organizationName": "",
+                    "organization_name": "",
+                    "salaryIsDisclosed": 0,
+                    "salary_is_disclosed": 0,
+                    "salaryMinUsd": None,
+                    "salaryMaxUsd": None,
+                    "basicQualifications": [],
+                    "preferredQualifications": [],
+                    "salary": {
+                        "min": None,
+                        "max": None,
+                        "currency": "USD",
+                        "interval": "yearly",
+                        "isEstimated": False,
+                        "isDisclosed": False,
+                        "minUsd": None,
+                        "maxUsd": None,
+                    },
+                    "descriptionMarkdown": desc_md,
+                    "descriptionHtml": "",
+                    "skills": skills,
+                    "sources": [],
+                    "postedAt": app_row["applied_at"],
+                    "updatedAt": app_row["applied_at"],
+                    "isDead": True,
+                    "reportCount": 0,
+                    "applyUrl": app_row["apply_url"],
+                    "resumeMatchScore": 0,
+                    "resumeMatchLevel": "Standard",
+                    "matchedResumeSkills": [],
+                    "isArchived": True,
+                }
+        except Exception:
+            pass
+
     return None
 
 
@@ -811,6 +1090,7 @@ def search_jobs_from_db(
     offset: int = 0,
     resume_skills: list[str] | None = None,
     match_resume: bool = False,
+    candidate_profile: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """
     Search jobs strictly from SQLite database with filtering, resume scoring,
@@ -936,9 +1216,62 @@ def search_jobs_from_db(
     elif locations and len(locations) > 0:
         loc_subclauses = []
         for loc in locations:
-            l_term = f"%{loc.strip()}%"
-            loc_subclauses.append("(city LIKE ? OR state LIKE ? OR country LIKE ? OR locations_json LIKE ?)")
+            loc_str = loc.strip()
+            loc_clean = loc_str.lower()
+            l_term = f"%{loc_str}%"
+            item_clauses = ["(city LIKE ? OR state LIKE ? OR country LIKE ? OR locations_json LIKE ?)"]
             params.extend([l_term, l_term, l_term, l_term])
+
+            # Smart geographic synonym & abbreviation expansion
+            if loc_clean in ("india", "ind", "in"):
+                item_clauses.append("(country IN ('IN', 'IND', 'India') OR city LIKE '%bengaluru%' OR city LIKE '%bangalore%' OR city LIKE '%hyderabad%' OR city LIKE '%pune%' OR city LIKE '%mumbai%' OR city LIKE '%chennai%' OR city LIKE '%delhi%' OR state IN ('KA', 'MH', 'TN', 'TS', 'TG', 'DL', 'UP', 'HR', 'GJ', 'WB', 'KL'))")
+            elif loc_clean in ("karnataka", "ka", "karnataka, india"):
+                item_clauses.append("(state IN ('KA', 'Karnataka') OR city LIKE '%bengaluru%' OR city LIKE '%bangalore%')")
+            elif loc_clean in ("maharashtra", "mh", "maharashtra, india"):
+                item_clauses.append("(state IN ('MH', 'Maharashtra') OR city LIKE '%mumbai%' OR city LIKE '%pune%')")
+            elif loc_clean in ("telangana", "ts", "tg", "telangana, india"):
+                item_clauses.append("(state IN ('TS', 'TG', 'Telangana') OR city LIKE '%hyderabad%')")
+            elif loc_clean in ("tamil nadu", "tn", "tamil nadu, india"):
+                item_clauses.append("(state IN ('TN', 'Tamil Nadu') OR city LIKE '%chennai%' OR city LIKE '%coimbatore%')")
+            elif loc_clean in ("delhi", "delhi ncr", "dl", "new delhi", "delhi, india"):
+                item_clauses.append("(city LIKE '%delhi%' OR city LIKE '%noida%' OR city LIKE '%gurugram%' OR city LIKE '%gurgaon%' OR state IN ('DL', 'Delhi'))")
+            elif loc_clean in ("uttar pradesh", "up", "uttar pradesh, india"):
+                item_clauses.append("(state IN ('UP', 'Uttar Pradesh') OR city LIKE '%noida%' OR city LIKE '%lucknow%')")
+            elif loc_clean in ("haryana", "hr", "haryana, india"):
+                item_clauses.append("(state IN ('HR', 'Haryana') OR city LIKE '%gurugram%' OR city LIKE '%gurgaon%')")
+            elif loc_clean in ("gujarat", "gj", "gujarat, india"):
+                item_clauses.append("(state IN ('GJ', 'Gujarat') OR city LIKE '%ahmedabad%' OR city LIKE '%surat%')")
+            elif loc_clean in ("kerala", "kl", "kerala, india"):
+                item_clauses.append("(state IN ('KL', 'Kerala') OR city LIKE '%kochi%')")
+            elif loc_clean in ("west bengal", "wb", "west bengal, india"):
+                item_clauses.append("(state IN ('WB', 'West Bengal') OR city LIKE '%kolkata%')")
+            elif loc_clean in ("united states", "usa", "us", "u.s.", "u.s.a."):
+                item_clauses.append("(country IN ('US', 'USA', 'United States', 'United States of America') OR country LIKE '%United States%')")
+            elif loc_clean in ("united kingdom", "uk", "u.k.", "great britain"):
+                item_clauses.append("(country IN ('GB', 'GBR', 'UK', 'United Kingdom', 'England') OR country LIKE '%United Kingdom%')")
+            elif loc_clean in ("canada", "can"):
+                item_clauses.append("(country IN ('CA', 'CAN', 'Canada'))")
+            elif loc_clean in ("germany", "de", "deu", "deutschland"):
+                item_clauses.append("(country IN ('DE', 'DEU', 'Germany'))")
+
+            # Handle "City, Country" or "State, Country" like "Bengaluru, India"
+            if "," in loc_str:
+                parts = [p.strip() for p in loc_str.split(",") if p.strip()]
+                if len(parts) >= 2:
+                    p0, p1 = parts[0], parts[1]
+                    p1_lower = p1.lower()
+                    if p1_lower in ("india", "ind", "in"):
+                        item_clauses.append("((city LIKE ? OR state LIKE ? OR locations_json LIKE ?) AND (country IN ('IN', 'IND', 'India') OR state = 'KA' OR state = 'MH' OR state = 'TS' OR state = 'TN' OR country LIKE ?))")
+                        params.extend([f"%{p0}%", f"%{p0}%", f"%{p0}%", f"%{p1}%"])
+                    elif p1_lower in ("united states", "usa", "us"):
+                        item_clauses.append("((city LIKE ? OR state LIKE ? OR locations_json LIKE ?) AND (country IN ('US', 'USA', 'United States', 'United States of America') OR country LIKE ?))")
+                        params.extend([f"%{p0}%", f"%{p0}%", f"%{p0}%", f"%{p1}%"])
+                    else:
+                        item_clauses.append("((city LIKE ? OR state LIKE ? OR locations_json LIKE ?) AND (country LIKE ? OR state LIKE ? OR locations_json LIKE ?))")
+                        params.extend([f"%{p0}%", f"%{p0}%", f"%{p0}%", f"%{p1}%", f"%{p1}%", f"%{p1}%"])
+
+            loc_subclauses.append(f"({' OR '.join(item_clauses)})")
+
         if remote_eligible:
             loc_subclauses.append("(is_remote_eligible = 1 OR work_setup = 'remote')")
         clauses.append(f"({' OR '.join(loc_subclauses)})")
@@ -972,15 +1305,42 @@ def search_jobs_from_db(
         count_cursor = conn.execute(f"SELECT COUNT(*) as cnt FROM jobs WHERE {where_sql}", params)
         total_matching = count_cursor.fetchone()["cnt"]
 
-        # Fetch candidate rows (if ranking by resume or skills, re-rank in memory)
-        if match_resume and resume_skills:
-            paged_sql = f"SELECT * FROM jobs WHERE {where_sql} {order_sql} LIMIT 200"
+        # Fetch candidate rows (if ranking by candidate profile, resume, or skills, re-rank in memory)
+        has_cand_prefs = bool(
+            candidate_profile and any(candidate_profile.get(k) for k in ("skills", "targetRoles", "experienceLevels", "workSetups", "minSalary", "salaryMin"))
+        )
+        if has_cand_prefs or (match_resume and resume_skills):
+            from matching_engine import calculate_match_score
+            paged_sql = f"SELECT * FROM jobs WHERE {where_sql} {order_sql}"
             rows = conn.execute(paged_sql, params).fetchall()
-            all_dicts = [row_to_dict(r, resume_skills=resume_skills) for r in rows]
-            all_dicts.sort(key=lambda j: (j["resumeMatchScore"], j["postedAt"]), reverse=True)
+            cand_skills = (candidate_profile.get("skills") if candidate_profile else None) or resume_skills or []
+            all_dicts = [row_to_dict(r, resume_skills=cand_skills) for r in rows]
+            cand_for_scoring = candidate_profile if has_cand_prefs else {"skills": resume_skills}
+            for j in all_dicts:
+                score_info = calculate_match_score(cand_for_scoring, j)
+                j["matchScore"] = score_info["compositeScore"]
+                j["compositeScore"] = score_info["compositeScore"]
+                j["matchLevel"] = score_info["matchLevel"]
+                j["matchedSkills"] = score_info["matchedSkills"]
+                j["missingSkills"] = score_info["missingSkills"]
+                j["matchedResumeSkills"] = score_info["matchedSkills"]
+                j["resumeMatchScore"] = score_info["compositeScore"]
+                j["resumeMatchLevel"] = score_info["matchLevel"]
+                j["matchBreakdown"] = score_info["breakdown"]
+                j["matchReasons"] = score_info.get("matchReasons", [])
+
+            if sort_by == "relevant" or match_resume:
+                all_dicts.sort(key=lambda j: (j["compositeScore"], j["postedAt"]), reverse=True)
+            elif sort_by in ("newest", "date"):
+                all_dicts.sort(key=lambda j: j["postedAt"], reverse=True)
+            elif sort_by == "salary":
+                all_dicts.sort(key=lambda j: (j.get("salaryMinUsd") or 0, j["postedAt"]), reverse=True)
+            elif sort_by == "experience":
+                all_dicts.sort(key=lambda j: (j.get("minExp") or 0, j["postedAt"]), reverse=True)
+
             jobs = all_dicts[offset: offset + limit]
         elif sort_by == "relevant" and (skills or resume_skills):
-            paged_sql = f"SELECT * FROM jobs WHERE {where_sql} {order_sql} LIMIT 200"
+            paged_sql = f"SELECT * FROM jobs WHERE {where_sql} {order_sql}"
             rows = conn.execute(paged_sql, params).fetchall()
             all_dicts = [row_to_dict(r, resume_skills=resume_skills) for r in rows]
             from filters import sort_jobs
@@ -1072,33 +1432,33 @@ def get_or_create_user_profile(username: str = "admin") -> dict[str, Any]:
         row = cursor.fetchone()
         if row:
             keys = set(row.keys())
-            first = row["first_name"] or "Admin"
-            last = row["last_name"] or "User"
+            first = row["first_name"] or ""
+            last = row["last_name"] or ""
             return {
                 "id": row["id"],
                 "username": row["username"],
                 "name": f"{first} {last}".strip(),
                 "firstName": first,
                 "lastName": last,
-                "email": row["email"] or "admin@hireme.dev",
-                "phone": row["phone"] or "+1 (555) 019-2834",
-                "location": row["location"] or "San Francisco, CA",
-                "citizenship": row["citizenship"] or "US Citizen",
-                "workAuthorization": row["work_authorization"] or "Authorized to work for any employer",
-                "currentTitle": row["current_title"] or "Senior Full Stack Engineer",
-                "yearsOfExperience": row["years_of_experience"] or 6,
-                "linkedinUrl": row["linkedin_url"] or "https://linkedin.com/in/hireme-admin",
-                "githubUrl": row["github_url"] or "https://github.com/hireme-admin",
-                "portfolioUrl": row["portfolio_url"] or "https://hireme.dev",
-                "leetcodeUrl": (row["leetcode_url"] if "leetcode_url" in keys else "") or "https://leetcode.com/hireme-admin",
-                "codeforcesUrl": (row["codeforces_url"] if "codeforces_url" in keys else "") or "https://codeforces.com/profile/hireme-admin",
-                "bestProjects": json.loads(row["best_projects_json"] if "best_projects_json" in keys and row["best_projects_json"] else '[{"title": "High-Throughput Job Ingestion Engine", "skills": ["Python", "FastAPI", "SQLite", "curl_cffi"], "link": "https://github.com/hireme-admin/ingestion", "description": "Low-latency distributed crawler parsing multi-company job postings with 5-day caching and sub-millisecond querying."}]'),
-                "visaSponsorship": (row["visa_sponsorship"] if "visa_sponsorship" in keys else "") or "No",
-                "militaryVeteranStatus": (row["military_veteran_status"] if "military_veteran_status" in keys else "") or "I am not a veteran",
-                "governmentEmployee": (row["government_employee"] if "government_employee" in keys else "") or "No",
-                "gender": (row["gender"] if "gender" in keys else "") or "Prefer not to say",
-                "raceEthnicity": (row["race_ethnicity"] if "race_ethnicity" in keys else "") or "Prefer not to say",
-                "disabilityStatus": (row["disability_status"] if "disability_status" in keys else "") or "Prefer not to say",
+                "email": row["email"] or "",
+                "phone": row["phone"] or "",
+                "location": row["location"] or "",
+                "citizenship": row["citizenship"] or "",
+                "workAuthorization": row["work_authorization"] or "",
+                "currentTitle": row["current_title"] or "",
+                "yearsOfExperience": row["years_of_experience"] if row["years_of_experience"] is not None else 0,
+                "linkedinUrl": row["linkedin_url"] or "",
+                "githubUrl": row["github_url"] or "",
+                "portfolioUrl": row["portfolio_url"] or "",
+                "leetcodeUrl": (row["leetcode_url"] if "leetcode_url" in keys else "") or "",
+                "codeforcesUrl": (row["codeforces_url"] if "codeforces_url" in keys else "") or "",
+                "bestProjects": json.loads((row["best_projects_json"] if "best_projects_json" in keys else "") or "[]"),
+                "visaSponsorship": (row["visa_sponsorship"] if "visa_sponsorship" in keys else "") or "",
+                "militaryVeteranStatus": (row["military_veteran_status"] if "military_veteran_status" in keys else "") or "",
+                "governmentEmployee": (row["government_employee"] if "government_employee" in keys else "") or "",
+                "gender": (row["gender"] if "gender" in keys else "") or "",
+                "raceEthnicity": (row["race_ethnicity"] if "race_ethnicity" in keys else "") or "",
+                "disabilityStatus": (row["disability_status"] if "disability_status" in keys else "") or "",
                 "isStudent": bool(row["is_student"]) if "is_student" in keys and row["is_student"] is not None else False,
                 "is_student": bool(row["is_student"]) if "is_student" in keys and row["is_student"] is not None else False,
                 "pursuingDegree": bool(row["pursuing_degree"]) if "pursuing_degree" in keys and row["pursuing_degree"] is not None else False,
@@ -1107,24 +1467,21 @@ def get_or_create_user_profile(username: str = "admin") -> dict[str, Any]:
                 "degree_level": (row["degree_level"] if "degree_level" in keys and row["degree_level"] else ""),
                 "graduationYear": row["graduation_year"] if "graduation_year" in keys else None,
                 "graduation_year": row["graduation_year"] if "graduation_year" in keys else None,
-                "resumeFileName": row["resume_file_name"] or "Alex_Rivera_Resume.pdf",
+                "resumeFileName": row["resume_file_name"] or "",
                 "resumeText": row["resume_text"] or "",
-                "resumeSkills": json.loads(row["resume_skills_json"] or '["Python", "Go", "TypeScript", "React", "AWS", "Distributed Systems", "Kubernetes", "PostgreSQL", "Docker", "Next.js"]'),
+                "resumeSkills": json.loads(row["resume_skills_json"] or "[]"),
                 "preferences": json.loads(row["preferences_json"] or "{}"),
                 "updatedAt": row["updated_at"],
             }
 
-        # Create default profile
+        # Populate only known account identity; other profile fields are unprovided.
+        user = conn.execute("SELECT id, name, email FROM users WHERE username = ? LIMIT 1", (username,)).fetchone()
+        name_parts = (user["name"] or "").split(maxsplit=1) if user else []
+        first_name = name_parts[0] if name_parts else ""
+        last_name = name_parts[1] if len(name_parts) > 1 else ""
+        email = (user["email"] or "") if user else ""
+        profile_id = user["id"] if user else f"usr_{username}"
         now_iso = datetime.now(timezone.utc).isoformat()
-        default_skills = ["Python", "Go", "TypeScript", "React", "AWS", "Distributed Systems", "Kubernetes", "PostgreSQL", "Docker", "Next.js"]
-        default_projects = [
-            {
-                "title": "High-Throughput Job Ingestion Engine",
-                "skills": ["Python", "FastAPI", "SQLite", "curl_cffi"],
-                "link": "https://github.com/hireme-admin/ingestion",
-                "description": "Low-latency distributed crawler parsing multi-company job postings with 5-day caching and sub-millisecond querying."
-            }
-        ]
         conn.execute("""
             INSERT INTO user_profiles (
                 id, username, first_name, last_name, email, phone, location,
@@ -1136,19 +1493,22 @@ def get_or_create_user_profile(username: str = "admin") -> dict[str, Any]:
                 resume_file_name, resume_text, resume_skills_json, preferences_json, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            f"usr_{username}", username, "Admin", "User", f"{username}@hireme.dev", "+1 (555) 019-2834", "San Francisco, CA",
-            "US Citizen", "Authorized to work for any employer", "Senior Full Stack Engineer", 6,
-            "https://linkedin.com/in/hireme-admin", "https://github.com/hireme-admin", "https://hireme.dev",
-            "https://leetcode.com/hireme-admin", "https://codeforces.com/profile/hireme-admin",
-            json.dumps(default_projects), "No", "I am not a veteran", "No", "Prefer not to say", "Prefer not to say", "Prefer not to say",
+            profile_id, username, first_name, last_name, email, "", "",
+            "", "", "", 0,
+            "", "", "", "", "",
+            "[]", "", "", "", "", "", "",
             0, 0, "", None,
-            "Alex_Rivera_Resume.pdf", "", json.dumps(default_skills), "{}", now_iso
+            "", "", "[]", "{}", now_iso
         ))
         conn.commit()
         return get_or_create_user_profile(username)
 
 
 def update_user_profile(username: str, data: dict[str, Any]) -> dict[str, Any]:
+    def profile_field(camel_name: str, snake_name: str) -> Any:
+        # An explicit empty string or zero is an edit, not an omitted field.
+        return data[camel_name] if camel_name in data else data.get(snake_name)
+
     now_iso = datetime.now(timezone.utc).isoformat()
     is_student_val = None
     if "isStudent" in data:
@@ -1200,33 +1560,33 @@ def update_user_profile(username: str, data: dict[str, Any]) -> dict[str, Any]:
                 updated_at = ?
             WHERE username = ?
         """, (
-            data.get("firstName") or data.get("first_name"),
-            data.get("lastName") or data.get("last_name"),
+            profile_field("firstName", "first_name"),
+            profile_field("lastName", "last_name"),
             data.get("email"),
             data.get("phone"),
             data.get("location"),
             data.get("citizenship"),
-            data.get("workAuthorization") or data.get("work_authorization"),
-            data.get("currentTitle") or data.get("current_title"),
-            data.get("yearsOfExperience") or data.get("years_of_experience"),
-            data.get("linkedinUrl") or data.get("linkedin_url"),
-            data.get("githubUrl") or data.get("github_url"),
-            data.get("portfolioUrl") or data.get("portfolio_url"),
-            data.get("leetcodeUrl") or data.get("leetcode_url"),
-            data.get("codeforcesUrl") or data.get("codeforces_url"),
+            profile_field("workAuthorization", "work_authorization"),
+            profile_field("currentTitle", "current_title"),
+            profile_field("yearsOfExperience", "years_of_experience"),
+            profile_field("linkedinUrl", "linkedin_url"),
+            profile_field("githubUrl", "github_url"),
+            profile_field("portfolioUrl", "portfolio_url"),
+            profile_field("leetcodeUrl", "leetcode_url"),
+            profile_field("codeforcesUrl", "codeforces_url"),
             json.dumps(data["bestProjects"]) if "bestProjects" in data else (json.dumps(data["best_projects"]) if "best_projects" in data else None),
-            data.get("visaSponsorship") or data.get("visa_sponsorship"),
-            data.get("militaryVeteranStatus") or data.get("military_veteran_status"),
-            data.get("governmentEmployee") or data.get("government_employee"),
+            profile_field("visaSponsorship", "visa_sponsorship"),
+            profile_field("militaryVeteranStatus", "military_veteran_status"),
+            profile_field("governmentEmployee", "government_employee"),
             data.get("gender"),
-            data.get("raceEthnicity") or data.get("race_ethnicity"),
-            data.get("disabilityStatus") or data.get("disability_status"),
+            profile_field("raceEthnicity", "race_ethnicity"),
+            profile_field("disabilityStatus", "disability_status"),
             is_student_val,
             pursuing_degree_val,
             degree_level_val,
             graduation_year_val,
-            data.get("resumeFileName") or data.get("resume_file_name"),
-            data.get("resumeText") or data.get("resume_text"),
+            profile_field("resumeFileName", "resume_file_name"),
+            profile_field("resumeText", "resume_text"),
             json.dumps(data["resumeSkills"]) if "resumeSkills" in data else (json.dumps(data["resume_skills"]) if "resume_skills" in data else None),
             json.dumps(data["preferences"]) if "preferences" in data else None,
             now_iso,
@@ -1347,44 +1707,38 @@ def extract_skills_from_text(text: str) -> list[str]:
 
 
 def record_job_application(username: str, data: dict[str, Any]) -> dict[str, Any]:
-    """Record or update a user job application."""
-    now_iso = datetime.now(timezone.utc).isoformat()
-    app_id = f"app_{username}_{data.get('jobId', '')}"
-    status = data.get("status", "applied")
-    with get_connection() as conn:
-        conn.execute("""
-            INSERT INTO job_applications (
-                id, username, job_id, job_title, company_name, company_logo_url, apply_url, status, applied_at, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                status = excluded.status,
-                applied_at = excluded.applied_at,
-                notes = excluded.notes;
-        """, (
-            app_id,
-            username,
-            data.get("jobId", ""),
-            data.get("jobTitle", "Untitled Role"),
-            data.get("companyName", "Unknown"),
-            data.get("companyLogoUrl", ""),
-            data.get("applyUrl", ""),
-            status,
-            now_iso,
-            data.get("notes", ""),
-        ))
-        conn.commit()
-        row = conn.execute("SELECT * FROM job_applications WHERE id = ?", (app_id,)).fetchone()
-        return dict(row) if row else {}
+    """Record or update a user job application with 3-tier evidence tracking."""
+    from applications import record_application
+    return record_application(username, data)
 
 
 def get_user_job_applications(username: str) -> list[dict[str, Any]]:
     """Retrieve all job applications submitted by the user."""
+    from applications import get_user_applications
+    return get_user_applications(username)
+
+
+def update_job_application_status(username: str, app_id: str, status: str) -> dict[str, Any] | None:
+    """Apply an owner-confirmed status correction and retain its audit event."""
+    if status == "offered":
+        status = "offer"
+    allowed = {"preparing", "applied", "screening", "interviewing", "offer", "accepted", "rejected", "withdrawn", "closed"}
+    if status not in allowed:
+        raise ValueError("Unsupported application status")
     with get_connection() as conn:
-        rows = conn.execute(
-            "SELECT * FROM job_applications WHERE username = ? ORDER BY applied_at DESC",
-            (username,)
-        ).fetchall()
-        return [dict(r) for r in rows]
+        conn.execute("""CREATE TABLE IF NOT EXISTS application_status_events (
+            id TEXT PRIMARY KEY, application_id TEXT NOT NULL, username TEXT NOT NULL,
+            previous_status TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL
+        )""")
+        row = conn.execute("SELECT * FROM job_applications WHERE id = ? AND username = ?", (app_id, username)).fetchone()
+        if row is None:
+            return None
+        if row["status"] != status:
+            conn.execute("UPDATE job_applications SET status = ? WHERE id = ? AND username = ?", (status, app_id, username))
+            conn.execute("INSERT INTO application_status_events VALUES (?, ?, ?, ?, ?, ?)",
+                         (str(uuid.uuid4()), app_id, username, row["status"], status, datetime.now(timezone.utc).isoformat()))
+        conn.commit()
+        return dict(conn.execute("SELECT * FROM job_applications WHERE id = ? AND username = ?", (app_id, username)).fetchone())
 
 
 def delete_job_application(username: str, app_id: str) -> bool:
@@ -1412,8 +1766,8 @@ def create_user(
     user_id = f"usr_{re.sub(r'[^a-zA-Z0-9]', '', username.lower())}_{datetime.now(timezone.utc).strftime('%s')}"
     now_iso = datetime.now(timezone.utc).isoformat()
     cleaned_username = username.strip().lower()
-    cleaned_email = email.strip() or f"{cleaned_username}@hireme.dev"
-    cleaned_name = name.strip() or cleaned_username.capitalize()
+    cleaned_email = email.strip()
+    cleaned_name = name.strip()
 
     with get_connection() as conn:
         conn.execute("""

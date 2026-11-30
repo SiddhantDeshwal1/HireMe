@@ -2,323 +2,269 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  History,
-  Building2,
-  Calendar,
-  ExternalLink,
-  Trash2,
-  Search,
-  CheckCircle2,
-  ArrowRight,
-  Compass,
-  Trophy,
-  Bookmark,
-} from 'lucide-react';
+import { ExternalLink, Trash2, Search, Bookmark } from 'lucide-react';
 import { JobApplication } from '@/types/job';
-import { deleteJobApplication, fetchJobApplications } from '@/lib/api';
+import { deleteJobApplication, fetchJobApplications, updateApplicationStatus } from '@/lib/api';
 import { usePreferences } from '@/context/PreferencesContext';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { CompanyLogo } from '@/components/ui/CompanyLogo';
-import SavedRolesPage from '@/app/saved-roles/page';
+import { linkApplicationResume, listResumeVersions, updateApplicationEvidence, type ResumeVersion } from '@/lib/resumes';
 
-type CareerTab = 'applications' | 'saved';
+type ApplicationWithMaterials = JobApplication & {
+  resume_version_id?: string;
+  submission_evidence?: 'employer_page_opened' | 'user_reported' | 'confirmation_verified';
+  confirmation_text?: string;
+  confirmation_notes?: string;
+  screening_answers?: Array<{ question?: string; answer?: string }>;
+};
 
-export default function ApplicationHistoryPage() {
-  const [activeCareerTab, setActiveCareerTab] = useState<CareerTab>('applications');
-  const { currentUser } = usePreferences();
-  const username = currentUser?.username || 'admin';
+const EVIDENCE_LABELS = {
+  employer_page_opened: 'Employer page opened',
+  user_reported: 'Submission reported by you',
+  confirmation_verified: 'Confirmation details saved (user supplied)',
+};
 
-  const [applications, setApplications] = useState<JobApplication[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+const STATUS_LABELS: Record<JobApplication['status'], string> = {
+  applied: 'Applied', interviewing: 'Interviewing', rejected: 'Rejected', offered: 'Offered', not_applied: 'Not applied',
+  preparing: 'Preparing', screening: 'Screening', offer: 'Offer', accepted: 'Accepted', withdrawn: 'Withdrawn', closed: 'Closed',
+};
+
+function applicationDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(date);
+}
+
+function ApplicationList({ username }: { username: string }) {
+  const [applications, setApplications] = useState<ApplicationWithMaterials[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [removing, setRemoving] = useState<JobApplication | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [updating, setUpdating] = useState<string | null>(null);
+  const [details, setDetails] = useState<ApplicationWithMaterials | null>(null);
+  const [evidenceTier, setEvidenceTier] = useState<'employer_page_opened' | 'user_reported' | 'confirmation_verified'>('user_reported');
+  const [confirmationText, setConfirmationText] = useState('');
+  const [confirmationNotes, setConfirmationNotes] = useState('');
+  const [savingEvidence, setSavingEvidence] = useState(false);
+  const [availableVersions, setAvailableVersions] = useState<ResumeVersion[]>([]);
+  const [selectedVersionId, setSelectedVersionId] = useState('');
+  const [savingVersion, setSavingVersion] = useState(false);
+
+  function openDetails(app: ApplicationWithMaterials) {
+    setDetails(app);
+    setEvidenceTier(app.submission_evidence ?? 'user_reported');
+    setConfirmationText(app.confirmation_text ?? '');
+    setConfirmationNotes(app.confirmation_notes ?? '');
+    setSelectedVersionId(app.resume_version_id === 'default' ? '' : (app.resume_version_id ?? ''));
+    setAvailableVersions([]);
+    void listResumeVersions(app.job_id).then(setAvailableVersions).catch(() => toast.error('Could not load resume versions for this job.'));
+  }
+
+  async function saveLinkedVersion() {
+    if (!details) return;
+    setSavingVersion(true);
+    try {
+      const updated = await linkApplicationResume(details.id, selectedVersionId) as ApplicationWithMaterials;
+      setApplications(previous => previous.map(item => item.id === updated.id ? updated : item));
+      setDetails(updated);
+      toast.success('Resume version linked');
+    } catch {
+      toast.error('Could not link this resume version.');
+    } finally {
+      setSavingVersion(false);
+    }
+  }
+
+  async function saveEvidence() {
+    if (!details) return;
+    setSavingEvidence(true);
+    try {
+      const updated = await updateApplicationEvidence(details.id, { tier: evidenceTier, confirmationText, confirmationNotes }) as ApplicationWithMaterials;
+      setApplications(previous => previous.map(item => item.id === updated.id ? updated : item));
+      setDetails(updated);
+      toast.success('Submission evidence updated');
+    } catch {
+      toast.error('Could not update submission evidence.');
+    } finally {
+      setSavingEvidence(false);
+    }
+  }
+
+  async function changeStatus(app: JobApplication, status: JobApplication['status']) {
+    if (updating) return;
+    setUpdating(app.id);
+    try {
+      const updated = await updateApplicationStatus(app.id, status);
+      setApplications(previous => previous.map(item => item.id === app.id ? updated : item));
+      toast.success('Application status updated');
+    } catch {
+      toast.error('Could not update the application. Your previous status is unchanged.');
+    } finally {
+      setUpdating(null);
+    }
+  }
+
+  function statusControl(app: JobApplication) {
+    return <select aria-label={`Status for ${app.job_title} at ${app.company_name}`} value={app.status} disabled={updating !== null}
+      onChange={event => void changeStatus(app, event.target.value as JobApplication['status'])}
+      className="min-h-10 rounded-md border border-input bg-card px-2 text-sm">
+      {Object.entries(STATUS_LABELS).filter(([value]) => !['not_applied', 'offered'].includes(value) || value === app.status)
+        .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select>;
+  }
 
   useEffect(() => {
-    let isMounted = true;
-    const fetchHistory = async () => {
+    let alive = true;
+    async function load() {
+      setIsLoading(true);
+      setError('');
       try {
         const data = await fetchJobApplications(username);
-        if (isMounted) {
-          setApplications(data);
-        }
-      } catch (err) {
-        console.error('Failed to load application history:', err);
+        if (alive) setApplications(data as ApplicationWithMaterials[]);
+      } catch {
+        if (alive) setError('Applications could not be loaded. Check your connection and try again.');
       } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
+        if (alive) setIsLoading(false);
       }
-    };
-    fetchHistory();
-    return () => {
-      isMounted = false;
-    };
-  }, [username]);
+    }
+    void load();
+    return () => { alive = false; };
+  }, [username, retry]);
 
-  const handleDelete = async (appId: string, jobTitle: string) => {
-    try {
-      const success = await deleteJobApplication(appId, username);
-      if (success) {
-        setApplications((prev) => prev.filter((a) => a.id !== appId));
-        toast.success(`Removed "${jobTitle}" from application history.`);
-      }
-    } catch (err) {
-      toast.error('Failed to remove application record.');
-      console.error(err);
-    }
-  };
-
-  const filteredApplications = applications.filter((app) => {
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchTitle = app.job_title.toLowerCase().includes(q);
-      const matchComp = app.company_name.toLowerCase().includes(q);
-      if (!matchTitle && !matchComp) return false;
-    }
-    if (statusFilter !== 'all' && app.status !== statusFilter) {
-      return false;
-    }
-    return true;
+  const filteredApplications = applications.filter(app => {
+    const query = searchQuery.trim().toLowerCase();
+    return (!query || app.job_title.toLowerCase().includes(query) || app.company_name.toLowerCase().includes(query)) &&
+      (statusFilter === 'all' || app.status === statusFilter);
   });
 
-  const formatDate = (dateStr: string) => {
+  async function confirmDelete() {
+    if (!removing || isDeleting) return;
+    setIsDeleting(true);
+    setDeleteError('');
     try {
-      const d = new Date(dateStr);
-      const now = new Date();
-      const diffMs = now.getTime() - d.getTime();
-      const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-      const diffDays = Math.floor(diffHours / 24);
-
-      if (diffHours < 1) return 'Just now';
-      if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-      if (diffDays === 1) return 'Yesterday';
-      if (diffDays < 7) return `${diffDays} days ago`;
-      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const success = await deleteJobApplication(removing.id, username);
+      if (!success) throw new Error('Removal failed');
+      setApplications(previous => previous.filter(app => app.id !== removing.id));
+      toast.success('Application removed');
+      setRemoving(null);
     } catch {
-      return 'Recently';
+      setDeleteError('The application could not be removed. Try again.');
+    } finally {
+      setIsDeleting(false);
     }
-  };
+  }
+
+  function removeButton(app: JobApplication) {
+    return (
+      <Button variant="ghost" size="icon" aria-label={`Remove ${app.job_title} from applications`} onClick={() => { setDeleteError(''); setRemoving(app); }} className="text-muted-foreground hover:text-destructive">
+        <Trash2 aria-hidden="true" className="size-4" />
+      </Button>
+    );
+  }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-8">
-      {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-border/70 gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground flex items-center gap-3">
-              <Trophy className="w-7 h-7 text-navy-500" />
-              Your Career
-            </h1>
-            <Badge variant="outline" className="text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-semibold px-2.5 py-0.5">
-              <CheckCircle2 className="w-3 h-3 mr-1" />
-              {applications.length} Applied
-            </Badge>
+    <>
+      <div className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
+        <div className="w-full sm:max-w-md">
+          <label htmlFor="application-search" className="mb-2 block text-sm font-medium">Search applications</label>
+          <div className="relative">
+            <Search aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
+            <input id="application-search" type="search" name="application-search" placeholder="Role title or company…" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} className="h-10 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-sm" />
           </div>
-          <p className="text-sm text-muted-foreground mt-1.5 font-medium">
-            Track applications and manage your saved roles in one place.
-          </p>
         </div>
-        <Link href="/explore">
-          <Button className="rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-semibold h-10 px-4 gap-2">
-            <Compass className="w-4 h-4" />
-            <span>Explore Roles</span>
-          </Button>
-        </Link>
-      </div>
-
-      {/* Tabs: Applications | Saved Roles */}
-      <div className="flex items-center gap-6 border-b border-border -mt-4 pb-0">
-        <button
-          type="button"
-          onClick={() => setActiveCareerTab('applications')}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors -mb-px flex items-center gap-1.5 ${
-            activeCareerTab === 'applications'
-              ? 'border-navy-600 text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <History className="w-4 h-4" />
-          Applications
-          {applications.length > 0 && (
-            <span className="text-xs bg-secondary text-muted-foreground rounded-full px-1.5 py-0.5 font-mono">{applications.length}</span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCareerTab('saved')}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors -mb-px flex items-center gap-1.5 ${
-            activeCareerTab === 'saved'
-              ? 'border-navy-600 text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <Bookmark className="w-4 h-4" />
-          Saved Roles
-        </button>
-      </div>
-
-      {/* Saved Roles tab */}
-      {activeCareerTab === 'saved' && (
-        <div className="-mt-4">
-          <SavedRolesPage />
-        </div>
-      )}
-
-      {/* Applications tab content below */}
-      {activeCareerTab === 'applications' && (<>
-
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-card p-3 rounded-2xl border border-border shadow-xs">
-        <div className="relative flex-1 w-full sm:w-auto">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search by role title or company..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-10 pl-10 pr-4 text-sm font-medium rounded-xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-10 px-3 text-xs sm:text-sm font-bold rounded-xl bg-secondary/60 border border-border text-foreground cursor-pointer focus:outline-none focus:ring-2 focus:ring-navy-500"
-          >
-            <option value="all" className="bg-card text-foreground">All Statuses</option>
-            <option value="applied" className="bg-card text-foreground">Applied</option>
-            <option value="interviewing" className="bg-card text-foreground">Interviewing</option>
+        <div className="w-full sm:w-44">
+          <label htmlFor="application-status" className="mb-2 block text-sm font-medium">Status</label>
+          <select id="application-status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground">
+            <option value="all">All statuses</option>
+            {Object.entries(STATUS_LABELS).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
           </select>
         </div>
+        {!isLoading && !error && <p aria-live="polite" className="text-sm text-muted-foreground sm:mb-2 sm:ml-auto">{filteredApplications.length} {filteredApplications.length === 1 ? 'application' : 'applications'}</p>}
       </div>
 
-      {/* Applications List */}
       {isLoading ? (
-        <div className="space-y-4">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-28 rounded-3xl bg-card animate-pulse border border-border/60" />
-          ))}
+        <div role="status" className="space-y-3 py-6">
+          <span className="sr-only">Loading applications…</span>
+          {[1, 2, 3].map(index => <div key={index} className="h-20 animate-pulse rounded-lg border border-border bg-secondary" />)}
+        </div>
+      ) : error ? (
+        <div className="rounded-lg border border-border bg-card p-6">
+          <p role="alert" className="text-sm">{error}</p>
+          <Button variant="outline" className="mt-4" onClick={() => setRetry(value => value + 1)}>Try again</Button>
         </div>
       ) : filteredApplications.length === 0 ? (
-        <Card className="p-12 rounded-3xl bg-card border-border text-center space-y-4">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-secondary/80 border border-border flex items-center justify-center text-muted-foreground">
-            <History className="w-8 h-8 text-navy-500" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-lg font-black text-foreground">
-              {searchQuery ? 'No matching applications found' : 'No applied roles recorded yet'}
-            </h3>
-            <p className="text-sm text-muted-foreground max-w-md mx-auto font-medium">
-              When you click &ldquo;Apply on Official Site&rdquo; on any job posting and confirm your submission, it will appear here in your permanent record.
-            </p>
-          </div>
-          <Link href="/explore" className="inline-block pt-2">
-            <Button className="rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-bold gap-2">
-              <Compass className="w-4 h-4" />
-              <span>Browse Open Roles</span>
-            </Button>
-          </Link>
-        </Card>
-      ) : (
-        <div className="space-y-4">
-          <AnimatePresence mode="popLayout">
-            {filteredApplications.map((app) => (
-              <motion.div
-                key={app.id}
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.15 }}
-              >
-                  <Card className="p-6 bg-card border-border hover:border-navy-500/40 rounded-3xl shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    {/* Left: Logo and Titles */}
-                    <div className="flex items-start gap-4 min-w-0 flex-1">
-                      <CompanyLogo
-                        name={app.company_name}
-                        logoUrl={app.company_logo_url}
-                        size="md"
-                      />
-
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            href={`/jobs/${app.job_id}`}
-                            className="text-lg sm:text-xl font-black text-foreground hover:text-navy-600 dark:hover:text-navy-400 transition-colors truncate"
-                          >
-                            {app.job_title}
-                          </Link>
-                          <Badge variant="outline" className="text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-bold px-2.5 py-0.5">
-                            <CheckCircle2 className="w-3 h-3 mr-1" />
-                            Applied
-                          </Badge>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm text-muted-foreground font-semibold">
-                          <span className="text-foreground font-bold flex items-center gap-1.5">
-                            <Building2 className="w-3.5 h-3.5 text-navy-500" />
-                            {app.company_name}
-                          </span>
-                          <span>•</span>
-                          <span className="flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5" />
-                            Applied {formatDate(app.applied_at)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Right: Actions */}
-                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                      <a
-                        href={app.apply_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex"
-                      >
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="rounded-xl border-border font-bold text-xs h-10 px-3.5 gap-1.5"
-                        >
-                          <span>Portal Link</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </Button>
-                      </a>
-
-                      <Link href={`/jobs/${app.job_id}`}>
-                        <Button
-                          size="sm"
-                          className="rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs h-10 px-4 gap-1.5 shadow-xs"
-                        >
-                          <span>View Role</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </Button>
-                      </Link>
-
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDelete(app.id, app.job_title)}
-                        className="rounded-xl h-10 w-10 p-0 text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"
-                        title="Remove from history"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </Card>
-                </motion.div>
-            ))}
-          </AnimatePresence>
+        <div className="rounded-lg border border-border bg-card px-6 py-12 text-center">
+          <h2 className="text-lg font-semibold">{applications.length ? 'No matching applications' : 'No applications recorded yet'}</h2>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+            {applications.length ? 'Try another title or company, or clear your filters.' : 'After applying on an employer’s site, confirm your submission in HireMe to keep a record here.'}
+          </p>
+          {applications.length ? <Button variant="outline" className="mt-5" onClick={() => { setSearchQuery(''); setStatusFilter('all'); }}>Clear filters</Button> : <Link href="/explore" className="mt-5 inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">Browse jobs</Link>}
         </div>
+      ) : (
+        <>
+          <div className="hidden overflow-x-auto rounded-lg border border-border bg-card md:block">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">Your recorded applications</caption>
+              <thead className="border-b border-border bg-secondary/50 text-muted-foreground">
+                <tr><th scope="col" className="px-5 py-3 font-medium">Role and company</th><th scope="col" className="px-4 py-3 font-medium">Status</th><th scope="col" className="px-4 py-3 font-medium">Applied</th><th scope="col" className="px-4 py-3 text-right font-medium">Actions</th></tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filteredApplications.map(app => (
+                  <tr key={app.id}>
+                    <td className="max-w-sm px-5 py-4"><div className="flex items-center gap-3"><CompanyLogo name={app.company_name} logoUrl={app.company_logo_url} size="sm" /><div className="min-w-0"><Link href={`/jobs/${encodeURIComponent(app.job_id)}?returnTo=%2Fhistory`} className="font-medium leading-snug hover:underline">{app.job_title}</Link><p className="mt-1 text-muted-foreground">{app.company_name}</p></div></div></td>
+                    <td className="px-4 py-4">{statusControl(app)}</td>
+                    <td className="whitespace-nowrap px-4 py-4 tabular-nums text-muted-foreground"><time dateTime={app.applied_at}>{applicationDate(app.applied_at)}</time></td>
+                    <td className="px-4 py-4"><div className="flex items-center justify-end gap-2"><Button variant="outline" size="sm" onClick={() => openDetails(app)}>Materials</Button><a href={app.apply_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-muted-foreground hover:text-foreground">Employer site <ExternalLink aria-hidden="true" className="size-3.5" /><span className="sr-only"> (opens in a new tab)</span></a>{removeButton(app)}</div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="divide-y divide-border rounded-lg border border-border bg-card md:hidden">
+            {filteredApplications.map(app => <li key={app.id} className="p-4"><div className="flex items-start gap-3"><CompanyLogo name={app.company_name} logoUrl={app.company_logo_url} size="sm" /><div className="min-w-0 flex-1"><Link href={`/jobs/${encodeURIComponent(app.job_id)}?returnTo=%2Fhistory`} className="font-medium leading-snug hover:underline">{app.job_title}</Link><p className="mt-1 text-sm text-muted-foreground">{app.company_name}</p></div>{removeButton(app)}</div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground"><span>{statusControl(app)} · <time dateTime={app.applied_at}>{applicationDate(app.applied_at)}</time></span><a href={app.apply_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 hover:text-foreground">Employer site <ExternalLink aria-hidden="true" className="size-3.5" /><span className="sr-only"> (opens in a new tab)</span></a><Button variant="outline" size="sm" onClick={() => openDetails(app)}>Materials</Button></div></li>)}
+          </ul>
+        </>
       )}
-      </>)}
+
+      <Dialog open={Boolean(removing)} onOpenChange={open => { if (!open && !isDeleting) setRemoving(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Remove this application?</DialogTitle><DialogDescription>{removing?.job_title} at {removing?.company_name} will be removed from your records. This does not withdraw your application with the employer.</DialogDescription></DialogHeader>
+          {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
+          <DialogFooter><Button variant="outline" disabled={isDeleting} onClick={() => setRemoving(null)}>Keep application</Button><Button variant="destructive" disabled={isDeleting} onClick={confirmDelete}>{isDeleting ? 'Removing…' : 'Remove application'}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(details)} onOpenChange={open => { if (!open && !savingEvidence) setDetails(null); }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Application materials</DialogTitle><DialogDescription>{details?.job_title} at {details?.company_name}. Keep the evidence level aligned with what you can confirm.</DialogDescription></DialogHeader>
+          {details && <div className="space-y-4 text-sm">
+            <div className="space-y-2"><label htmlFor="linked-resume-version" className="block font-medium">Resume version used</label><select id="linked-resume-version" value={selectedVersionId} onChange={event => setSelectedVersionId(event.target.value)} className="min-h-10 w-full rounded-md border border-input bg-background px-3"><option value="">No saved version linked</option>{availableVersions.map(version => <option key={version.id} value={version.id}>{version.template} · {new Date(version.createdAt).toLocaleDateString()} · {version.id.slice(-8)}</option>)}</select><Button variant="outline" size="sm" disabled={savingVersion} onClick={() => void saveLinkedVersion()}>{savingVersion ? 'Saving…' : 'Save resume link'}</Button><p className="text-xs text-muted-foreground">Choose only the file you actually submitted.</p></div>
+            <div><p className="font-medium">Screening answers</p>{details.screening_answers?.length ? <ul className="mt-1 space-y-2">{details.screening_answers.map((answer, index) => <li key={index}><strong>{answer.question || `Question ${index + 1}`}</strong><p className="whitespace-pre-wrap text-muted-foreground">{answer.answer || 'No answer saved'}</p></li>)}</ul> : <p className="mt-1 text-muted-foreground">No screening answers saved.</p>}</div>
+            <div className="space-y-2"><label htmlFor="evidence-tier" className="block font-medium">Submission evidence</label><select id="evidence-tier" value={evidenceTier} onChange={event => setEvidenceTier(event.target.value as typeof evidenceTier)} className="min-h-10 w-full rounded-md border border-input bg-background px-3">{Object.entries(EVIDENCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+            <div className="space-y-2"><label htmlFor="confirmation-text" className="block font-medium">Confirmation reference or text</label><textarea id="confirmation-text" value={confirmationText} onChange={event => setConfirmationText(event.target.value)} maxLength={2000} rows={3} className="w-full rounded-md border border-input bg-background p-2" /></div>
+            <div className="space-y-2"><label htmlFor="confirmation-notes" className="block font-medium">Private notes</label><textarea id="confirmation-notes" value={confirmationNotes} onChange={event => setConfirmationNotes(event.target.value)} maxLength={2000} rows={3} className="w-full rounded-md border border-input bg-background p-2" /></div>
+          </div>}
+          <DialogFooter><Button variant="outline" onClick={() => setDetails(null)}>Close</Button><Button disabled={savingEvidence} onClick={() => void saveEvidence()}>{savingEvidence ? 'Saving…' : 'Save evidence'}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+export default function ApplicationHistoryPage() {
+  const { currentUser, isHydrated, openAuthModal } = usePreferences();
+  return (
+    <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-center">
+        <div><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Applications</h1><p className="mt-2 text-sm text-muted-foreground">A record of the applications you have confirmed.</p></div>
+        <Link href="/saved-roles" className="inline-flex min-h-10 items-center gap-2 self-start rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-secondary"><Bookmark aria-hidden="true" className="size-4" />Saved jobs</Link>
+      </div>
+      {!isHydrated ? <p role="status" className="text-sm text-muted-foreground">Loading applications…</p> : !currentUser ? <div className="rounded-lg border border-border bg-card p-6"><h2 className="text-lg font-semibold">Sign in to view your applications</h2><p className="mt-2 text-sm text-muted-foreground">Keep your application records together in your account.</p><Button className="mt-4" onClick={openAuthModal}>Sign in</Button></div> : <ApplicationList key={currentUser.username} username={currentUser.username} />}
     </div>
   );
 }

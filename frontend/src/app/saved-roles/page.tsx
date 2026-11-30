@@ -1,168 +1,124 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import Link from 'next/link';
-import { Bookmark, Loader2, Compass, Search } from 'lucide-react';
+import { useSearchParams, useRouter } from 'next/navigation';
+import { Bookmark, Search, Loader2 } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { JobPosting } from '@/types/job';
 import { fetchJobById } from '@/lib/api';
 import { JobListCard } from '@/components/explore/JobListCard';
 import { JobDetailPanel } from '@/components/explore/JobDetailPanel';
-import { Button } from '@/components/ui/button';
+import { useListScroll } from '@/components/explore/useListScroll';
 
-export default function SavedRolesPage() {
-  const { profile } = usePreferences();
+function SavedRolesContent() {
+  const { profile, toggleSaveJob, currentUser } = usePreferences();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [savedJobs, setSavedJobs] = useState<JobPosting[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [failedCount, setFailedCount] = useState(0);
+  const [missingIds, setMissingIds] = useState<string[]>([]);
+  const [retryCount, setRetryCount] = useState(0);
+  const searchQuery = searchParams.get('search') || '';
+  const selectedJobId = searchParams.get('job');
+  const returnParams = new URLSearchParams(searchParams.toString());
+  returnParams.delete('job');
+  const returnHref = returnParams.size ? `/saved-roles?${returnParams}` : '/saved-roles';
+  const { ref, rememberScroll } = useListScroll(returnHref, !isLoading);
 
-  // Load saved jobs
   useEffect(() => {
     let alive = true;
-    async function load() {
-      if (profile.savedJobIds.length === 0) {
-        if (alive) { setSavedJobs([]); setIsLoading(false); }
-        return;
-      }
-      setIsLoading(true);
-      try {
-        const jobs = await Promise.all(
-          profile.savedJobIds.map(id => fetchJobById(id, profile.preferences))
-        );
-        if (alive) setSavedJobs(jobs.filter((j): j is JobPosting => j !== null));
-      } catch (err) {
-        console.error('Failed to load saved roles:', err);
-      } finally {
-        if (alive) setIsLoading(false);
-      }
-    }
-    load();
+    setIsLoading(true);
+    setFailedCount(0);
+    setMissingIds([]);
+    setSavedJobs([]);
+    Promise.allSettled(profile.savedJobIds.map(id => fetchJobById(id, profile.preferences)))
+      .then(results => {
+        if (!alive) return;
+        const jobs: JobPosting[] = [];
+        const missing: string[] = [];
+        let failures = 0;
+        results.forEach((result, index) => {
+          if (result.status === 'rejected') failures++;
+          else if (result.value) jobs.push(result.value);
+          else missing.push(profile.savedJobIds[index]);
+        });
+        setSavedJobs(jobs);
+        setMissingIds(missing);
+        setFailedCount(failures);
+        setIsLoading(false);
+      });
     return () => { alive = false; };
-  }, [profile.savedJobIds, profile.preferences]);
-
-  // Derive active selected ID: fall back to first saved job if none selected or selection invalid
-  const activeJobId = (selectedJobId && savedJobs.some(j => j.id === selectedJobId))
-    ? selectedJobId
-    : (savedJobs[0]?.id ?? null);
-
-  // Derive selected job directly from loaded savedJobs without cascading effect renders
-  const selectedJob = useMemo(() => {
-    if (!activeJobId) return null;
-    return savedJobs.find(j => j.id === activeJobId) ?? null;
-  }, [savedJobs, activeJobId]);
+  }, [profile.savedJobIds, profile.preferences, currentUser?.username, retryCount]);
 
   const filteredJobs = useMemo(() => {
-    if (!searchQuery.trim()) return savedJobs;
-    const q = searchQuery.toLowerCase();
-    return savedJobs.filter(job =>
-      job.title.toLowerCase().includes(q) ||
-      job.company.name.toLowerCase().includes(q) ||
-      job.skills.some(s => s.toLowerCase().includes(q))
-    );
+    const query = searchQuery.trim().toLowerCase();
+    return query ? savedJobs.filter(job => [job.title, job.company.name, ...job.skills].some(value => value.toLowerCase().includes(query))) : savedJobs;
   }, [savedJobs, searchQuery]);
+  const selectedJob = filteredJobs.find(job => job.id === selectedJobId) || filteredJobs[0] || null;
+
+  const updateUrl = (name: string, value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value) params.set(name, value); else params.delete(name);
+    if (name === 'search') params.delete('job');
+    router.replace(params.size ? `/saved-roles?${params}` : '/saved-roles', { scroll: false });
+  };
 
   return (
     <div className="flex flex-col flex-1 min-h-0 explore-viewport overflow-hidden">
-      {/* Page header */}
-      <div className="border-b border-border bg-background shrink-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-navy-600/15 border border-navy-500/30 flex items-center justify-center">
-                <Bookmark className="w-4 h-4 text-navy-600" />
-              </div>
-              <div>
-                <h1 className="text-lg font-bold text-foreground">Saved Roles</h1>
-                <p className="text-xs text-muted-foreground">
-                  {profile.savedJobIds.length} bookmarked {profile.savedJobIds.length === 1 ? 'role' : 'roles'}
-                </p>
-              </div>
-            </div>
-
-            {savedJobs.length > 0 && (
-              <div className="relative w-56">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="text"
-                  placeholder="Filter saved roles..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full h-9 pl-9 pr-3 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
-                />
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Content */}
-      {profile.savedJobIds.length === 0 ? (
-        <div className="flex flex-col items-center justify-center flex-1 gap-4 text-center px-8">
-          <div className="w-16 h-16 rounded-2xl bg-secondary/60 border border-border flex items-center justify-center">
-            <Bookmark className="w-7 h-7 text-navy-500" />
-          </div>
+      <header className="shrink-0 border-b border-border bg-background px-4 py-5 sm:px-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-base font-semibold text-foreground">No saved roles yet</h3>
-            <p className="text-sm text-muted-foreground mt-1">
-              Bookmark roles from the explore feed to compare and track them here.
-            </p>
+            <h1 className="text-xl font-semibold tracking-tight">Saved jobs</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{profile.savedJobIds.length} saved {profile.savedJobIds.length === 1 ? 'job' : 'jobs'}</p>
           </div>
-          <Link href="/explore">
-            <Button className="bg-navy-600 hover:bg-navy-700 text-white font-semibold gap-2 rounded-lg h-10 px-5">
-              <Compass className="w-4 h-4" />
-              <span>Browse Roles</span>
-            </Button>
-          </Link>
+          <div className="relative w-full sm:w-64">
+            <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <label htmlFor="saved-job-search" className="sr-only">Search saved jobs</label>
+            <input id="saved-job-search" type="search" value={searchQuery} onChange={event => updateUrl('search', event.target.value)} placeholder="Title, company, or skill…"
+              className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          </div>
         </div>
-      ) : isLoading ? (
-        <div className="flex flex-col items-center justify-center flex-1 gap-3 text-muted-foreground">
-          <Loader2 className="w-8 h-8 text-navy-600 animate-spin" />
-          <span className="text-sm font-medium">Loading saved roles…</span>
+      </header>
+
+      {failedCount > 0 && <div role="alert" className="border-b border-border px-4 py-3 text-sm flex flex-wrap items-center gap-3">
+        <p>{failedCount} saved {failedCount === 1 ? 'job could' : 'jobs could'} not be loaded.</p>
+        <button type="button" className="underline underline-offset-4" onClick={() => setRetryCount(value => value + 1)}>Try again</button>
+      </div>}
+      {missingIds.length > 0 && <details className="shrink-0 border-b border-border px-4 py-3 text-sm">
+        <summary className="cursor-pointer text-muted-foreground">{missingIds.length} saved {missingIds.length === 1 ? 'listing is' : 'listings are'} no longer available</summary>
+        <ul className="mt-2 space-y-2">{missingIds.map(id => <li key={id} className="flex flex-wrap justify-between gap-2">
+          <span className="break-all text-muted-foreground">Listing {id}</span>
+          <button type="button" className="underline underline-offset-4" onClick={() => toggleSaveJob(id)}>Remove saved listing</button>
+        </li>)}</ul>
+      </details>}
+
+      {isLoading ? <div role="status" className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading saved jobs…</div>
+        : profile.savedJobIds.length === 0 ? <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <Bookmark aria-hidden="true" className="h-7 w-7 text-muted-foreground" />
+          <h2 className="text-lg font-semibold">No saved jobs yet</h2>
+          <p className="max-w-sm text-sm text-muted-foreground">Save a job while browsing to find it here later.</p>
+          <Link href="/explore" className="mt-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">Browse jobs</Link>
         </div>
-      ) : (
-        <>
-          {/* Two-column master-detail */}
-          <div className="hidden md:grid md:grid-cols-[380px_1fr] lg:grid-cols-[420px_1fr] flex-1 min-h-0 h-full overflow-hidden border-t border-border">
-            {/* Left: saved job list */}
-            <div className="flex flex-col w-full border-r border-border h-full min-h-0 overflow-hidden">
-              {filteredJobs.length === 0 ? (
-                <div className="p-8 text-center text-sm text-muted-foreground">
-                  No roles match &ldquo;{searchQuery}&rdquo;
-                </div>
-              ) : (
-                <div data-lenis-prevent className="flex-1 min-h-0 overflow-y-auto divide-y divide-border/50 panel-scroll-container">
-                  {filteredJobs.map(job => (
-                    <JobListCard
-                      key={job.id}
-                      job={job}
-                      isActive={job.id === activeJobId}
-                      onClick={() => setSelectedJobId(job.id)}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Right: job detail */}
-            <div className="flex flex-col min-w-0 h-full min-h-0 overflow-hidden">
-              <JobDetailPanel job={selectedJob} isLoading={false} />
-            </div>
+        : <div className="grid flex-1 min-h-0 md:grid-cols-[minmax(280px,360px)_1fr] lg:grid-cols-[400px_1fr]">
+          <div ref={ref} onScroll={rememberScroll} className="min-h-0 overflow-y-auto divide-y divide-border md:border-r md:border-border panel-scroll-container">
+            {filteredJobs.length === 0 ? <div className="p-8 text-center">
+              <h2 className="text-sm font-semibold">{searchQuery ? 'No matching saved jobs' : 'No available saved jobs'}</h2>
+              <p className="mt-2 text-sm text-muted-foreground">{searchQuery ? 'Try another title, company, or skill.' : 'Browse jobs to find another role.'}</p>
+              {searchQuery && <button type="button" onClick={() => updateUrl('search', '')} className="mt-3 text-sm underline underline-offset-4">Clear search</button>}
+            </div> : filteredJobs.map(job => <JobListCard key={job.id} job={job} isActive={job.id === selectedJob?.id} isSaved
+              href={`/jobs/${encodeURIComponent(job.id)}?returnTo=${encodeURIComponent(returnHref)}`}
+              onClick={() => updateUrl('job', job.id)} onToggleSave={() => toggleSaveJob(job.id)} />)}
           </div>
-
-          {/* Mobile: show list */}
-          <div data-lenis-prevent className="md:hidden flex flex-col flex-1 min-h-0 h-full overflow-y-auto divide-y divide-border/50 panel-scroll-container border-t border-border">
-            {filteredJobs.map(job => (
-              <JobListCard
-                key={job.id}
-                job={job}
-                isActive={job.id === activeJobId}
-                onClick={() => setSelectedJobId(job.id)}
-              />
-            ))}
-          </div>
-        </>
-      )}
+          <div className="hidden min-w-0 min-h-0 md:flex md:flex-col"><JobDetailPanel key={selectedJob?.id} job={selectedJob} isLoading={false} onSelectJob={id => router.push(`/jobs/${encodeURIComponent(id)}?returnTo=${encodeURIComponent(returnHref)}`)} /></div>
+        </div>}
     </div>
   );
+}
+
+export default function SavedRolesPage() {
+  const { currentUser, isHydrated } = usePreferences();
+  if (!isHydrated) return <div role="status" className="p-6 text-sm text-muted-foreground">Loading saved jobs…</div>;
+  return <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading saved jobs…</div>}><SavedRolesContent key={currentUser?.username ?? 'guest'} /></Suspense>;
 }

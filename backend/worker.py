@@ -1,7 +1,7 @@
 """
 HireMe Background Worker & Live Telemetry Engine
 ================================================
-Runs periodically every 1 minute and supports on-demand live scraping,
+Runs periodically every six hours by default and supports on-demand live scraping,
 structured activity logging for admin dashboards, live telemetry, and
 dynamic career link ingestion.
 """
@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import logging
+import os
 from pathlib import Path
 import random
 import time
@@ -37,8 +39,28 @@ log = logging.getLogger(__name__)
 SITES_DIR = Path(__file__).parent / "sites"
 LINKS_FILE = SITES_DIR / "links.txt"
 NEW_LINKS_FILE = SITES_DIR / "new_links.txt"
-PERIOD_SECS = 60  # 1 minute
+def _positive_env(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        return min(maximum, max(minimum, int(os.getenv(name, str(default)))))
+    except ValueError:
+        return default
+
+
+PERIOD_SECS = _positive_env("SCRAPE_INTERVAL_SECONDS", 21600, 1800, 86400)
+SCRAPE_MAX_PAGES = _positive_env("SCRAPE_MAX_PAGES", 10, 1, 100)
 _scrape_lock = asyncio.Lock()
+
+
+def _next_poll_seconds() -> int:
+    """Wake no later than the shortest configured board interval."""
+    try:
+        from source_registry import get_active_source_boards
+        intervals = [max(1, int(board.get("crawl_interval_minutes") or 360)) * 60
+                     for board in get_active_source_boards()]
+        return min(PERIOD_SECS, min(intervals)) if intervals else PERIOD_SECS
+    except Exception:
+        log.exception("Could not calculate the next board poll interval")
+        return PERIOD_SECS
 
 
 # ── Activity Logger & Telemetry ───────────────────────────────────────────────
@@ -118,7 +140,21 @@ worker_telemetry = WorkerTelemetry()
 # ── Link Management ────────────────────────────────────────────────────────────
 
 def read_links() -> list[str]:
-    """Read active site URLs from links.txt."""
+    """
+    Read active site URLs from get_active_source_boards(),
+    falling back to links.txt if the registry is empty.
+    """
+    try:
+        from source_registry import get_active_source_boards, init_source_registry_db
+        init_source_registry_db()
+        boards = get_active_source_boards()
+        if boards:
+            urls = [b["source_url"] for b in boards if b.get("source_url")]
+            if urls:
+                return urls
+    except Exception as exc:
+        log.warning("Could not read active boards from source_registry: %s", exc)
+
     if not LINKS_FILE.exists():
         log.warning("links.txt not found at %s", LINKS_FILE)
         return []
@@ -140,6 +176,13 @@ def add_career_link(url: str) -> dict[str, Any]:
     is_known = is_supported_career_url(cleaned)
 
     if is_known:
+        try:
+            from source_registry import infer_board_metadata, upsert_source_board
+            meta = infer_board_metadata(cleaned)
+            upsert_source_board(meta)
+        except Exception as exc:
+            log.warning("Could not upsert %s into source_registry: %s", cleaned, exc)
+
         active_links = read_links()
         if cleaned not in active_links:
             LINKS_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -183,24 +226,40 @@ def add_career_link(url: str) -> dict[str, Any]:
 
 # ── Scraping Execution ─────────────────────────────────────────────────────────
 
-def _run_scraper_sync(url: str, filters: SearchFilters) -> tuple[list[NormalizedJob], str, int]:
+@dataclass
+class ScrapeOutcome:
+    jobs: list[NormalizedJob]
+    site_name: str
+    duration_ms: int
+    status: str  # success | empty | partial | error
+    complete: bool
+    error: str | None = None
+
+
+def _run_scraper_sync(url: str, filters: SearchFilters) -> ScrapeOutcome:
     """
     Run a scraper synchronously in thread pool.
-    Returns (jobs, site_name, duration_ms).
+    Only the Ashby adapter currently guarantees a complete board response and
+    propagates request/shape errors. Other adapters cap pages or swallow request
+    failures, so their returned lists are partial until their contracts improve.
     """
     t0 = time.perf_counter()
-    scraper = get_scraper_for_url(url)
-    if scraper is None:
-        log.warning("No scraper registered for URL: %s", url)
-        return [], urlparse(url).netloc, 0
     try:
+        scraper = get_scraper_for_url(url)
+        if scraper is None:
+            raise ValueError(f"No scraper registered for URL: {url}")
         jobs = scraper.scrape_jobs(filters)
+        if not isinstance(jobs, list):
+            raise TypeError("Scraper returned a non-list result")
         duration_ms = int((time.perf_counter() - t0) * 1000)
-        return jobs, scraper.site_name, duration_ms
+        complete = scraper.__class__.__name__ == "AshbyJobsScraper"
+        status = ("success" if jobs else "empty") if complete else "partial"
+        return ScrapeOutcome(jobs, scraper.site_name, duration_ms, status, complete)
     except Exception as exc:
         duration_ms = int((time.perf_counter() - t0) * 1000)
-        log.error("[%s] Scraper raised error: %s", scraper.site_name.upper(), exc)
-        return [], scraper.site_name, duration_ms
+        site_name = getattr(locals().get("scraper"), "site_name", urlparse(url).netloc)
+        log.error("[%s] Scraper raised error: %s", site_name.upper(), exc)
+        return ScrapeOutcome([], site_name, duration_ms, "error", False, str(exc))
 
 
 async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
@@ -212,27 +271,35 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
         return {"totalNew": 0, "totalScraped": 0, "durationSecs": 0.0, "status": "already_running"}
 
     async with _scrape_lock:
-        urls = read_links()
-        if not urls:
+        from source_registry import get_active_source_boards, get_due_source_boards, infer_board_metadata, update_source_board_run_status
+        active_boards = get_active_source_boards()
+        if active_boards:
+            boards = active_boards if is_manual else get_due_source_boards()
+        else:
+            boards = [infer_board_metadata(url) for url in read_links()]
+        if not boards:
             log.warning("No active links in %s", LINKS_FILE)
-            return {"totalNew": 0, "totalScraped": 0, "durationSecs": 0.0}
+            return {"totalNew": 0, "totalScraped": 0, "durationSecs": 0.0, "sitesScraped": 0}
 
         start_time = time.time()
         worker_telemetry.is_scraping_now = True
-        worker_telemetry.scrapers_active = len(urls)
-        worker_telemetry.active_sites_count = len(urls)
+        worker_telemetry.scrapers_active = min(len(boards), 4)
+        worker_telemetry.active_sites_count = len(active_boards) or len(boards)
 
         worker_telemetry.log(
             "Worker", "info",
-            f"{'Manual live scrape' if is_manual else 'Scheduled scrape cycle'} initiated across {len(urls)} career portals."
+            f"{'Manual live scrape' if is_manual else 'Scheduled scrape cycle'} initiated across {len(boards)} career portals."
         )
 
-        filters = SearchFilters(keyword="engineer", max_pages=1)
-        loop = asyncio.get_event_loop()
+        filters = SearchFilters(keyword="", max_pages=SCRAPE_MAX_PAGES)
+        loop = asyncio.get_running_loop()
         total_new = 0
         total_scraped_cycle = 0
+        outcome_counts = {"success": 0, "empty": 0, "partial": 0, "error": 0}
+        semaphore = asyncio.Semaphore(4)
 
-        for i, url in enumerate(urls, 1):
+        async def run_board(index: int, board: dict[str, Any]) -> tuple[dict[str, Any], ScrapeOutcome]:
+            url = board["source_url"]
             parsed_comp = urlparse(url).netloc
             worker_telemetry.site_statuses[url] = {
                 "url": url,
@@ -240,11 +307,35 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
                 "status": "scraping",
                 "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
             }
+            async with semaphore:
+                if index:
+                    await asyncio.sleep(random.uniform(1.0, 4.0))
+                outcome = await loop.run_in_executor(None, _run_scraper_sync, url, filters)
+            return board, outcome
 
-            jobs, site_name, duration_ms = await loop.run_in_executor(None, _run_scraper_sync, url, filters)
+        for board, outcome in await asyncio.gather(*(run_board(index, board) for index, board in enumerate(boards))):
+            url = board["source_url"]
+            jobs = outcome.jobs
+            site_name = outcome.site_name
+            duration_ms = outcome.duration_ms
+            status = outcome.status
             new_count = 0
-            if jobs:
-                new_count = upsert_jobs(jobs, ttl_days=5)
+            try:
+                if jobs:
+                    new_count = upsert_jobs(jobs, ttl_days=5)
+                    from job_history import record_job_observations
+                    record_job_observations(jobs, board_url=url)
+                if outcome.complete:
+                    from job_history import record_complete_board_scan
+                    closed_ids = record_complete_board_scan(url, {job.id for job in jobs})
+                    for job_id in closed_ids:
+                        mark_job_dead(job_id, reason="complete_board_absence")
+            except Exception as exc:
+                log.exception("Could not persist scrape outcome for %s", site_name)
+                status = "error"
+                outcome.error = f"Persistence failed: {exc}"
+
+            if jobs and status != "error":
                 total_new += new_count
                 total_scraped_cycle += len(jobs)
                 worker_telemetry.total_scraped_all_time += len(jobs)
@@ -258,7 +349,7 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
                         log.warning("Notification alert dispatch error: %s", alert_err)
                 worker_telemetry.log(
                     site_name.capitalize(),
-                    "success",
+                    "success" if status == "success" else "warn",
                     f"Scraped {len(jobs)} listings (+{new_count} new openings, {len(jobs) - new_count} merged) in {duration_ms}ms.",
                     new_jobs=new_count,
                     total_scraped=len(jobs),
@@ -267,7 +358,7 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
                 worker_telemetry.site_statuses[url] = {
                     "url": url,
                     "company": site_name.capitalize(),
-                    "status": "success",
+                    "status": status,
                     "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
                     "lastNewJobs": new_count,
                     "totalFound": len(jobs),
@@ -276,26 +367,29 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
             else:
                 worker_telemetry.log(
                     site_name.capitalize(),
-                    "warn",
-                    f"Scraper returned 0 openings or timed out in {duration_ms}ms.",
+                    "error" if status == "error" else "warn",
+                    f"Scrape {status}: {outcome.error or '0 openings returned'} in {duration_ms}ms.",
                     duration_ms=duration_ms,
                 )
                 worker_telemetry.site_statuses[url] = {
                     "url": url,
                     "company": site_name.capitalize(),
-                    "status": "idle",
+                    "status": status,
                     "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
                     "lastNewJobs": 0,
                     "totalFound": 0,
                     "durationMs": duration_ms,
                 }
 
-            # Polite jitter between career endpoints
-            if i < len(urls):
-                await asyncio.sleep(random.uniform(0.4, 1.2))
+            outcome_counts[status] += 1
+            update_source_board_run_status(
+                board.get("id") or url, status, error=outcome.error,
+                metrics={"jobs_found": len(jobs), "new_jobs": new_count,
+                         "duration_ms": duration_ms, "complete": outcome.complete and status != "error"},
+            )
 
         # Invalidate query cache so users immediately see fresh openings
-        if total_new > 0:
+        if total_scraped_cycle > 0:
             cache.invalidate_all()
 
         # Clean up expired jobs
@@ -314,13 +408,14 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
         worker_telemetry.is_scraping_now = False
         worker_telemetry.scrapers_active = 0
         worker_telemetry.last_sync = now
-        worker_telemetry.next_sync = now + timedelta(seconds=PERIOD_SECS)
+        poll_seconds = _next_poll_seconds()
+        worker_telemetry.next_sync = now + timedelta(seconds=poll_seconds)
         worker_telemetry.last_cycle_duration_secs = duration_secs
         worker_telemetry.last_cycle_new_jobs = total_new
 
         worker_telemetry.log(
             "Worker", "success",
-            f"Cycle completed in {duration_secs}s. Total scraped: {total_scraped_cycle} (+{total_new} new). Next sync in 1m.",
+            f"Cycle completed in {duration_secs}s. Total scraped: {total_scraped_cycle} (+{total_new} new). Next sync in {poll_seconds // 60}m.",
             new_jobs=total_new,
             total_scraped=total_scraped_cycle,
             duration_ms=int(duration_secs * 1000),
@@ -330,7 +425,8 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
             "totalNew": total_new,
             "totalScraped": total_scraped_cycle,
             "durationSecs": duration_secs,
-            "sitesScraped": len(urls),
+            "sitesScraped": len(boards),
+            "outcomes": outcome_counts,
         }
 
 
@@ -366,16 +462,26 @@ def verify_dead_links_batch(limit: int = 5) -> int:
             continue
 
         is_dead = False
+        verified = False
         try:
             resp = session.get(url, timeout=7, allow_redirects=True)
             if resp.status_code in (404, 410):
                 is_dead = True
+                verified = True
             elif resp.status_code == 200:
                 text_lower = resp.text[:4000].lower()
                 if any(indicator in text_lower for indicator in dead_indicators):
                     is_dead = True
+                verified = True
+            elif 200 <= resp.status_code < 400:
+                verified = True
         except Exception as exc:
-            log.debug("Verification probe for %s failed: %s", url, exc)
+            log.debug("Verification probe for %s failed (network error/timeout): %s", url, exc)
+            verified = False
+
+        if not verified:
+            # Do not update updated_at on network errors or timeouts; keep job in verification queue
+            continue
 
         if is_dead:
             mark_job_dead(job_id, reason="auto_verifier")
@@ -398,20 +504,27 @@ def verify_dead_links_batch(limit: int = 5) -> int:
 
 
 async def periodic_worker() -> None:
-    """Async background loop running every 1 minute."""
+    """Async background loop with a configurable, bounded interval."""
     log.info("HireMe periodic worker loop initialized. Interval: %ds.", PERIOD_SECS)
     init_db()
+    try:
+        from source_registry import init_source_registry_db, import_curated_boards_into_registry
+        init_source_registry_db()
+        import_curated_boards_into_registry()
+    except Exception as exc:
+        log.warning("Failed to initialize or import curated boards in worker: %s", exc)
 
     # First initial scrape
-    worker_telemetry.next_sync = datetime.now(timezone.utc) + timedelta(seconds=PERIOD_SECS)
-    await scrape_all_sites()
-
+    worker_telemetry.next_sync = datetime.now(timezone.utc) + timedelta(seconds=_next_poll_seconds())
     while True:
         try:
-            log.info("== 1-Minute Periodic Scrape Cycle Starting ==")
+            log.info("Scheduled scrape cycle starting")
             await scrape_all_sites()
         except Exception as exc:
             log.error("Periodic worker loop encountered error: %s", exc)
             worker_telemetry.log("Worker", "error", f"Scrape loop error: {exc}")
 
-        await asyncio.sleep(PERIOD_SECS)
+        finally:
+            worker_telemetry.is_scraping_now = False
+            worker_telemetry.scrapers_active = 0
+        await asyncio.sleep(_next_poll_seconds())

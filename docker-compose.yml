@@ -9,12 +9,23 @@ services:
       - "8000:8000"
     environment:
       - PORT=8000
-      - DATABASE_URL=postgresql://hireme:hireme_password@postgres:5432/hireme_db
+      - HIREME_DB_PATH=/app/data/hireme_jobs.db
       - REDIS_URL=redis://redis:6379/0
-      - JWT_SECRET=hireme_production_super_secret_jwt_2026
+      - APP_ENV=production
+      - JWT_SECRET=${JWT_SECRET:?Set a unique JWT_SECRET of at least 32 characters}
+      - BRAVE_SEARCH_API_KEY=${BRAVE_SEARCH_API_KEY:-}
+      - AI_BASE_URL=${AI_BASE_URL:-}
+      - AI_API_KEY=${AI_API_KEY:-}
+      - AI_MODEL=${AI_MODEL:-}
+      - ALERT_SMTP_HOST=${ALERT_SMTP_HOST:-}
+      - ALERT_SMTP_FROM=${ALERT_SMTP_FROM:-}
+      - ALERT_SMTP_PORT=${ALERT_SMTP_PORT:-587}
+      - ALERT_SMTP_USERNAME=${ALERT_SMTP_USERNAME:-}
+      - ALERT_SMTP_PASSWORD=${ALERT_SMTP_PASSWORD:-}
+      - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - backend_data:/app/data
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
     networks:
@@ -33,26 +44,6 @@ services:
       - NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
     depends_on:
       - backend
-    networks:
-      - hireme-network
-
-  postgres:
-    image: postgres:16-alpine
-    container_name: hireme-postgres
-    restart: unless-stopped
-    environment:
-      - POSTGRES_USER=hireme
-      - POSTGRES_PASSWORD=hireme_password
-      - POSTGRES_DB=hireme_db
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hireme -d hireme_db"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
     networks:
       - hireme-network
 
@@ -77,5 +68,5 @@ networks:
     driver: bridge
 
 volumes:
-  postgres_data:
+  backend_data:
   redis_data:

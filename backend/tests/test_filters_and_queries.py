@@ -265,7 +265,7 @@ def test_database_and_main_endpoint_aliases():
         loop.close()
 
     # Verify FastAPI routes
-    routes = {r.path for r in app.routes}
+    routes = {r.path for r in app.routes if hasattr(r, "path")}
     assert "/api/jobs" in routes
     assert "/api/v1/jobs" in routes
     assert "/api/jobs/{job_id}" in routes

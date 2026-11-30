@@ -6,6 +6,7 @@ from __future__ import annotations
 from urllib.parse import urlparse
 
 from scrapers.base import BaseScraper
+from scrapers.ashby_scraper import AshbyJobsScraper, extract_ashby_board
 from scrapers.amazon_scraper import AmazonJobsScraper
 from scrapers.microsoft_scraper import MicrosoftJobsScraper
 from scrapers.netflix_scraper import NetflixJobsScraper
@@ -47,11 +48,11 @@ def is_supported_career_url(url: str) -> bool:
     cleaned = url.strip().strip('"').strip("'").strip(",")
     if not cleaned.startswith("http://") and not cleaned.startswith("https://"):
         cleaned = f"https://{cleaned}"
-    host = urlparse(cleaned).netloc.lower()
+    host = urlparse(cleaned).hostname or ""
 
     if host in REGISTRY:
         return True
-    if "greenhouse.io" in host or "lever.co" in host or "myworkdayjobs.com" in host:
+    if host in {"boards.greenhouse.io", "job-boards.greenhouse.io", "boards-api.greenhouse.io", "jobs.lever.co", "jobs.eu.lever.co", "api.lever.co", "api.eu.lever.co", "jobs.ashbyhq.com", "api.ashbyhq.com"} or host.endswith(".myworkdayjobs.com"):
         return True
     return False
 
@@ -68,7 +69,13 @@ def get_scraper_for_url(url: str) -> BaseScraper | None:
     if not cleaned.startswith("http://") and not cleaned.startswith("https://"):
         cleaned = f"https://{cleaned}"
 
-    host = urlparse(cleaned).netloc.lower()
+    host = urlparse(cleaned).hostname or ""
+
+    if host in {"jobs.ashbyhq.com", "api.ashbyhq.com"}:
+        try:
+            return AshbyJobsScraper(extract_ashby_board(cleaned), cleaned)
+        except ValueError:
+            return None
 
     # 1. Exact fixed registry matches
     cls = REGISTRY.get(host)
@@ -76,17 +83,17 @@ def get_scraper_for_url(url: str) -> BaseScraper | None:
         return cls()
 
     # 2. Generic Greenhouse Board
-    if "greenhouse.io" in host:
+    if host in {"boards.greenhouse.io", "job-boards.greenhouse.io", "boards-api.greenhouse.io"}:
         token = extract_greenhouse_company_token(cleaned)
         return GreenhouseJobsScraper(company_token=token, site_url=cleaned)
 
     # 3. Generic Lever Board
-    if "lever.co" in host:
+    if host in {"jobs.lever.co", "jobs.eu.lever.co", "api.lever.co", "api.eu.lever.co"}:
         token = extract_lever_company_token(cleaned)
         return LeverJobsScraper(company_token=token, site_url=cleaned)
 
     # 4. Generic Workday Board
-    if "myworkdayjobs.com" in host:
+    if host.endswith(".myworkdayjobs.com"):
         return WorkdayJobsScraper(site_url=cleaned)
 
     return None
@@ -94,6 +101,7 @@ def get_scraper_for_url(url: str) -> BaseScraper | None:
 
 __all__ = [
     "BaseScraper",
+    "AshbyJobsScraper",
     "AmazonJobsScraper",
     "MicrosoftJobsScraper",
     "NetflixJobsScraper",

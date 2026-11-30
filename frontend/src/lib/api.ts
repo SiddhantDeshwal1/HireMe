@@ -6,6 +6,7 @@
  */
 
 import { RAW_MOCK_JOBS } from '@/data/mockJobs';
+import { authHeaders } from '@/lib/auth';
 import { calculateMatchScore } from '@/lib/matchScore';
 import {
   AdminScraperStatus,
@@ -27,26 +28,6 @@ const clientCache = new Map<string, { data: PaginatedResponse<JobPosting>; times
 const singleJobCache = new Map<string, { data: JobPosting; timestamp: number }>();
 const CACHE_TTL_MS = 45_000; // 45 seconds
 
-let _backendReachable: boolean | null = null;
-let _lastProbe = 0;
-
-async function isBackendReachable(): Promise<boolean> {
-  const now = Date.now();
-  if (_backendReachable !== null && now - _lastProbe < 20_000) {
-    return _backendReachable;
-  }
-  try {
-    const res = await fetch(`${BACKEND_URL}/api/health`, {
-      signal: AbortSignal.timeout(1500),
-    });
-    _backendReachable = res.ok;
-  } catch {
-    _backendReachable = false;
-  }
-  _lastProbe = now;
-  return _backendReachable;
-}
-
 const FX_RATES_TO_USD: Record<string, number> = {
   USD: 1,
   INR: 85,
@@ -64,7 +45,7 @@ function convertCurrency(amount: number, fromCurrency: string, toCurrency: strin
   return amountInUsd * toRate;
 }
 
-function buildJobsQuery(filters: JobFilters, limit: number = 10): string {
+function buildJobsQuery(filters: JobFilters, limit: number = 10, preferences?: UserPreferences): string {
   const params = new URLSearchParams();
 
   // Keyword query
@@ -89,6 +70,24 @@ function buildJobsQuery(filters: JobFilters, limit: number = 10): string {
   }
   if (filters.resumeSkills && filters.resumeSkills.length > 0) {
     params.set('resume_skills', filters.resumeSkills.join(','));
+  } else if (preferences?.primaryTechStack && preferences.primaryTechStack.length > 0) {
+    params.set('resume_skills', preferences.primaryTechStack.join(','));
+  }
+
+  // Candidate preferences for matching engine
+  if (preferences) {
+    if (preferences.targetRoles && preferences.targetRoles.length > 0) {
+      params.set('target_roles', preferences.targetRoles.join(','));
+    }
+    if (preferences.experienceLevels && preferences.experienceLevels.length > 0) {
+      params.set('candidate_seniority', preferences.experienceLevels.join(','));
+    }
+    if (preferences.workSetups && preferences.workSetups.length > 0) {
+      params.set('candidate_work_setup', preferences.workSetups.join(','));
+    }
+    if (preferences.minSalary && preferences.minSalary > 0) {
+      params.set('candidate_salary_min', String(preferences.minSalary));
+    }
   }
 
   // Date posted
@@ -174,7 +173,7 @@ function buildJobsQuery(filters: JobFilters, limit: number = 10): string {
 
   // Locations & Remote
   if (filters.locations && filters.locations.length > 0) {
-    params.set('locations', filters.locations.join(','));
+    params.set('locations', filters.locations.join('|'));
   }
   if (filters.remoteEligible !== undefined) {
     params.set('remote_eligible', String(filters.remoteEligible));
@@ -208,29 +207,26 @@ export async function fetchJobs(
   signal?: AbortSignal
 ): Promise<PaginatedResponse<JobPosting>> {
   const actualLimit = filters.limit || limit;
-  const url = buildJobsQuery(filters, actualLimit);
+  const url = buildJobsQuery(filters, actualLimit, preferences);
   const now = Date.now();
 
   // Check client cache (bypassed if forceFresh is true)
   if (!forceFresh) {
     const cached = clientCache.get(url);
     if (cached && now - cached.timestamp < CACHE_TTL_MS) {
-      const rescored = {
+      return {
         ...cached.data,
-        data: scoreJobs(cached.data.data, preferences),
         fromCache: true,
       };
-      return rescored;
     }
   }
 
   try {
-    const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(8000) });
+    const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(8000), headers: authHeaders() });
     if (res.ok) {
       const body = (await res.json()) as PaginatedResponse<JobPosting>;
-      const scored = scoreJobs(body.data, preferences);
       const result: PaginatedResponse<JobPosting> = {
-        data: scored,
+        data: body.data,
         pagination: body.pagination,
         fromCache: body.fromCache,
       };
@@ -256,35 +252,32 @@ export async function fetchJobById(
   const now = Date.now();
   const cached = singleJobCache.get(jobId);
   if (cached && now - cached.timestamp < CACHE_TTL_MS) {
-    const { score, reasons } = calculateMatchScore(cached.data, preferences);
-    return { ...cached.data, matchScore: score, matchReasons: reasons };
+    return cached.data;
   }
 
   try {
-    const res = await fetch(`${API_BASE}/jobs/${jobId}`, {
+    const res = await fetch(`${API_BASE}/jobs/${encodeURIComponent(jobId)}`, {
       signal: signal ?? AbortSignal.timeout(5000),
+      headers: authHeaders(),
     });
     if (res.ok) {
       const job = (await res.json()) as JobPosting;
-      const { score, reasons } = calculateMatchScore(job, preferences);
-      const scored = { ...job, matchScore: score, matchReasons: reasons };
-      singleJobCache.set(jobId, { data: scored, timestamp: now });
-      return scored;
+      singleJobCache.set(jobId, { data: job, timestamp: now });
+      return job;
     }
+    if (res.status === 404) return null;
+    throw new Error(`Job request failed (${res.status}).`);
   } catch (e: unknown) {
     if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') {
       throw e;
     }
-    console.warn('Single job fetch error:', e);
+    const found = (RAW_MOCK_JOBS as JobPosting[]).find((job) => job.id === jobId);
+    if (found) {
+      const { score, reasons } = calculateMatchScore(found, preferences);
+      return { ...found, isSampleData: true, matchScore: score, matchReasons: reasons };
+    }
+    throw new Error('Job details could not be loaded. Check your connection and try again.');
   }
-
-  // Fallback search in raw mocks
-  const found = (RAW_MOCK_JOBS as JobPosting[]).find((j) => j.id === jobId);
-  if (found) {
-    const { score, reasons } = calculateMatchScore(found, preferences);
-    return { ...found, matchScore: score, matchReasons: reasons };
-  }
-  return null;
 }
 
 export async function reportDeadLink(
@@ -292,23 +285,14 @@ export async function reportDeadLink(
   reason: string,
   notes?: string
 ): Promise<{ success: boolean; message: string }> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/jobs/${jobId}/report-dead`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason, notes }),
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch {}
-  }
-  return {
-    success: true,
-    message: 'Report submitted. Verified listings will be refreshed.',
-  };
+  const result = await requestApi<{ success: boolean; message: string }>(
+    `/jobs/${encodeURIComponent(jobId)}/report-dead`,
+    { method: 'POST', body: JSON.stringify({ reason, notes }) },
+  );
+  if (!result.success) throw new Error(result.message || 'Could not send your report. Please try again.');
+  clientCache.clear();
+  singleJobCache.delete(jobId);
+  return result;
 }
 
 // Local mock fallback for offline operation
@@ -318,7 +302,7 @@ async function fetchJobsMock(
   limit: number = 10
 ): Promise<PaginatedResponse<JobPosting>> {
   const all = RAW_MOCK_JOBS as JobPosting[];
-  const scored = scoreJobs(all, preferences);
+  const scored = scoreJobs(all, preferences).map(job => ({ ...job, isSampleData: true }));
 
   const filtered = scored.filter((job) => {
     // 1. Keyword search
@@ -469,6 +453,13 @@ async function fetchJobsMock(
         if (l === 'remote' || l === 'worldwide' || l === 'global') {
           return isRemote || country.includes('global') || city.includes('worldwide');
         }
+        if (l === 'india' || l === 'ind' || l === 'in') {
+          return country === 'in' || country === 'ind' || country.includes('india') || state === 'ka' || state === 'mh' || state === 'tn' || state === 'ts';
+        }
+        if (l.includes(',')) {
+          const p = l.split(',')[0].trim();
+          if (city.includes(p)) return true;
+        }
         return city.includes(l) || state.includes(l) || country.includes(l) || (isRemote && l === 'remote');
       });
       if (!matchesLocation) return false;
@@ -594,189 +585,79 @@ export async function fetchCompanies(): Promise<CompanyOption[]> {
   } catch (e) {
     console.warn('Failed to fetch companies from backend:', e);
   }
-  return [
-    { name: 'Amazon', count: 68 },
-    { name: 'Google', count: 10 },
-    { name: 'Microsoft', count: 10 },
-    { name: 'Netflix', count: 10 },
-    { name: 'Rubrik', count: 10 },
-    { name: 'Uber', count: 10 },
-    { name: 'Meta', count: 8 },
-  ];
+  return [];
 }
 
-export async function fetchUserProfile(username: string = 'admin'): Promise<UserProfileDashboard> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/user/profile?username=${encodeURIComponent(username)}`, {
-        signal: AbortSignal.timeout(4000),
-      });
-      if (res.ok) {
-        return (await res.json()) as UserProfileDashboard;
-      }
-    } catch (e) {
-      console.warn('Failed to fetch profile:', e);
-    }
+// Account data and mutations must never fall back to invented successful responses.
+async function requestApi<T>(path: string, options: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: {
+        ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+        ...authHeaders(),
+        ...options.headers,
+      },
+      signal: options.signal ?? AbortSignal.timeout(12000),
+    });
+  } catch {
+    throw new Error('Could not reach the service. Check your connection and try again.');
   }
-  return {
-    id: `usr_${username}`,
-    username,
-    firstName: 'Admin',
-    lastName: 'User',
-    email: `${username}@hireme.dev`,
-    phone: '+1 (555) 019-2834',
-    location: 'San Francisco, CA',
-    citizenship: 'US Citizen',
-    workAuthorization: 'Authorized to work for any employer',
-    currentTitle: 'Senior Full Stack Engineer',
-    yearsOfExperience: 6,
-    linkedinUrl: 'https://linkedin.com/in/hireme-admin',
-    githubUrl: 'https://github.com/hireme-admin',
-    portfolioUrl: 'https://hireme.dev',
-    resumeFileName: 'Alex_Rivera_Resume.pdf',
-    resumeText: '',
-    resumeSkills: ['Python', 'Go', 'TypeScript', 'React', 'AWS', 'Distributed Systems', 'Kubernetes', 'PostgreSQL', 'Docker', 'Next.js'],
-  };
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(typeof body?.detail === 'string' ? body.detail : 'The request failed. Please try again.');
+  }
+  return response.json() as Promise<T>;
+}
+
+function requireUsername(username: string): string {
+  if (!username?.trim()) throw new Error('Sign in to access your account.');
+  return encodeURIComponent(username.trim());
+}
+
+export async function fetchUserProfile(username: string): Promise<UserProfileDashboard> {
+  return requestApi<UserProfileDashboard>(`/user/profile?username=${requireUsername(username)}`);
 }
 
 export async function updateUserProfile(
   data: Partial<UserProfileDashboard>,
-  username: string = 'admin'
+  username: string,
 ): Promise<UserProfileDashboard> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/user/profile?username=${encodeURIComponent(username)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      if (res.ok) {
-        clientCache.clear();
-        return (await res.json()) as UserProfileDashboard;
-      }
-    } catch (e) {
-      console.warn('Failed to update profile:', e);
-    }
-  }
-  return {
-    ...(await fetchUserProfile(username)),
-    ...data,
-  } as UserProfileDashboard;
+  const result = await requestApi<UserProfileDashboard>(`/user/profile?username=${requireUsername(username)}`, {
+    method: 'PUT', body: JSON.stringify(data),
+  });
+  clientCache.clear();
+  return result;
 }
 
 export async function parseResumeText(
   resumeText: string,
   fileName: string = 'resume.txt',
-  username: string = 'admin'
+  username: string,
 ): Promise<ResumeAnalysisResult> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/resume/parse`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ resumeText, fileName, username }),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (res.ok) {
-        clientCache.clear();
-        return (await res.json()) as ResumeAnalysisResult;
-      }
-    } catch (e) {
-      console.warn('Failed to parse resume text:', e);
-    }
-  }
-  const defaultProf = await fetchUserProfile(username);
-  return {
-    success: true,
-    fileName,
-    extractedSkills: ['Python', 'TypeScript', 'React', 'AWS', 'Docker'],
-    languages: ['Python', 'TypeScript'],
-    frameworks: ['React', 'Next.js', 'FastAPI'],
-    experienceYears: 5,
-    inferredSeniority: 'senior',
-    suggestedRoles: ['Senior Software Engineer', 'Full Stack Developer'],
-    profile: defaultProf,
-  };
+  requireUsername(username);
+  const result = await requestApi<ResumeAnalysisResult>('/resume/parse', {
+    method: 'POST', body: JSON.stringify({ resumeText, fileName, username }),
+  });
+  if (!result.success) throw new Error('Could not read your resume. Try a text file or enter your skills manually.');
+  clientCache.clear();
+  return result;
 }
 
-export async function uploadResumeFile(
-  file: File,
-  username: string = 'admin'
-): Promise<ResumeAnalysisResult> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('username', username);
-      const res = await fetch(`${API_BASE}/resume/upload`, {
-        method: 'POST',
-        body: formData,
-        signal: AbortSignal.timeout(12000),
-      });
-      if (res.ok) {
-        clientCache.clear();
-        return (await res.json()) as ResumeAnalysisResult;
-      }
-    } catch (e) {
-      console.warn('Failed to upload resume file:', e);
-    }
-  }
-  const defaultProf = await fetchUserProfile(username);
-  return {
-    success: true,
-    fileName: file.name,
-    extractedSkills: ['Python', 'TypeScript', 'React', 'AWS', 'Docker', 'Kubernetes'],
-    languages: ['Python', 'TypeScript'],
-    frameworks: ['React', 'FastAPI'],
-    experienceYears: 6,
-    inferredSeniority: 'senior',
-    suggestedRoles: ['Senior Full Stack Engineer'],
-    profile: defaultProf,
-  };
+export async function uploadResumeFile(file: File, username: string): Promise<ResumeAnalysisResult> {
+  requireUsername(username);
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('username', username);
+  const result = await requestApi<ResumeAnalysisResult>('/resume/upload', { method: 'POST', body: formData });
+  if (!result.success) throw new Error('Could not read your resume. Try a text file or enter your skills manually.');
+  clientCache.clear();
+  return result;
 }
 
 export async function fetchAdminScraperStatus(): Promise<AdminScraperStatus> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/admin/scraper/status`, {
-        signal: AbortSignal.timeout(4000),
-      });
-      if (res.ok) {
-        return (await res.json()) as AdminScraperStatus;
-      }
-    } catch (e) {
-      console.warn('Failed to fetch admin scraper status:', e);
-    }
-  }
-  return {
-    isScrapingNow: false,
-    lastSync: new Date(Date.now() - 60_000).toISOString(),
-    nextSync: new Date(Date.now() + 60_000).toISOString(),
-    secondsUntilNextSync: 60,
-    totalScrapedAllTime: 128,
-    lastCycleNewJobs: 2,
-    activeSitesCount: 7,
-    activeSites: [
-      { url: 'https://www.amazon.jobs/en-gb/search', company: 'Amazon', status: 'idle', lastScrapedAt: new Date(Date.now() - 120_000).toISOString(), lastNewJobs: 1, totalFound: 68, durationMs: 1420, totalInDb: 68 },
-      { url: 'https://careers.google.com/jobs/results/', company: 'Google', status: 'idle', lastScrapedAt: new Date(Date.now() - 118_000).toISOString(), lastNewJobs: 0, totalFound: 10, durationMs: 1100, totalInDb: 10 },
-      { url: 'https://careers.microsoft.com/us/en/search-results', company: 'Microsoft', status: 'idle', lastScrapedAt: new Date(Date.now() - 116_000).toISOString(), lastNewJobs: 0, totalFound: 10, durationMs: 1250, totalInDb: 10 },
-      { url: 'https://www.metacareers.com/jobs', company: 'Meta', status: 'idle', lastScrapedAt: new Date(Date.now() - 114_000).toISOString(), lastNewJobs: 0, totalFound: 8, durationMs: 980, totalInDb: 8 },
-      { url: 'https://jobs.netflix.com/search', company: 'Netflix', status: 'idle', lastScrapedAt: new Date(Date.now() - 112_000).toISOString(), lastNewJobs: 0, totalFound: 10, durationMs: 1050, totalInDb: 10 },
-      { url: 'https://www.rubrik.com/company/careers', company: 'Rubrik', status: 'idle', lastScrapedAt: new Date(Date.now() - 110_000).toISOString(), lastNewJobs: 0, totalFound: 10, durationMs: 920, totalInDb: 10 },
-      { url: 'https://www.uber.com/us/en/careers/list/', company: 'Uber', status: 'idle', lastScrapedAt: new Date(Date.now() - 108_000).toISOString(), lastNewJobs: 0, totalFound: 10, durationMs: 1150, totalInDb: 10 },
-    ],
-    recentLogs: [
-      { timestamp: new Date(Date.now() - 120_000).toISOString(), level: 'INFO', message: 'Automated periodic scrape cycle started for 7 active links' },
-      { timestamp: new Date(Date.now() - 118_000).toISOString(), level: 'SUCCESS', company: 'Amazon', message: 'Amazon Jobs: scraped 68 roles (+1 new)' },
-      { timestamp: new Date(Date.now() - 115_000).toISOString(), level: 'SUCCESS', company: 'Google', message: 'Google Jobs: 10 synced (merged existing)' },
-      { timestamp: new Date(Date.now() - 110_000).toISOString(), level: 'INFO', message: 'All active portals synchronized successfully. SQLite DB refreshed.' },
-    ],
-  };
+  return requestApi<AdminScraperStatus>('/admin/scraper/status');
 }
 
 export async function triggerAdminScrape(): Promise<{
@@ -786,50 +667,21 @@ export async function triggerAdminScrape(): Promise<{
   secondsUntilNextSync?: number;
   nextSync?: string;
 }> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/admin/scraper/trigger`, {
-        method: 'POST',
-        signal: AbortSignal.timeout(30000),
-      });
-      if (res.ok) {
-        clientCache.clear();
-        return await res.json();
-      }
-    } catch (e) {
-      console.warn('Failed to trigger admin scrape:', e);
-    }
-  }
-  return {
-    success: true,
-    message: 'Live scrape complete! +2 new roles discovered and saved to database.',
-    secondsUntilNextSync: 60,
-  };
+  const result = await requestApi<{ success: boolean; message: string; secondsUntilNextSync?: number; nextSync?: string }>(
+    '/admin/scraper/trigger', { method: 'POST', signal: AbortSignal.timeout(30000) },
+  );
+  if (!result.success) throw new Error(result.message || 'Could not start the scrape. Please try again.');
+  clientCache.clear();
+  return result;
 }
 
 export async function addAdminCareerLink(url: string): Promise<{ success: boolean; status: string; message: string }> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/admin/scraper/add-link`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
-      });
-      if (res.ok) {
-        clientCache.clear();
-        return await res.json();
-      }
-    } catch (e) {
-      console.warn('Failed to add career link:', e);
-    }
-  }
-  return {
-    success: true,
-    status: 'active',
-    message: `Added ${url} to tracking links. Scraping initiated!`,
-  };
+  const result = await requestApi<{ success: boolean; status: string; message: string }>(
+    '/admin/scraper/add-link', { method: 'POST', body: JSON.stringify({ url }) },
+  );
+  if (!result.success) throw new Error(result.message || 'Could not add the career page. Please try again.');
+  clientCache.clear();
+  return result;
 }
 
 // ── Application Tracking & Local Storage Pending Helpers (Requirement 5) ─────
@@ -837,6 +689,7 @@ export async function addAdminCareerLink(url: string): Promise<{ success: boolea
 const PENDING_APP_KEY = 'hireme_pending_application';
 
 export interface PendingApplicationData {
+  username?: string;
   jobId: string;
   jobTitle: string;
   companyName: string;
@@ -884,7 +737,7 @@ export function clearPendingApplication(): void {
 }
 
 export async function recordJobApplication(payload: {
-  username?: string;
+  username: string;
   jobId: string;
   jobTitle: string;
   companyName: string;
@@ -892,111 +745,32 @@ export async function recordJobApplication(payload: {
   applyUrl: string;
   status?: 'applied' | 'not_applied' | 'interviewing';
   notes?: string;
-}): Promise<unknown> {
-  const user = payload.username || 'admin';
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/user/applications`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: user,
-          jobId: payload.jobId,
-          jobTitle: payload.jobTitle,
-          companyName: payload.companyName,
-          companyLogoUrl: payload.companyLogoUrl || '',
-          applyUrl: payload.applyUrl,
-          status: payload.status || 'applied',
-          notes: payload.notes || '',
-        }),
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch (e) {
-      console.warn('Failed to record job application on backend:', e);
-    }
-  }
-
-  // Local fallback
-  try {
-    const localKey = `hireme_applications_${user}`;
-    const raw = localStorage.getItem(localKey);
-    const existing: JobApplication[] = raw ? JSON.parse(raw) : [];
-    const newRecord: JobApplication = {
-      id: `app_${user}_${payload.jobId}`,
-      username: user,
-      job_id: payload.jobId,
-      job_title: payload.jobTitle,
-      company_name: payload.companyName,
-      company_logo_url: payload.companyLogoUrl || '',
-      apply_url: payload.applyUrl,
-      status: payload.status || 'applied',
-      applied_at: new Date().toISOString(),
-      notes: payload.notes || '',
-    };
-    const updated = [newRecord, ...existing.filter((a) => a.job_id !== payload.jobId)];
-    localStorage.setItem(localKey, JSON.stringify(updated));
-    return { success: true, application: newRecord };
-  } catch {
-    return { success: true };
-  }
+  resume_version_id?: string;
+}): Promise<{ success: boolean; application: JobApplication }> {
+  requireUsername(payload.username);
+  const result = await requestApi<{ success: boolean; application: JobApplication }>('/user/applications', {
+    method: 'POST', body: JSON.stringify(payload),
+  });
+  if (!result.success) throw new Error('Could not record your application. Please try again.');
+  return result;
 }
 
-export async function fetchJobApplications(username: string = 'admin'): Promise<JobApplication[]> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/user/applications?username=${encodeURIComponent(username)}`, {
-        signal: AbortSignal.timeout(4000),
-      });
-      if (res.ok) {
-        const body = await res.json();
-        return body.data || [];
-      }
-    } catch (e) {
-      console.warn('Failed to fetch job applications from backend:', e);
-    }
-  }
-
-  // Local fallback
-  try {
-    const raw = localStorage.getItem(`hireme_applications_${username}`);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+export async function fetchJobApplications(username: string): Promise<JobApplication[]> {
+  const body = await requestApi<{ data: JobApplication[] }>(`/user/applications?username=${requireUsername(username)}`);
+  return body.data;
 }
 
-export async function deleteJobApplication(appId: string, username: string = 'admin'): Promise<boolean> {
-  const reachable = await isBackendReachable();
-  if (reachable) {
-    try {
-      const res = await fetch(`${API_BASE}/user/applications/${appId}?username=${encodeURIComponent(username)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        return true;
-      }
-    } catch (e) {
-      console.warn('Failed to delete job application on backend:', e);
-    }
-  }
-
-  // Local fallback
-  try {
-    const localKey = `hireme_applications_${username}`;
-    const raw = localStorage.getItem(localKey);
-    if (raw) {
-      const existing: JobApplication[] = JSON.parse(raw);
-      const filtered = existing.filter((a) => a.id !== appId);
-      localStorage.setItem(localKey, JSON.stringify(filtered));
-    }
-    return true;
-  } catch {
-    return false;
-  }
+export async function updateApplicationStatus(appId: string, status: JobApplication['status']): Promise<JobApplication> {
+  const result = await requestApi<{ success: boolean; application: JobApplication }>(
+    `/user/applications/${encodeURIComponent(appId)}`, { method: 'PATCH', body: JSON.stringify({ status }) },
+  );
+  return result.application;
 }
 
-
+export async function deleteJobApplication(appId: string, username: string): Promise<boolean> {
+  const result = await requestApi<{ success: boolean }>(
+    `/user/applications/${encodeURIComponent(appId)}?username=${requireUsername(username)}`, { method: 'DELETE' },
+  );
+  if (!result.success) throw new Error('Could not remove the application. Please try again.');
+  return true;
+}

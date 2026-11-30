@@ -393,10 +393,24 @@ def apply_filters(
             country = str(_get_field(job, "country", default="") or "").lower()
             combined_loc = f"{city} {state} {country}".lower()
 
-            matched_loc = any(
-                tl in combined_loc or tl in city or tl in state or tl in country
-                for tl in target_locs
-            )
+            matched_loc = False
+            for tl in target_locs:
+                if tl in combined_loc or tl in city or tl in state or tl in country:
+                    matched_loc = True
+                    break
+                # Check parts if comma-separated, e.g. "bengaluru, india"
+                if "," in tl:
+                    parts = [p.strip() for p in tl.split(",") if p.strip()]
+                    if len(parts) >= 2 and (parts[0] in city or parts[0] in combined_loc):
+                        matched_loc = True
+                        break
+                # Country synonyms
+                if tl in ("india", "ind", "in") and (country in ("in", "ind", "india") or state in ("ka", "mh", "tn", "ts", "tg", "dl")):
+                    matched_loc = True
+                    break
+                if tl in ("united states", "usa", "us") and country in ("us", "usa", "united states"):
+                    matched_loc = True
+                    break
             if not matched_loc and remote_eligible:
                 is_remote = (
                     bool(_get_field(job, "is_remote_eligible", "isRemoteEligible", default=False))

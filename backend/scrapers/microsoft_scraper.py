@@ -77,7 +77,7 @@ class MicrosoftJobsScraper(BaseScraper):
 
     def scrape_jobs(self, filters: SearchFilters) -> list[NormalizedJob]:
         self._ensure_session()
-        query = filters.keyword or "software"
+        query = filters.keyword or ""
         num = min(15, filters.max_pages * 10)
         log.info("[Microsoft] scrape_jobs query=%r num=%d", query, num)
 

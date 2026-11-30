@@ -7,12 +7,12 @@
 
 ## Overview
 
-HireMe is a personalized, high-performance job aggregator that crawls career portals directly at the source (Amazon, Google, Microsoft, Meta, Netflix, Uber, Rubrik). It normalizes listings into a unified data model, deduplicates cross-platform postings across a 48-hour window, stores them in SQLite (WAL mode) with multi-tier in-memory TTL caching, and delivers curated roles to a Next.js 16 frontend with ATS resume analysis and application history tracking.
+HireMe is a job aggregator with direct employer adapters and curated ATS boards. It normalizes listings into a unified model, merges observations using stable job identifiers where available, stores them in SQLite (WAL mode), and serves a Next.js frontend. Candidate features include eligibility evidence, reviewed resume versions, saved searches, research answers, and application history. Scraper coverage and employer identity require live verification; a configured board is not proof of a healthy source.
 
 ```
                 ┌─────────────────────────────────────────────────────────┐
                 │                    Next.js Frontend                     │
-                │    (Dashboard · History · Admin · Profile · Saved)      │
+                │    (Explore · Applications · Admin · Profile · Saved)  │
                 └────────────────────────────┬────────────────────────────┘
                                              │ HTTP REST (localhost:8000)
                 ┌────────────────────────────▼────────────────────────────┐
@@ -106,7 +106,7 @@ HireMe is a personalized, high-performance job aggregator that crawls career por
 │   ├── Dockerfile                  # Production multi-stage frontend container
 │   └── src/
 │
-├── docker-compose.yml              # Production orchestration (FastAPI, Next.js, Postgres 16, Redis 7)
+├── docker-compose.yml              # FastAPI, Next.js, persisted SQLite, Redis 7
 │       ├── links.txt               # Active tracked career URLs
 │       └── new_links.txt           # Pending URL queue
 │
@@ -167,7 +167,7 @@ for each URL:
 ```
 User applies on external ATS portal
   ↓
-Frontend prompts "Did you apply?" (AppliedConfirmModal)
+Frontend prompts "Did you submit an application?" for the same signed-in account (AppliedConfirmModal)
   ↓
 POST /api/v1/user/applications
   ↓
@@ -201,3 +201,56 @@ cd backend && uvicorn main:app --reload --host 0.0.0.0 --port 8000
 # Frontend:
 cd frontend && pnpm dev
 ```
+
+
+## UI and account behavior
+
+The canonical job list is `/explore`; `/dashboard` forwards its query parameters there. `/saved` redirects to `/saved-roles`. Explore, Saved, and `/jobs/[id]` use the same job rows and detail content. Desktop selects a detail pane; mobile links open the standalone page with an allowlisted return URL. Search filters are read from the URL, and list scroll positions are retained in session storage.
+
+The shared shell uses native scrolling, system fonts, semantic light/dark tokens, accessible menus/dialogs, and reduced-motion preferences. `BrandLogo` provides a shared text wordmark; employer images use domain-aware identity resolution and source-specific fallback state.
+
+Sign-in and registration use separate endpoints. A successful response stores the bearer token; reloading restores the session through `/api/v1/auth/me`. Login failures never create accounts. Account profile, resume, and application endpoints require authentication and derive ownership from that session. Scraper status and mutations require an administrator. Legacy username parameters remain accepted but cannot choose another account. These changes do not cover the existing saved-job or webhook endpoint authorization policies.
+
+Preferences, shortlist IDs, and report acknowledgments are stored per account in browser local storage; guest preferences and shortlist IDs have a separate scope. They do not imply cross-device synchronization. Profile details, resumes, and application records use the server. New profiles contain only known identity and blank unprovided details. Profile/resume/admin/application failures throw errors rather than inventing successful results. Job search alone can show clearly labeled offline examples; sample detail pages disable applications and reporting. Resume inputs advertise PDF/TXT, matching the current parser.
+
+See [UI redesign implementation](UI_REDESIGN.md) for coverage and verification.
+
+
+## Platform expansion: first implementation slice
+
+The current runtime remains FastAPI, SQLite WAL, and the in-process worker.
+PostgreSQL/Celery migration is planned, not implemented. Compose persists the actual
+SQLite database in `backend_data` with `HIREME_DB_PATH=/app/data/hireme_jobs.db`;
+it does not set an unused PostgreSQL URL. New additive routers expose
+account-owned career facts and job assessments, observed listing history, research,
+and resume preparation. See IMPLEMENTATION_STATUS.md for delivery gates.
+
+Scraping defaults to six hours (`SCRAPE_INTERVAL_SECONDS`) with up to ten pages
+(`SCRAPE_MAX_PAGES`), with no hardcoded engineer keyword. The registry includes
+Ashby published postings. Live source availability requires separate verification.
+Job identity now prefers stable IDs, employer-scoped source identities, and apply
+URLs; matching titles alone no longer merge distinct requisitions. History records
+observations and content changes without assuming partial crawl omissions mean closure.
+
+Saved jobs require account authentication; webhook management and cache clear require
+an administrator. Application status updates enforce ownership and record audit events.
+The alert dispatcher evaluates new jobs against account-owned saved-search criteria,
+including jobs without a precomputed match score. Delivery supports verified email
+and Telegram destinations when a provider is configured. Failed deliveries remain
+retryable; arbitrary webhook destinations are not accepted.
+
+Production startup requires a unique `JWT_SECRET` of at least 32 characters. Local
+development generates a process-local secret if none is configured. No administrator
+is seeded with public credentials. An administrator can be created explicitly with
+`HIREME_BOOTSTRAP_ADMIN_USERNAME` and `HIREME_BOOTSTRAP_ADMIN_PASSWORD` (at least 16
+characters) by running `python backend/bootstrap_admin.py` with those values in the
+environment. Plaintext legacy password storage is rejected.
+
+The resume flow stores reviewed, account-owned versions. Each can be exported as
+PDF or DOCX and optionally linked to an application record. The system does not
+claim that a generated document will pass every ATS. Research answers always retain
+listing and profile caveats. With `BRAVE_SEARCH_API_KEY`, salary, employer identity,
+hiring, and visa questions can include cited public search snippets; snippets are
+leads to verify, not proof. With AI provider configuration, the hosted model can
+organize cited evidence but cannot add its own claims or links. Daily request quotas
+bound both web and model calls.

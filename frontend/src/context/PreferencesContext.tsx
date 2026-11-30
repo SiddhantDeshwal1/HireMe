@@ -2,6 +2,8 @@
 
 import React, { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import { AuthUser, Currency, UserPreferences, UserProfile } from '@/types/job';
+import { clearAccessToken, restoreSession } from '@/lib/auth';
+import { clearPendingApplication, reportDeadLink } from '@/lib/api';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   targetRoles: [
@@ -34,11 +36,11 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
 };
 
 const INITIAL_PROFILE: UserProfile = {
-  id: 'usr_default_hireme',
-  email: 'admin@hireme.dev',
-  name: 'Admin User',
+  id: 'guest',
+  email: '',
+  name: '',
   avatarUrl: null,
-  onboardingCompleted: true,
+  onboardingCompleted: false,
   preferences: DEFAULT_PREFERENCES,
   savedJobIds: [],
   reportedJobIds: [],
@@ -49,10 +51,47 @@ const INITIAL_PROFILE: UserProfile = {
 const STORAGE_KEY = 'hireme_user_profile_v2';
 const AUTH_KEY = 'hireme_auth_user_v2';
 
+function profileStorageKey(user: AuthUser | null): string {
+  return `${STORAGE_KEY}:${user?.username ?? 'guest'}`;
+}
+
+function loadProfile(user: AuthUser | null): UserProfile {
+  const initial = {
+    ...INITIAL_PROFILE,
+    id: user?.id ?? 'guest',
+    name: user?.name ?? '',
+    email: user?.email ?? '',
+    onboardingCompleted: user?.onboardingCompleted ?? false,
+  };
+  try {
+    let stored = localStorage.getItem(profileStorageKey(user));
+    // Migrate the old shared profile only when its identity matches this account.
+    if (!stored && user) {
+      const legacy = localStorage.getItem(STORAGE_KEY);
+      if (legacy) {
+        const parsed = JSON.parse(legacy);
+        if (parsed.email === user.email && parsed.name === user.name) stored = legacy;
+      }
+    }
+    if (!stored) return initial;
+    const parsed = JSON.parse(stored);
+    return {
+      ...initial,
+      preferences: { ...DEFAULT_PREFERENCES, ...parsed.preferences },
+      savedJobIds: Array.isArray(parsed.savedJobIds) ? parsed.savedJobIds.filter((id: unknown) => typeof id === 'string') : [],
+      reportedJobIds: Array.isArray(parsed.reportedJobIds) ? parsed.reportedJobIds.filter((id: unknown) => typeof id === 'string') : [],
+      onboardingCompleted: Boolean(user?.onboardingCompleted || parsed.onboardingCompleted),
+    };
+  } catch {
+    return initial;
+  }
+}
+
 let cachedProfile: UserProfile = INITIAL_PROFILE;
 let cachedAuthUser: AuthUser | null = null;
 let cachedIsAuthModalOpen = false;
 let isHydratedState = false;
+let authRevision = 0;
 
 const listeners = new Set<() => void>();
 
@@ -150,42 +189,26 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (isHydratedState) return;
-
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        cachedProfile = {
-          ...INITIAL_PROFILE,
-          ...parsed,
-          preferences: {
-            ...INITIAL_PROFILE.preferences,
-            ...(parsed.preferences || {}),
-          },
-        };
-      }
-    } catch (e) {
-      console.error('Failed to load profile from localStorage', e);
-    }
-
-    try {
-      const storedAuth = localStorage.getItem(AUTH_KEY);
-      if (storedAuth) {
-        cachedAuthUser = JSON.parse(storedAuth);
-      }
+    let active = true;
+    const revision = authRevision;
+    async function hydrate() {
+      // A cached identity alone is not proof of a signed-in session.
+      const user = await restoreSession().catch(() => null);
+      if (!active || revision !== authRevision) return;
+      cachedAuthUser = user;
+      cachedProfile = loadProfile(user);
       cachedIsAuthModalOpen = false;
-    } catch {
-      cachedIsAuthModalOpen = false;
+      isHydratedState = true;
+      emitChange();
     }
-
-    isHydratedState = true;
-    emitChange();
+    void hydrate();
+    return () => { active = false; };
   }, []);
 
   const saveToStorage = (updated: UserProfile) => {
     cachedProfile = updated;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      localStorage.setItem(profileStorageKey(cachedAuthUser), JSON.stringify(updated));
     } catch (e) {
       console.error('Failed to persist profile', e);
     }
@@ -193,6 +216,8 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   };
 
   const login = (user: AuthUser) => {
+    authRevision++;
+    isHydratedState = true;
     cachedAuthUser = user;
     cachedIsAuthModalOpen = false;
     try {
@@ -202,18 +227,24 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     }
 
     // Sync profile name and email with authenticated user
+    const storedProfile = loadProfile(user);
     const updated = {
-      ...cachedProfile,
+      ...storedProfile,
       name: user.name,
       email: user.email,
-      onboardingCompleted: user.onboardingCompleted,
+      onboardingCompleted: user.onboardingCompleted || storedProfile.onboardingCompleted,
     };
     saveToStorage(updated);
   };
 
   const logout = () => {
+    authRevision++;
+    isHydratedState = true;
+    clearAccessToken();
+    clearPendingApplication();
     cachedAuthUser = null;
-    cachedIsAuthModalOpen = true;
+    cachedProfile = loadProfile(null);
+    cachedIsAuthModalOpen = false;
     try {
       localStorage.removeItem(AUTH_KEY);
     } catch (e) {
@@ -275,10 +306,13 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     return profile.savedJobIds.includes(jobId);
   };
 
-  const reportJobDead = async (jobId: string): Promise<boolean> => {
+  const reportJobDead = async (jobId: string, reason: string, notes?: string): Promise<boolean> => {
     if (cachedProfile.reportedJobIds.includes(jobId)) {
       return true;
     }
+    const owner = cachedAuthUser?.username;
+    await reportDeadLink(jobId, reason, notes);
+    if (owner !== cachedAuthUser?.username) return true;
     const updated: UserProfile = {
       ...cachedProfile,
       reportedJobIds: [...cachedProfile.reportedJobIds, jobId],

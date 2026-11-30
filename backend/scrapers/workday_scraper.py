@@ -86,30 +86,48 @@ class WorkdayJobsScraper(BaseScraper):
 
     def scrape_jobs(self, filters: SearchFilters) -> list[NormalizedJob]:
         log.info("[Workday:%s] Querying CXS endpoint %s keyword=%r", self.tenant, self.cxs_url, filters.keyword)
-        payload = {
-            "appliedFacets": {},
-            "limit": 20,
-            "offset": 0,
-            "searchText": filters.keyword or "engineer",
-        }
-
-        try:
-            resp = self._session.post(self.cxs_url, json=payload, timeout=20)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as exc:
-            log.error("[Workday:%s] CXS request failed: %s", self.tenant, exc)
-            return []
-
-        postings = data.get("jobPostings", [])
-        log.info("[Workday:%s] Found %d postings in response", self.tenant, len(postings))
-
+        limit = 20
+        max_offset = max(limit, (filters.max_pages or 1) * limit)
+        offset = 0
         jobs: list[NormalizedJob] = []
-        for item in postings:
-            jobs.append(self._normalize(item))
+        query = filters.keyword or ""
 
-        limit = max(10, filters.max_pages * 15)
-        return jobs[:limit]
+        while offset < max_offset:
+            payload = {
+                "appliedFacets": {},
+                "limit": limit,
+                "offset": offset,
+                "searchText": query,
+            }
+
+            try:
+                resp = self._session.post(self.cxs_url, json=payload, timeout=20)
+                resp.raise_for_status()
+                data = resp.json() if hasattr(resp, "json") else {}
+            except Exception as exc:
+                log.error("[Workday:%s] CXS request failed at offset %d: %s", self.tenant, offset, exc)
+                break
+
+            if not isinstance(data, dict):
+                break
+
+            postings = data.get("jobPostings", [])
+            log.info("[Workday:%s] Found %d postings at offset %d", self.tenant, len(postings), offset)
+
+            if not postings:
+                break
+
+            for item in postings:
+                jobs.append(self._normalize(item))
+
+            total = data.get("total", 0)
+            offset += limit
+            if total and offset >= total:
+                break
+            if len(postings) < limit:
+                break
+
+        return jobs
 
     def _normalize(self, item: dict[str, Any]) -> NormalizedJob:
         title = (item.get("title") or "Untitled Position").strip()

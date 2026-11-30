@@ -1,0 +1,1402 @@
+[
+  {
+    "id": "board_razorpay",
+    "employer_name": "Razorpay",
+    "adapter_type": "greenhouse",
+    "board_identifier": "razorpay",
+    "source_url": "https://boards.greenhouse.io/razorpay",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_swiggy",
+    "employer_name": "Swiggy",
+    "adapter_type": "greenhouse",
+    "board_identifier": "swiggy",
+    "source_url": "https://boards.greenhouse.io/swiggy",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Consumer/QuickCommerce",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_zomato",
+    "employer_name": "Zomato",
+    "adapter_type": "lever",
+    "board_identifier": "zomato",
+    "source_url": "https://jobs.lever.co/zomato",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "FoodDelivery/QuickCommerce",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_cred",
+    "employer_name": "CRED",
+    "adapter_type": "lever",
+    "board_identifier": "cred",
+    "source_url": "https://jobs.lever.co/cred",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_phonepe",
+    "employer_name": "PhonePe",
+    "adapter_type": "greenhouse",
+    "board_identifier": "phonepe",
+    "source_url": "https://boards.greenhouse.io/phonepe",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_postman",
+    "employer_name": "Postman",
+    "adapter_type": "greenhouse",
+    "board_identifier": "postman",
+    "source_url": "https://boards.greenhouse.io/postman",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/Global",
+      "focus": "DeveloperTools",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_browserstack",
+    "employer_name": "BrowserStack",
+    "adapter_type": "greenhouse",
+    "board_identifier": "browserstack",
+    "source_url": "https://boards.greenhouse.io/browserstack",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/Global",
+      "focus": "DeveloperTools",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_meesho",
+    "employer_name": "Meesho",
+    "adapter_type": "lever",
+    "board_identifier": "meesho",
+    "source_url": "https://jobs.lever.co/meesho",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "E-Commerce",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_urbancompany",
+    "employer_name": "Urban Company",
+    "adapter_type": "greenhouse",
+    "board_identifier": "urbancompany",
+    "source_url": "https://boards.greenhouse.io/urbancompany",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "GigEconomy",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_zepto",
+    "employer_name": "Zepto",
+    "adapter_type": "greenhouse",
+    "board_identifier": "zepto",
+    "source_url": "https://boards.greenhouse.io/zepto",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "QuickCommerce",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_groww",
+    "employer_name": "Groww",
+    "adapter_type": "greenhouse",
+    "board_identifier": "groww",
+    "source_url": "https://boards.greenhouse.io/groww",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "WealthTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_inmobi",
+    "employer_name": "InMobi",
+    "adapter_type": "greenhouse",
+    "board_identifier": "inmobi",
+    "source_url": "https://boards.greenhouse.io/inmobi",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/Global",
+      "focus": "AdTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_juspay",
+    "employer_name": "Juspay",
+    "adapter_type": "lever",
+    "board_identifier": "juspay",
+    "source_url": "https://jobs.lever.co/juspay",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Payments",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_dream11",
+    "employer_name": "Dream11",
+    "adapter_type": "lever",
+    "board_identifier": "dream11",
+    "source_url": "https://jobs.lever.co/dream11",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Gaming",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_khatabook",
+    "employer_name": "Khatabook",
+    "adapter_type": "lever",
+    "board_identifier": "khatabook",
+    "source_url": "https://jobs.lever.co/khatabook",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "SME Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_lenskart",
+    "employer_name": "Lenskart",
+    "adapter_type": "greenhouse",
+    "board_identifier": "lenskart",
+    "source_url": "https://boards.greenhouse.io/lenskart",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "D2C/RetailTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_cleartax",
+    "employer_name": "Cleartax",
+    "adapter_type": "lever",
+    "board_identifier": "cleartax",
+    "source_url": "https://jobs.lever.co/cleartax",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Fintech/Tax",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_classplus",
+    "employer_name": "Classplus",
+    "adapter_type": "lever",
+    "board_identifier": "classplus",
+    "source_url": "https://jobs.lever.co/classplus",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "EdTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_shiprocket",
+    "employer_name": "Shiprocket",
+    "adapter_type": "lever",
+    "board_identifier": "shiprocket",
+    "source_url": "https://jobs.lever.co/shiprocket",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "LogisticsTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_cars24",
+    "employer_name": "Cars24",
+    "adapter_type": "greenhouse",
+    "board_identifier": "cars24",
+    "source_url": "https://boards.greenhouse.io/cars24",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "AutoTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_bharatpe",
+    "employer_name": "BharatPe",
+    "adapter_type": "greenhouse",
+    "board_identifier": "bharatpe",
+    "source_url": "https://boards.greenhouse.io/bharatpe",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_coindcx",
+    "employer_name": "CoinDCX",
+    "adapter_type": "greenhouse",
+    "board_identifier": "coindcx",
+    "source_url": "https://boards.greenhouse.io/coindcx",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Crypto/Web3",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_slice",
+    "employer_name": "Slice",
+    "adapter_type": "greenhouse",
+    "board_identifier": "slice",
+    "source_url": "https://boards.greenhouse.io/slice",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Consumer Banking",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_navi",
+    "employer_name": "Navi",
+    "adapter_type": "greenhouse",
+    "board_identifier": "navi",
+    "source_url": "https://boards.greenhouse.io/navi",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_upstox",
+    "employer_name": "Upstox",
+    "adapter_type": "greenhouse",
+    "board_identifier": "upstox",
+    "source_url": "https://boards.greenhouse.io/upstox",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Brokerage/Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_darwinbox",
+    "employer_name": "Darwinbox",
+    "adapter_type": "greenhouse",
+    "board_identifier": "darwinbox",
+    "source_url": "https://boards.greenhouse.io/darwinbox",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/SEA",
+      "focus": "HRTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_leadsquared",
+    "employer_name": "LeadSquared",
+    "adapter_type": "greenhouse",
+    "board_identifier": "leadsquared",
+    "source_url": "https://boards.greenhouse.io/leadsquared",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "CRM/SaaS",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_druva",
+    "employer_name": "Druva",
+    "adapter_type": "greenhouse",
+    "board_identifier": "druva",
+    "source_url": "https://boards.greenhouse.io/druva",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/US",
+      "focus": "CloudData",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_freshworks",
+    "employer_name": "Freshworks",
+    "adapter_type": "lever",
+    "board_identifier": "freshworks",
+    "source_url": "https://jobs.lever.co/freshworks",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/Global",
+      "focus": "Enterprise SaaS",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_chargebee",
+    "employer_name": "Chargebee",
+    "adapter_type": "greenhouse",
+    "board_identifier": "chargebee",
+    "source_url": "https://boards.greenhouse.io/chargebee",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/US",
+      "focus": "SubscriptionBilling",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_hackerrank",
+    "employer_name": "HackerRank",
+    "adapter_type": "greenhouse",
+    "board_identifier": "hackerrank",
+    "source_url": "https://boards.greenhouse.io/hackerrank",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/US",
+      "focus": "DeveloperHiring",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_hasura",
+    "employer_name": "Hasura",
+    "adapter_type": "greenhouse",
+    "board_identifier": "hasura",
+    "source_url": "https://boards.greenhouse.io/hasura",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/Global",
+      "focus": "GraphQL/DevTools",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_zeta",
+    "employer_name": "Zeta",
+    "adapter_type": "greenhouse",
+    "board_identifier": "zeta",
+    "source_url": "https://boards.greenhouse.io/zeta",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/US",
+      "focus": "BankingTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_mpl",
+    "employer_name": "MPL",
+    "adapter_type": "greenhouse",
+    "board_identifier": "mpl",
+    "source_url": "https://boards.greenhouse.io/mpl",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/Global",
+      "focus": "Gaming",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_sprinklr",
+    "employer_name": "Sprinklr",
+    "adapter_type": "greenhouse",
+    "board_identifier": "sprinklr",
+    "source_url": "https://boards.greenhouse.io/sprinklr",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/US",
+      "focus": "Enterprise CX",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_pocketaces",
+    "employer_name": "Pocket Aces",
+    "adapter_type": "lever",
+    "board_identifier": "pocketaces",
+    "source_url": "https://jobs.lever.co/pocketaces",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "DigitalMedia",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_apna",
+    "employer_name": "Apna",
+    "adapter_type": "greenhouse",
+    "board_identifier": "apna",
+    "source_url": "https://boards.greenhouse.io/apna",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "JobsPlatform",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_porter",
+    "employer_name": "Porter",
+    "adapter_type": "greenhouse",
+    "board_identifier": "porter",
+    "source_url": "https://boards.greenhouse.io/porter",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Logistics",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_coinswitch",
+    "employer_name": "CoinSwitch",
+    "adapter_type": "greenhouse",
+    "board_identifier": "coinswitch",
+    "source_url": "https://boards.greenhouse.io/coinswitch",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Crypto/Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_moj",
+    "employer_name": "ShareChat",
+    "adapter_type": "greenhouse",
+    "board_identifier": "moj",
+    "source_url": "https://boards.greenhouse.io/moj",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "Social/Video",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_cuemath",
+    "employer_name": "Cuemath",
+    "adapter_type": "lever",
+    "board_identifier": "cuemath",
+    "source_url": "https://jobs.lever.co/cuemath",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India/Global",
+      "focus": "EdTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_spinny",
+    "employer_name": "Spinny",
+    "adapter_type": "lever",
+    "board_identifier": "spinny",
+    "source_url": "https://jobs.lever.co/spinny",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "AutoTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_practo",
+    "employer_name": "Practo",
+    "adapter_type": "lever",
+    "board_identifier": "practo",
+    "source_url": "https://jobs.lever.co/practo",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "HealthTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_unacademy",
+    "employer_name": "Unacademy",
+    "adapter_type": "greenhouse",
+    "board_identifier": "unacademy",
+    "source_url": "https://boards.greenhouse.io/unacademy",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "EdTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_shadowfax",
+    "employer_name": "Shadowfax",
+    "adapter_type": "greenhouse",
+    "board_identifier": "shadowfax",
+    "source_url": "https://boards.greenhouse.io/shadowfax",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "India",
+      "focus": "LogisticsTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_stripe",
+    "employer_name": "Stripe",
+    "adapter_type": "greenhouse",
+    "board_identifier": "stripe",
+    "source_url": "https://boards.greenhouse.io/stripe",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "Payments/Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_figma",
+    "employer_name": "Figma",
+    "adapter_type": "greenhouse",
+    "board_identifier": "figma",
+    "source_url": "https://boards.greenhouse.io/figma",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "DesignPlatform",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_datadog",
+    "employer_name": "Datadog",
+    "adapter_type": "greenhouse",
+    "board_identifier": "datadog",
+    "source_url": "https://boards.greenhouse.io/datadog",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/EU",
+      "focus": "Observability/Cloud",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_cloudflare",
+    "employer_name": "Cloudflare",
+    "adapter_type": "greenhouse",
+    "board_identifier": "cloudflare",
+    "source_url": "https://boards.greenhouse.io/cloudflare",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "Cloud/Security",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_rubrik",
+    "employer_name": "Rubrik",
+    "adapter_type": "custom",
+    "board_identifier": "rubrik",
+    "source_url": "https://www.rubrik.com/company/careers/departments/",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "ZeroTrustDataSecurity",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_airbnb",
+    "employer_name": "Airbnb",
+    "adapter_type": "greenhouse",
+    "board_identifier": "airbnb",
+    "source_url": "https://boards.greenhouse.io/airbnb",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "TravelTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_pinterest",
+    "employer_name": "Pinterest",
+    "adapter_type": "greenhouse",
+    "board_identifier": "pinterest",
+    "source_url": "https://boards.greenhouse.io/pinterest",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "VisualDiscovery",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_reddit",
+    "employer_name": "Reddit",
+    "adapter_type": "greenhouse",
+    "board_identifier": "reddit",
+    "source_url": "https://boards.greenhouse.io/reddit",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "SocialCommunity",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_twitch",
+    "employer_name": "Twitch",
+    "adapter_type": "greenhouse",
+    "board_identifier": "twitch",
+    "source_url": "https://boards.greenhouse.io/twitch",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "LiveStreaming",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_github",
+    "employer_name": "GitHub",
+    "adapter_type": "greenhouse",
+    "board_identifier": "github",
+    "source_url": "https://boards.greenhouse.io/github",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "DeveloperPlatform",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_gitlab",
+    "employer_name": "GitLab",
+    "adapter_type": "greenhouse",
+    "board_identifier": "gitlab",
+    "source_url": "https://boards.greenhouse.io/gitlab",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "DevOps",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_discord",
+    "employer_name": "Discord",
+    "adapter_type": "greenhouse",
+    "board_identifier": "discord",
+    "source_url": "https://boards.greenhouse.io/discord",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "Communication/VoIP",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_doordash",
+    "employer_name": "DoorDash",
+    "adapter_type": "greenhouse",
+    "board_identifier": "doordash",
+    "source_url": "https://boards.greenhouse.io/doordash",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "LogisticsDelivery",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_instacart",
+    "employer_name": "Instacart",
+    "adapter_type": "greenhouse",
+    "board_identifier": "instacart",
+    "source_url": "https://boards.greenhouse.io/instacart",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "GroceryTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_robinhood",
+    "employer_name": "Robinhood",
+    "adapter_type": "greenhouse",
+    "board_identifier": "robinhood",
+    "source_url": "https://boards.greenhouse.io/robinhood",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_coinbase",
+    "employer_name": "Coinbase",
+    "adapter_type": "greenhouse",
+    "board_identifier": "coinbase",
+    "source_url": "https://boards.greenhouse.io/coinbase",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote/India",
+      "focus": "Crypto/Web3",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_square",
+    "employer_name": "Block",
+    "adapter_type": "greenhouse",
+    "board_identifier": "square",
+    "source_url": "https://boards.greenhouse.io/square",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "Fintech/Payments",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_brex",
+    "employer_name": "Brex",
+    "adapter_type": "greenhouse",
+    "board_identifier": "brex",
+    "source_url": "https://boards.greenhouse.io/brex",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "CorporateCards/Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_gusto",
+    "employer_name": "Gusto",
+    "adapter_type": "greenhouse",
+    "board_identifier": "gusto",
+    "source_url": "https://boards.greenhouse.io/gusto",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "Payroll/HRTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_affirm",
+    "employer_name": "Affirm",
+    "adapter_type": "greenhouse",
+    "board_identifier": "affirm",
+    "source_url": "https://boards.greenhouse.io/affirm",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "BNPL/Fintech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_samsara",
+    "employer_name": "Samsara",
+    "adapter_type": "greenhouse",
+    "board_identifier": "samsara",
+    "source_url": "https://boards.greenhouse.io/samsara",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/EU",
+      "focus": "IoT/ConnectedOps",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_snowflake",
+    "employer_name": "Snowflake",
+    "adapter_type": "greenhouse",
+    "board_identifier": "snowflake",
+    "source_url": "https://boards.greenhouse.io/snowflake",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "CloudDataWarehouse",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_palantir",
+    "employer_name": "Palantir",
+    "adapter_type": "greenhouse",
+    "board_identifier": "palantir",
+    "source_url": "https://boards.greenhouse.io/palantir",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/EU",
+      "focus": "EnterpriseAnalytics",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_databricks",
+    "employer_name": "Databricks",
+    "adapter_type": "greenhouse",
+    "board_identifier": "databricks",
+    "source_url": "https://boards.greenhouse.io/databricks",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "AI/DataLakehouse",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_mongodb",
+    "employer_name": "MongoDB",
+    "adapter_type": "greenhouse",
+    "board_identifier": "mongodb",
+    "source_url": "https://boards.greenhouse.io/mongodb",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "DocumentDatabase",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_elastic",
+    "employer_name": "Elastic",
+    "adapter_type": "greenhouse",
+    "board_identifier": "elastic",
+    "source_url": "https://boards.greenhouse.io/elastic",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote/India",
+      "focus": "Search/Observability",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_twilio",
+    "employer_name": "Twilio",
+    "adapter_type": "greenhouse",
+    "board_identifier": "twilio",
+    "source_url": "https://boards.greenhouse.io/twilio",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "CloudCommunications",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_hashicorp",
+    "employer_name": "HashiCorp",
+    "adapter_type": "greenhouse",
+    "board_identifier": "hashicorp",
+    "source_url": "https://boards.greenhouse.io/hashicorp",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "InfrastructureAsCode",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_okta",
+    "employer_name": "Okta",
+    "adapter_type": "greenhouse",
+    "board_identifier": "okta",
+    "source_url": "https://boards.greenhouse.io/okta",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "IdentityAccessManagement",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_atlassian",
+    "employer_name": "Atlassian",
+    "adapter_type": "greenhouse",
+    "board_identifier": "atlassian",
+    "source_url": "https://boards.greenhouse.io/atlassian",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "ProductivityCollab",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_zoom",
+    "employer_name": "Zoom",
+    "adapter_type": "greenhouse",
+    "board_identifier": "zoom",
+    "source_url": "https://boards.greenhouse.io/zoom",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "VideoConferencing",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_box",
+    "employer_name": "Box",
+    "adapter_type": "greenhouse",
+    "board_identifier": "box",
+    "source_url": "https://boards.greenhouse.io/box",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "CloudContentManagement",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_asana",
+    "employer_name": "Asana",
+    "adapter_type": "greenhouse",
+    "board_identifier": "asana",
+    "source_url": "https://boards.greenhouse.io/asana",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "WorkManagement",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_plaid",
+    "employer_name": "Plaid",
+    "adapter_type": "greenhouse",
+    "board_identifier": "plaid",
+    "source_url": "https://boards.greenhouse.io/plaid",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/EU",
+      "focus": "FintechAPI",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_vercel",
+    "employer_name": "Vercel",
+    "adapter_type": "greenhouse",
+    "board_identifier": "vercel",
+    "source_url": "https://boards.greenhouse.io/vercel",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "FrontendCloud",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_supabase",
+    "employer_name": "Supabase",
+    "adapter_type": "lever",
+    "board_identifier": "supabase",
+    "source_url": "https://jobs.lever.co/supabase",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "BackendAsAService",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_retool",
+    "employer_name": "Retool",
+    "adapter_type": "greenhouse",
+    "board_identifier": "retool",
+    "source_url": "https://boards.greenhouse.io/retool",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "InternalTools",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_scaleai",
+    "employer_name": "Scale AI",
+    "adapter_type": "greenhouse",
+    "board_identifier": "scaleai",
+    "source_url": "https://boards.greenhouse.io/scaleai",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "AIFoundationData",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_openai",
+    "employer_name": "OpenAI",
+    "adapter_type": "greenhouse",
+    "board_identifier": "openai",
+    "source_url": "https://boards.greenhouse.io/openai",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "GenerativeAI",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_anthropic",
+    "employer_name": "Anthropic",
+    "adapter_type": "lever",
+    "board_identifier": "anthropic",
+    "source_url": "https://jobs.lever.co/anthropic",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "AIFoundation/Safety",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_andurilindustries",
+    "employer_name": "Anduril",
+    "adapter_type": "greenhouse",
+    "board_identifier": "andurilindustries",
+    "source_url": "https://boards.greenhouse.io/andurilindustries",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "DefenseTech",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_ramp",
+    "employer_name": "Ramp",
+    "adapter_type": "greenhouse",
+    "board_identifier": "ramp",
+    "source_url": "https://boards.greenhouse.io/ramp",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "SpendManagement",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_notion",
+    "employer_name": "Notion",
+    "adapter_type": "lever",
+    "board_identifier": "notion",
+    "source_url": "https://jobs.lever.co/notion",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "WorkspaceDocs",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_spotify",
+    "employer_name": "Spotify",
+    "adapter_type": "lever",
+    "board_identifier": "spotify",
+    "source_url": "https://jobs.lever.co/spotify",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/EU/US",
+      "focus": "AudioStreaming",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_netlify",
+    "employer_name": "Netlify",
+    "adapter_type": "lever",
+    "board_identifier": "netlify",
+    "source_url": "https://jobs.lever.co/netlify",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "WebHosting",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_linear",
+    "employer_name": "Linear",
+    "adapter_type": "ashby",
+    "board_identifier": "linear",
+    "source_url": "https://jobs.ashbyhq.com/linear",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "IssueTracking",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_deel",
+    "employer_name": "Deel",
+    "adapter_type": "ashby",
+    "board_identifier": "deel",
+    "source_url": "https://jobs.ashbyhq.com/deel",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "GlobalPayroll",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_remote",
+    "employer_name": "Remote",
+    "adapter_type": "ashby",
+    "board_identifier": "remote",
+    "source_url": "https://jobs.ashbyhq.com/remote",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/Remote",
+      "focus": "GlobalHR",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_vanta",
+    "employer_name": "Vanta",
+    "adapter_type": "ashby",
+    "board_identifier": "vanta",
+    "source_url": "https://jobs.ashbyhq.com/vanta",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "AutomatedCompliance",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_amazon",
+    "employer_name": "Amazon",
+    "adapter_type": "amazon",
+    "board_identifier": "amazon",
+    "source_url": "https://www.amazon.jobs/en-gb/search",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/India/US",
+      "focus": "E-Commerce/Cloud",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_microsoft",
+    "employer_name": "Microsoft",
+    "adapter_type": "microsoft",
+    "board_identifier": "microsoft",
+    "source_url": "https://apply.careers.microsoft.com/careers?",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/India/US",
+      "focus": "EnterpriseSoftware/Cloud",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_google",
+    "employer_name": "Google",
+    "adapter_type": "google",
+    "board_identifier": "google",
+    "source_url": "https://www.google.com/about/careers/applications/jobs/results",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/India/US",
+      "focus": "Search/Cloud/AI",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_meta",
+    "employer_name": "Meta",
+    "adapter_type": "meta",
+    "board_identifier": "meta",
+    "source_url": "https://www.metacareers.com/jobsearch/",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US/India",
+      "focus": "SocialTech/AI",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_uber",
+    "employer_name": "Uber",
+    "adapter_type": "uber",
+    "board_identifier": "uber",
+    "source_url": "https://jobs.uber.com/en/jobs/",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/India/US",
+      "focus": "Mobility/Logistics",
+      "tier": 1
+    }
+  },
+  {
+    "id": "board_netflix",
+    "employer_name": "Netflix",
+    "adapter_type": "netflix",
+    "board_identifier": "netflix",
+    "source_url": "https://explore.jobs.netflix.net/careers",
+    "crawl_interval_minutes": 360,
+    "is_active": 1,
+    "coverage_metrics": {
+      "region": "Global/US",
+      "focus": "MediaStreaming",
+      "tier": 1
+    }
+  }
+]

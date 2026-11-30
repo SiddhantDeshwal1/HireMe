@@ -67,12 +67,14 @@ export const WORLDWIDE_LOCATIONS: string[] = [
   'Halifax, Canada',
   'Victoria, Canada',
 
-  // ── Asia — India ─────────────────────────────────────────────
+  // ── Asia — India (Tech Hubs & Cities) ────────────────────────
   'Bengaluru, India',
   'Hyderabad, India',
   'Pune, India',
   'Mumbai, India',
   'Delhi NCR, India',
+  'Delhi, India',
+  'New Delhi, India',
   'Gurugram, India',
   'Noida, India',
   'Chennai, India',
@@ -83,6 +85,54 @@ export const WORLDWIDE_LOCATIONS: string[] = [
   'Jaipur, India',
   'Indore, India',
   'Coimbatore, India',
+  'Thiruvananthapuram, India',
+  'Nagpur, India',
+  'Bhubaneswar, India',
+  'Visakhapatnam, India',
+  'Surat, India',
+  'Vadodara, India',
+  'Lucknow, India',
+  'Kanpur, India',
+  'Patna, India',
+  'Bhopal, India',
+  'Mysuru, India',
+  'Mangaluru, India',
+  'Goa, India',
+  'Guwahati, India',
+
+  // ── Asia — India (States & Union Territories) ────────────────
+  'Andhra Pradesh, India',
+  'Arunachal Pradesh, India',
+  'Assam, India',
+  'Bihar, India',
+  'Chhattisgarh, India',
+  'Delhi, India',
+  'Goa, India',
+  'Gujarat, India',
+  'Haryana, India',
+  'Himachal Pradesh, India',
+  'Jharkhand, India',
+  'Karnataka, India',
+  'Kerala, India',
+  'Madhya Pradesh, India',
+  'Maharashtra, India',
+  'Manipur, India',
+  'Meghalaya, India',
+  'Mizoram, India',
+  'Nagaland, India',
+  'Odisha, India',
+  'Punjab, India',
+  'Rajasthan, India',
+  'Sikkim, India',
+  'Tamil Nadu, India',
+  'Telangana, India',
+  'Tripura, India',
+  'Uttar Pradesh, India',
+  'Uttarakhand, India',
+  'West Bengal, India',
+  'Jammu and Kashmir, India',
+  'Ladakh, India',
+  'Puducherry, India',
 
   // ── Europe — United Kingdom & Ireland ────────────────────────
   'London, UK',
@@ -267,52 +317,95 @@ export const WORLDWIDE_LOCATIONS: string[] = [
 ];
 
 /**
- * Searches the worldwide locations list with prefix and sub-string matching.
+ * Curated Prebuilt Locations prioritizing:
+ * - India (Country)
+ * - Major Indian Tech Hubs & Metros (Bengaluru, Mumbai, Chennai, Hyderabad, Delhi NCR, Pune, etc.)
+ * - Major Indian States (Karnataka, Maharashtra, Tamil Nadu, Telangana, etc.)
+ * - Remote and major global tech hubs
+ */
+export const PREBUILT_LOCATIONS: string[] = [
+  'India',
+  'Bengaluru, India',
+  'Mumbai, India',
+  'Chennai, India',
+  'Hyderabad, India',
+  'Delhi NCR, India',
+  'Pune, India',
+  'Kolkata, India',
+  'Ahmedabad, India',
+  'Noida, India',
+  'Gurugram, India',
+  'Karnataka, India',
+  'Maharashtra, India',
+  'Tamil Nadu, India',
+  'Telangana, India',
+  'Delhi, India',
+  'Uttar Pradesh, India',
+  'Gujarat, India',
+  'Haryana, India',
+  'Kerala, India',
+  'West Bengal, India',
+  'Rajasthan, India',
+  'Punjab, India',
+  'Remote',
+  'United States',
+  'San Francisco, CA',
+  'New York, NY',
+  'Seattle, WA',
+  'London, UK',
+  'Singapore',
+  'Toronto, Canada',
+  'Berlin, Germany',
+  'Sydney, Australia',
+];
+
+/**
+ * Searches the worldwide and prebuilt locations list with exact, prefix, word, and sub-string matching.
  * Excludes already selected locations.
  */
 export function searchWorldwideLocations(
   query: string,
   selected: string[] = [],
-  limit = 15
+  limit = 20
 ): string[] {
   const q = query.trim().toLowerCase();
   const selectedSet = new Set(selected.map((s) => s.toLowerCase()));
 
   if (!q) {
-    // Return a diverse set of top popular hubs when search is empty
-    const defaults = [
-      'Remote',
-      'San Francisco, CA',
-      'New York, NY',
-      'Seattle, WA',
-      'Bengaluru, India',
-      'London, UK',
-      'Toronto, Canada',
-      'Berlin, Germany',
-      'Singapore',
-      'Tokyo, Japan',
-      'Austin, TX',
-      'Amsterdam, Netherlands',
-      'Zurich, Switzerland',
-      'Sydney, Australia',
-      'Dublin, Ireland',
-    ];
-    return defaults.filter((d) => !selectedSet.has(d.toLowerCase()));
+    return PREBUILT_LOCATIONS.filter((d) => !selectedSet.has(d.toLowerCase()));
   }
 
+  const exactMatches: string[] = [];
   const prefixMatches: string[] = [];
+  const wordMatches: string[] = [];
   const containsMatches: string[] = [];
+  const seen = new Set<string>();
 
-  for (const loc of WORLDWIDE_LOCATIONS) {
+  // Helper to add match without duplicates
+  const addMatch = (loc: string, list: string[]) => {
     const locLower = loc.toLowerCase();
-    if (selectedSet.has(locLower)) continue;
+    if (!seen.has(locLower) && !selectedSet.has(locLower)) {
+      seen.add(locLower);
+      list.push(loc);
+    }
+  };
 
-    if (locLower.startsWith(q)) {
-      prefixMatches.push(loc);
+  // Check prebuilt and worldwide locations
+  const allLocations = Array.from(new Set([...PREBUILT_LOCATIONS, ...WORLDWIDE_LOCATIONS]));
+
+  for (const loc of allLocations) {
+    const locLower = loc.toLowerCase();
+
+    if (locLower === q) {
+      addMatch(loc, exactMatches);
+    } else if (locLower.startsWith(q)) {
+      addMatch(loc, prefixMatches);
+    } else if (locLower.includes(` ${q}`) || locLower.includes(`, ${q}`) || locLower.includes(`(${q}`)) {
+      addMatch(loc, wordMatches);
     } else if (locLower.includes(q)) {
-      containsMatches.push(loc);
+      addMatch(loc, containsMatches);
     }
   }
 
-  return [...prefixMatches, ...containsMatches].slice(0, limit);
+  return [...exactMatches, ...prefixMatches, ...wordMatches, ...containsMatches].slice(0, limit);
 }

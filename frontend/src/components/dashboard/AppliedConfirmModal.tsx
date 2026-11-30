@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, XCircle, Building2, ExternalLink, Sparkles } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { usePreferences } from '@/context/PreferencesContext';
 import {
   clearPendingApplication,
@@ -13,164 +13,129 @@ import {
 } from '@/lib/api';
 import { toast } from 'sonner';
 import { CompanyLogo } from '@/components/ui/CompanyLogo';
+import { listResumeVersions, type ResumeVersion } from '@/lib/resumes';
 
 export function AppliedConfirmModal() {
-  const { currentUser } = usePreferences();
+  const { currentUser, isHydrated } = usePreferences();
+  if (!isHydrated || !currentUser) return null;
+  return <ApplicationConfirmation key={currentUser.username} username={currentUser.username} />;
+}
+
+function ApplicationConfirmation({ username }: { username: string }) {
   const [pending, setPending] = useState<PendingApplicationData | null>(null);
-  const [isOpen, setIsOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [versions, setVersions] = useState<ResumeVersion[]>([]);
+  const [selectedVersionId, setSelectedVersionId] = useState('');
+  const [loadingVersions, setLoadingVersions] = useState(false);
 
   useEffect(() => {
+    const timers = new Set<ReturnType<typeof setTimeout>>();
     const checkForPending = () => {
-      // Don't interrupt if modal is already open
-      if (isOpen) return;
+      if (document.visibilityState !== 'visible') return;
       const data = getPendingApplication();
-      if (data) {
-        setPending(data);
-        setIsOpen(true);
-      }
+      // Pending applications belong to the account that opened the employer site.
+      if (data?.username === username) setPending(data);
     };
-
-    const handleFocus = () => {
-      // Small timeout to allow tab switch/DOM focus to settle
-      setTimeout(checkForPending, 400);
+    const scheduleCheck = () => {
+      const timer = setTimeout(() => { timers.delete(timer); checkForPending(); }, 400);
+      timers.add(timer);
     };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        setTimeout(checkForPending, 400);
-      }
-    };
-
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    // Initial check on mount
-    const timer = setTimeout(checkForPending, 800);
-
+    window.addEventListener('focus', scheduleCheck);
+    document.addEventListener('visibilitychange', scheduleCheck);
+    scheduleCheck();
     return () => {
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      clearTimeout(timer);
+      timers.forEach(clearTimeout);
+      window.removeEventListener('focus', scheduleCheck);
+      document.removeEventListener('visibilitychange', scheduleCheck);
     };
-  }, [isOpen]);
+  }, [username]);
 
-  if (!isOpen || !pending) return null;
+  useEffect(() => {
+    if (!pending) return;
+    let alive = true;
+    setVersions([]);
+    setSelectedVersionId('');
+    setLoadingVersions(true);
+    void listResumeVersions(pending.jobId).then(items => {
+      if (alive) setVersions(items);
+    }).catch(() => {
+      // Resume selection is optional; application confirmation remains available.
+    }).finally(() => { if (alive) setLoadingVersions(false); });
+    return () => { alive = false; };
+  }, [pending?.jobId]);
 
-  const username = currentUser?.username || 'admin';
-
-  const handleConfirm = async (actuallyApplied: boolean) => {
-    setIsSubmitting(true);
-    try {
-      if (actuallyApplied) {
-        await recordJobApplication({
-          username,
-          jobId: pending.jobId,
-          jobTitle: pending.jobTitle,
-          companyName: pending.companyName,
-          companyLogoUrl: pending.companyLogoUrl,
-          applyUrl: pending.applyUrl,
-          status: 'applied',
-        });
-        toast.success('Application Logged!', {
-          description: `Marked "${pending.jobTitle}" as applied in Your Career.`,
-        });
-      } else {
-        toast.info('Application not recorded', {
-          description: 'You can always track your applications from your History dashboard.',
-        });
-      }
-    } catch (err) {
-      console.error('Error logging application response:', err);
-    } finally {
+  const dismiss = () => {
+    if (isSubmitting) return;
+    const latest = getPendingApplication();
+    if (latest?.timestamp === pending?.timestamp && latest?.jobId === pending?.jobId) {
       clearPendingApplication();
-      setIsOpen(false);
+    }
+    setPending(null);
+    setError('');
+  };
+
+  const handleConfirm = async () => {
+    if (!pending || pending.username !== username || isSubmitting) return;
+    setIsSubmitting(true);
+    setError('');
+    try {
+      await recordJobApplication({
+        username,
+        jobId: pending.jobId,
+        jobTitle: pending.jobTitle,
+        companyName: pending.companyName,
+        companyLogoUrl: pending.companyLogoUrl,
+        applyUrl: pending.applyUrl,
+        status: 'applied',
+        resume_version_id: selectedVersionId,
+      });
+      const latest = getPendingApplication();
+      if (latest?.timestamp === pending.timestamp && latest.jobId === pending.jobId) {
+        clearPendingApplication();
+      }
       setPending(null);
+      toast.success('Application added to your history');
+    } catch {
+      setError('Your application was not recorded. Try again when the connection is available.');
+    } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          transition={{ duration: 0.2 }}
-          className="w-full max-w-md bg-card border border-border rounded-3xl p-6 sm:p-7 shadow-2xl space-y-6 relative overflow-hidden"
-        >
-          {/* Top highlight bar */}
-          <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-navy-600 via-indigo-600 to-cyan-500" />
-
-          {/* Header */}
-          <div className="flex items-start gap-4">
-            <CompanyLogo
-              name={pending.companyName}
-              logoUrl={pending.companyLogoUrl}
-              size="sm"
-            />
-            <div className="min-w-0 flex-1">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-navy-600 dark:text-navy-400 bg-navy-500/10 px-2.5 py-0.5 rounded-full border border-navy-500/20 mb-1">
-                <Sparkles className="w-3 h-3 text-navy-500" />
-                Application Tracker
-              </span>
-              <h3 className="text-xl font-black text-foreground tracking-tight leading-snug">
-                Did you actually apply?
-              </h3>
-            </div>
-          </div>
-
-          {/* Details Card */}
-          <div className="p-4 rounded-2xl bg-secondary/40 border border-border/70 space-y-2">
-            <div className="text-sm sm:text-base font-extrabold text-foreground truncate">
-              {pending.jobTitle}
-            </div>
-            <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
-              <Building2 className="w-3.5 h-3.5 text-navy-500" />
-              <span>{pending.companyName}</span>
-              <span>•</span>
-              <a
-                href={pending.applyUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="hover:text-foreground text-navy-600 dark:text-navy-400 flex items-center gap-1 font-semibold truncate"
-              >
-                <span>View portal link</span>
-                <ExternalLink className="w-3 h-3 shrink-0" />
+    <Dialog open={pending !== null} onOpenChange={open => { if (!open) dismiss(); }}>
+      <DialogContent showCloseButton={false} className="sm:max-w-md p-6 space-y-2" aria-busy={isSubmitting}>
+        <DialogHeader>
+          <DialogTitle className="text-xl font-semibold leading-snug">Did you submit an application?</DialogTitle>
+          <DialogDescription>Only add this job to your application history after you submit it on the employer’s website.</DialogDescription>
+        </DialogHeader>
+        {pending && (
+          <div className="flex items-start gap-3 rounded-lg border border-border p-4">
+            <CompanyLogo name={pending.companyName} logoUrl={pending.companyLogoUrl} size="sm" />
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium break-words">{pending.jobTitle}</p>
+              <p className="text-sm text-muted-foreground">{pending.companyName}</p>
+              <a href={pending.applyUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-primary underline underline-offset-4">
+                Employer website <ExternalLink aria-hidden="true" className="size-3.5" />
               </a>
             </div>
           </div>
-
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed font-medium">
-            Let us know if you submitted your application on the official site so we can organize your application history.
-          </p>
-
-          {/* Action Buttons: Yes / No */}
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isSubmitting}
-              onClick={() => handleConfirm(false)}
-              className="rounded-2xl border-border font-bold text-xs sm:text-sm h-12 gap-2 hover:bg-secondary"
-            >
-              <XCircle className="w-4 h-4 text-muted-foreground" />
-              <span>No, Not Yet</span>
-            </Button>
-
-            <Button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => handleConfirm(true)}
-              className="rounded-2xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs sm:text-sm h-12 gap-2 shadow-md shadow-navy-600/20"
-            >
-              <CheckCircle2 className="w-4 h-4 text-white" />
-              <span>Yes, I Applied</span>
-            </Button>
-          </div>
-        </motion.div>
-      </div>
-    </AnimatePresence>
+        )}
+        {pending && <div className="space-y-2">
+          <label htmlFor="applied-resume-version" className="block text-sm font-medium">Resume used for this application</label>
+          <select id="applied-resume-version" value={selectedVersionId} onChange={event => setSelectedVersionId(event.target.value)} disabled={isSubmitting || loadingVersions} className="min-h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+            <option value="">No saved version selected</option>
+            {versions.map(version => <option key={version.id} value={version.id}>{version.template === 'compact' ? 'Compact' : 'Classic'} · {new Date(version.createdAt).toLocaleDateString()} · {version.id.slice(-8)}</option>)}
+          </select>
+          <p className="text-xs text-muted-foreground">Select a version only if you submitted that exact file. You can create one in <a href={`/resumes?jobId=${encodeURIComponent(pending.jobId)}`} className="underline underline-offset-2">Resume preparation</a>.</p>
+        </div>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2">
+          <Button type="button" variant="outline" disabled={isSubmitting} onClick={dismiss} className="flex-1">Not yet</Button>
+          <Button type="button" disabled={isSubmitting} onClick={handleConfirm} className="flex-1">{isSubmitting ? 'Recording…' : 'Yes, I applied'}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

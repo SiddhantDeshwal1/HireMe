@@ -11,7 +11,7 @@ import logging
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, status, UploadFile, File, Form, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +31,7 @@ from database import (
     record_job_application,
     get_user_job_applications,
     delete_job_application,
+    update_job_application_status,
     create_user,
     get_user_by_username,
     authenticate_user,
@@ -61,8 +62,16 @@ from models.user import (
 from notifications import send_test_webhook_alert
 from cache import cache
 from resume_analyzer import analyze_resume_text, extract_text_from_pdf
+from matching_engine import calculate_match_score
 from worker import periodic_worker, worker_telemetry, scrape_all_sites, add_career_link, read_links
 from urllib.parse import urlparse
+from career_api import router as career_router
+from history_api import router as history_router
+from research_api import router as research_router
+from resume_preparation_api import router as resume_preparation_router
+from saved_searches import router as saved_searches_router, init_saved_searches_db
+from career import init_career_tables
+from job_history import init_history_db
 
 logging.basicConfig(
     level=logging.INFO,
@@ -79,6 +88,10 @@ MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 async def lifespan(app: FastAPI):
     log.info("HireMe backend initializing...")
     init_db()
+    init_career_tables()
+    init_history_db()
+    init_saved_searches_db()
+    cache.invalidate_all()
     # Launch background worker
     worker_task = asyncio.create_task(periodic_worker())
     yield
@@ -103,6 +116,11 @@ app.add_middleware(
 
 # Mount local company logo assets
 app.mount("/logos", StaticFiles(directory=str(MEDIA_DIR)), name="logos")
+app.include_router(career_router)
+app.include_router(history_router)
+app.include_router(research_router)
+app.include_router(resume_preparation_router)
+app.include_router(saved_searches_router)
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -156,6 +174,13 @@ async def health():
     }
 
 
+@app.post("/api/cache/clear")
+async def clear_cache(admin_user: dict = Depends(require_admin_user)):
+    """Clear query cache."""
+    cache.invalidate_all()
+    return {"success": True, "message": "Cache invalidated"}
+
+
 @app.get("/api/v1/companies")
 async def get_companies():
     """Return live list of tracked companies and active opening counts."""
@@ -203,6 +228,13 @@ async def get_jobs(
     limit: int = Query(10, ge=1, le=100, description="Items per page"),
     match_resume: bool = Query(False, description="Filter/rank by resume skills"),
     resume_skills: str | None = Query(None, description="Comma-separated resume skills"),
+    target_roles: str | None = Query(None, description="Comma-separated candidate target roles"),
+    candidate_title: str | None = Query(None, description="Candidate title"),
+    candidate_seniority: str | None = Query(None, description="Candidate seniority level"),
+    candidate_work_setup: str | None = Query(None, description="Candidate preferred work setup"),
+    candidate_salary_min: float | None = Query(None, description="Candidate minimum required salary"),
+    candidate_salary_max: float | None = Query(None, description="Candidate maximum desired salary"),
+    current_user: dict | None = Depends(get_current_user_optional),
 ):
     """
     Search jobs strictly from SQLite database with in-memory caching.
@@ -224,7 +256,16 @@ async def get_jobs(
     experience_levels = [s.strip().lower() for s in experience_level.split(",") if s.strip()] if isinstance(experience_level, str) else []
     parsed_resume_skills = [s.strip() for s in resume_skills.split(",") if s.strip()] if isinstance(resume_skills, str) else []
     skill_list = [s.strip() for s in skills.split(",") if s.strip()] if isinstance(skills, str) else []
-    loc_list = [l.strip() for l in locations.split(",") if l.strip()] if isinstance(locations, str) else []
+    loc_list = []
+    if locations and isinstance(locations, str):
+        if "|" in locations:
+            loc_list = [l.strip() for l in locations.split("|") if l.strip()]
+        elif ";" in locations:
+            loc_list = [l.strip() for l in locations.split(";") if l.strip()]
+        elif "," in locations and not any(locations.lower().endswith(s) for s in (", india", ", us", ", usa", ", ca", ", uk", ", de", ", fr", ", au")):
+            loc_list = [l.strip() for l in locations.split(",") if l.strip()]
+        else:
+            loc_list = [locations.strip()]
     degree_list = [d.strip() for d in degrees.split(",") if d.strip()] if isinstance(degrees, str) else []
 
     grad_year_list: list[int] = []
@@ -256,6 +297,44 @@ async def get_jobs(
     safe_limit = limit if isinstance(limit, int) else 10
     safe_match_resume = bool(match_resume) if isinstance(match_resume, bool) else False
 
+    # Collect candidate profile from user or explicit query params for matching engine
+    candidate_profile: dict[str, Any] = {}
+    if current_user and isinstance(current_user, dict) and "username" in current_user:
+        try:
+            profile = get_or_create_user_profile(current_user["username"])
+            prefs = profile.get("preferences") or {}
+            candidate_profile = {
+                "skills": profile.get("resumeSkills") or prefs.get("primaryTechStack") or [],
+                "targetRoles": prefs.get("targetRoles") or ([profile.get("currentTitle")] if profile.get("currentTitle") else []),
+                "experienceLevels": prefs.get("experienceLevels") or [],
+                "workSetups": prefs.get("workSetups") or [],
+                "minSalary": prefs.get("minSalary"),
+            }
+        except Exception as e:
+            log.warning("Could not load user profile for candidate matching: %s", e)
+
+    if parsed_resume_skills:
+        existing_s = list(candidate_profile.get("skills") or [])
+        candidate_profile["skills"] = list(dict.fromkeys(existing_s + parsed_resume_skills))
+    elif skill_list and not candidate_profile.get("skills"):
+        candidate_profile["skills"] = skill_list
+
+    raw_roles = (target_roles if isinstance(target_roles, str) else "") or (candidate_title if isinstance(candidate_title, str) else "")
+    explicit_roles = [r.strip() for r in raw_roles.split(",") if r.strip()]
+    if explicit_roles:
+        candidate_profile["targetRoles"] = explicit_roles
+
+    if isinstance(candidate_seniority, str) and candidate_seniority.strip():
+        candidate_profile["experienceLevels"] = [s.strip() for s in candidate_seniority.split(",") if s.strip()]
+
+    if isinstance(candidate_work_setup, str) and candidate_work_setup.strip():
+        candidate_profile["workSetups"] = [s.strip() for s in candidate_work_setup.split(",") if s.strip()]
+
+    if isinstance(candidate_salary_min, (int, float)):
+        candidate_profile["minSalary"] = float(candidate_salary_min)
+    if isinstance(candidate_salary_max, (int, float)):
+        candidate_profile["maxSalary"] = float(candidate_salary_max)
+
     cache_params = {
         "q": safe_q,
         "companies": sorted(company_list),
@@ -284,6 +363,15 @@ async def get_jobs(
         "match_resume": safe_match_resume,
         "resume_skills": sorted(parsed_resume_skills),
     }
+    if candidate_profile:
+        cache_params["cand_skills"] = sorted(candidate_profile.get("skills") or [])
+        cache_params["cand_roles"] = sorted(candidate_profile.get("targetRoles") or [])
+        cache_params["cand_levels"] = sorted(candidate_profile.get("experienceLevels") or [])
+        cache_params["cand_setup"] = sorted(candidate_profile.get("workSetups") or [])
+        cache_params["cand_sal"] = candidate_profile.get("minSalary")
+    if current_user and isinstance(current_user, dict) and "username" in current_user:
+        cache_params["current_user"] = current_user.get("username", "")
+
     cache_key = cache.make_key("jobs", cache_params)
 
     # Check query cache
@@ -321,6 +409,7 @@ async def get_jobs(
         offset=offset,
         resume_skills=parsed_resume_skills,
         match_resume=safe_match_resume,
+        candidate_profile=candidate_profile,
     )
 
     total_pages = max(1, (total_matching + safe_limit - 1) // safe_limit)
@@ -350,12 +439,16 @@ async def get_jobs(
 
 @app.get("/api/jobs/{job_id}")
 @app.get("/api/v1/jobs/{job_id}")
-async def get_job(job_id: str):
+async def get_job(
+    job_id: str,
+    current_user: dict | None = Depends(get_current_user_optional),
+):
     """
     Get full details for a single job opening by its unique ID.
     Used when opening a dedicated job view page.
     """
-    cache_key = f"job:{job_id}"
+    user_key = current_user["username"] if (current_user and isinstance(current_user, dict) and "username" in current_user) else "anon"
+    cache_key = f"job:{job_id}:{user_key}"
     cached_job = cache.get(cache_key)
     if cached_job is not None:
         return cached_job
@@ -363,6 +456,32 @@ async def get_job(job_id: str):
     job = get_job_by_id(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job opening not found.")
+
+    if current_user and isinstance(current_user, dict) and "username" in current_user:
+        try:
+            profile = get_or_create_user_profile(current_user["username"])
+            prefs = profile.get("preferences") or {}
+            cand_profile = {
+                "skills": profile.get("resumeSkills") or prefs.get("primaryTechStack") or [],
+                "targetRoles": prefs.get("targetRoles") or ([profile.get("currentTitle")] if profile.get("currentTitle") else []),
+                "experienceLevels": prefs.get("experienceLevels") or [],
+                "workSetups": prefs.get("workSetups") or [],
+                "minSalary": prefs.get("minSalary"),
+            }
+            if any(cand_profile.values()):
+                score_info = calculate_match_score(cand_profile, job)
+                job["matchScore"] = score_info["compositeScore"]
+                job["compositeScore"] = score_info["compositeScore"]
+                job["matchLevel"] = score_info["matchLevel"]
+                job["matchedSkills"] = score_info["matchedSkills"]
+                job["missingSkills"] = score_info["missingSkills"]
+                job["matchedResumeSkills"] = score_info["matchedSkills"]
+                job["resumeMatchScore"] = score_info["compositeScore"]
+                job["resumeMatchLevel"] = score_info["matchLevel"]
+                job["matchBreakdown"] = score_info["breakdown"]
+                job["matchReasons"] = score_info.get("matchReasons", [])
+        except Exception as e:
+            log.warning("Could not calculate match score for job %s: %s", job_id, e)
 
     cache.set(cache_key, job, ttl=300)
     return job
@@ -409,8 +528,8 @@ async def register(req: UserRegisterRequest):
     user = create_user(
         username=req.username,
         password_hash=pw_hash,
-        email=req.email or f"{req.username}@hireme.dev",
-        name=req.name or req.username.capitalize(),
+        email=req.email or "",
+        name=req.name or "",
     )
     token = create_access_token({"sub": user["username"], "role": user["role"]})
     return {
@@ -426,22 +545,17 @@ async def register(req: UserRegisterRequest):
 async def login(credentials: LoginRequest):
     """
     Authenticate user and return signed JWT access token.
-    Supports both database users and legacy fallback accounts.
+    New accounts must be created through the registration endpoint.
     """
     u = credentials.username.strip().lower()
-    p = credentials.password.strip()
+    p = credentials.password
 
     user = authenticate_user(u, p)
     if not user:
-        # Auto-create demo candidate user on first login if valid credentials
-        if len(u) >= 2 and len(p) >= 2 and not get_user_by_username(u):
-            pw_hash = hash_password(p)
-            user = create_user(username=u, password_hash=pw_hash)
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid username or password.",
-            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password.",
+        )
 
     token = create_access_token({"sub": user["username"], "role": user["role"]})
     return {
@@ -466,10 +580,10 @@ async def get_current_user_profile(user: dict = Depends(require_current_user)):
 @app.get("/api/v1/user/saved-jobs")
 async def get_saved_jobs(
     username: str | None = None,
-    current_user: dict | None = Depends(get_current_user_optional),
+    current_user: dict = Depends(require_current_user),
 ):
     """Retrieve bookmarked jobs for the user."""
-    target_user = current_user["username"] if current_user else (username or "admin")
+    target_user = current_user["username"]
     saved = get_saved_jobs_for_user(target_user)
     saved_ids = get_saved_job_ids_for_user(target_user)
     return {"data": saved, "savedJobIds": saved_ids, "count": len(saved)}
@@ -479,10 +593,10 @@ async def get_saved_jobs(
 async def save_job(
     job_id: str,
     username: str | None = None,
-    current_user: dict | None = Depends(get_current_user_optional),
+    current_user: dict = Depends(require_current_user),
 ):
     """Bookmark a job for the user."""
-    target_user = current_user["username"] if current_user else (username or "admin")
+    target_user = current_user["username"]
     save_job_for_user(target_user, job_id)
     saved_ids = get_saved_job_ids_for_user(target_user)
     return {"success": True, "savedJobIds": saved_ids}
@@ -492,10 +606,10 @@ async def save_job(
 async def unsave_job(
     job_id: str,
     username: str | None = None,
-    current_user: dict | None = Depends(get_current_user_optional),
+    current_user: dict = Depends(require_current_user),
 ):
     """Remove a bookmarked job for the user."""
-    target_user = current_user["username"] if current_user else (username or "admin")
+    target_user = current_user["username"]
     remove_saved_job_for_user(target_user, job_id)
     saved_ids = get_saved_job_ids_for_user(target_user)
     return {"success": True, "savedJobIds": saved_ids}
@@ -504,13 +618,13 @@ async def unsave_job(
 # ── Notification Webhooks Management (Phase 9) ────────────────────────────────
 
 @app.get("/api/v1/admin/webhooks")
-async def get_webhooks():
+async def get_webhooks(admin_user: dict = Depends(require_admin_user)):
     """List all registered notification webhooks."""
     return {"data": list_webhooks()}
 
 
 @app.post("/api/v1/admin/webhooks", status_code=status.HTTP_201_CREATED)
-async def add_webhook(req: WebhookCreateRequest):
+async def add_webhook(req: WebhookCreateRequest, admin_user: dict = Depends(require_admin_user)):
     """Register a new Discord, Telegram, or generic alert webhook."""
     created = create_webhook(
         name=req.name,
@@ -522,7 +636,7 @@ async def add_webhook(req: WebhookCreateRequest):
 
 
 @app.delete("/api/v1/admin/webhooks/{webhook_id}")
-async def remove_webhook(webhook_id: str):
+async def remove_webhook(webhook_id: str, admin_user: dict = Depends(require_admin_user)):
     """Delete a notification webhook."""
     deleted = delete_webhook(webhook_id)
     if not deleted:
@@ -531,7 +645,7 @@ async def remove_webhook(webhook_id: str):
 
 
 @app.post("/api/v1/admin/webhooks/test")
-async def test_webhook(req: WebhookCreateRequest):
+async def test_webhook(req: WebhookCreateRequest, admin_user: dict = Depends(require_admin_user)):
     """Dispatch a test notification payload to verify a webhook URL."""
     wh_dict = req.model_dump()
     ok, msg = send_test_webhook_alert(wh_dict)
@@ -540,21 +654,48 @@ async def test_webhook(req: WebhookCreateRequest):
 
 # ── Job Application Tracking & History (Requirement 5) ────────────────────────
 
+ApplicationStatus = Literal["preparing", "applied", "screening", "interviewing", "offer", "offered", "accepted", "rejected", "withdrawn", "closed"]
+
+
 class JobApplicationRequest(BaseModel):
-    username: str = "admin"
+    username: str = ""
     jobId: str
     jobTitle: str
     companyName: str
     companyLogoUrl: str | None = None
     applyUrl: str
-    status: str = "applied"
+    status: ApplicationStatus = "applied"
     notes: str | None = ""
+    submission_evidence: str | None = "user_reported"
+    screening_answers_json: str | None = "[]"
+    resume_version_id: str | None = ""
+    confirmation_text: str | None = ""
+    confirmation_notes: str | None = ""
+    role_family: str | None = ""
+    source_portal: str | None = ""
+    description_snapshot: str | None = None
+    descriptionSnapshot: str | None = None
+
+
+@app.get("/api/v1/user/applications/outcomes")
+async def get_user_application_outcomes_endpoint(
+    current_user: dict = Depends(require_current_user),
+):
+    """Aggregate application outcomes and response rates with sample-size safeguards."""
+    from applications import calculate_application_outcomes
+    return {
+        "success": True,
+        "outcomes": calculate_application_outcomes(username=current_user["username"]),
+    }
 
 
 @app.get("/api/v1/user/applications")
-async def get_user_applications_endpoint(username: str = Query("admin")):
-    """Get all submitted job applications for the given user."""
-    applications = get_user_job_applications(username=username)
+async def get_user_applications_endpoint(
+    username: str | None = None,
+    current_user: dict = Depends(require_current_user),
+):
+    """Get submitted applications for the authenticated account."""
+    applications = get_user_job_applications(username=current_user["username"])
     return {
         "success": True,
         "data": applications,
@@ -563,9 +704,19 @@ async def get_user_applications_endpoint(username: str = Query("admin")):
 
 
 @app.post("/api/v1/user/applications", status_code=status.HTTP_201_CREATED)
-async def record_user_application_endpoint(payload: JobApplicationRequest):
-    """Record or update a user application status (applied / not_applied)."""
-    record = record_job_application(username=payload.username, data=payload.model_dump())
+async def record_user_application_endpoint(
+    payload: JobApplicationRequest,
+    current_user: dict = Depends(require_current_user),
+):
+    """Record an application for the authenticated account."""
+    data = payload.model_dump()
+    data["username"] = current_user["username"]
+    if data["status"] == "offered":
+        data["status"] = "offer"
+    try:
+        record = record_job_application(username=current_user["username"], data=data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "success": True,
         "message": "Application logged in database.",
@@ -573,10 +724,30 @@ async def record_user_application_endpoint(payload: JobApplicationRequest):
     }
 
 
+class ApplicationStatusUpdate(BaseModel):
+    status: ApplicationStatus
+
+
+@app.patch("/api/v1/user/applications/{app_id}")
+async def update_user_application_endpoint(
+    app_id: str,
+    payload: ApplicationStatusUpdate,
+    current_user: dict = Depends(require_current_user),
+):
+    application = update_job_application_status(current_user["username"], app_id, payload.status)
+    if application is None:
+        raise HTTPException(status_code=404, detail="Application record not found.")
+    return {"success": True, "application": application}
+
+
 @app.delete("/api/v1/user/applications/{app_id}")
-async def delete_user_application_endpoint(app_id: str, username: str = Query("admin")):
-    """Delete an application record from the history."""
-    deleted = delete_job_application(username=username, app_id=app_id)
+async def delete_user_application_endpoint(
+    app_id: str,
+    username: str | None = None,
+    current_user: dict = Depends(require_current_user),
+):
+    """Delete a record owned by the authenticated account."""
+    deleted = delete_job_application(username=current_user["username"], app_id=app_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Application record not found.")
     return {"success": True, "message": "Application record removed."}
@@ -585,10 +756,13 @@ async def delete_user_application_endpoint(app_id: str, username: str = Query("a
 # ── Profile Dashboard & Resume Match Engine (Requirements 2, 5, 8) ───────────
 
 
+MAX_RESUME_BYTES = 10 * 1024 * 1024
+
+
 class ResumeParseRequest(BaseModel):
     resumeText: str
     fileName: str | None = "uploaded_resume.txt"
-    username: str = "admin"
+    username: str = ""
 
 
 class AddLinkRequest(BaseModel):
@@ -596,43 +770,71 @@ class AddLinkRequest(BaseModel):
 
 
 @app.get("/api/v1/user/profile")
-async def get_user_profile_endpoint(username: str = "admin"):
-    """Fetch complete user profile, citizenship, contact, links, and resume skills."""
-    return get_or_create_user_profile(username=username)
+async def get_user_profile_endpoint(
+    username: str | None = None,
+    current_user: dict = Depends(require_current_user),
+):
+    """Fetch the authenticated account's profile."""
+    return get_or_create_user_profile(username=current_user["username"])
 
 
 @app.put("/api/v1/user/profile")
-async def update_user_profile_endpoint(body: ProfileUpdateRequest, username: str = "admin"):
-    """Update profile information, links, work authorization, or resume skills."""
+async def update_user_profile_endpoint(
+    body: ProfileUpdateRequest,
+    username: str | None = None,
+    current_user: dict = Depends(require_current_user),
+):
+    """Update the authenticated account's profile."""
     data = body.model_dump(exclude_unset=True)
-    updated = update_user_profile(username=username, data=data)
+    updated = update_user_profile(username=current_user["username"], data=data)
     cache.invalidate_all()
     return updated
 
 
+def _validate_resume_text(text: str) -> str:
+    try:
+        byte_length = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise HTTPException(status_code=422, detail="The resume contains unreadable characters. Paste plain text or upload a UTF-8 TXT file.")
+    if byte_length > MAX_RESUME_BYTES:
+        raise HTTPException(status_code=413, detail="The resume exceeds 10 MB. Choose a smaller PDF or TXT file.")
+    if not text.strip() or not any(char.isalnum() for char in text):
+        raise HTTPException(status_code=422, detail="No readable resume text was found. Paste your resume text or upload a PDF with selectable text.")
+    if any((ord(char) < 32 and char not in "\t\n\r\f") or ord(char) == 127 for char in text):
+        raise HTTPException(status_code=422, detail="The resume is not readable plain text. Upload a PDF or save the text as UTF-8 TXT.")
+    return text
+
+
 @app.post("/api/v1/resume/parse")
-async def parse_resume_endpoint(payload: ResumeParseRequest):
+async def parse_resume_endpoint(
+    payload: ResumeParseRequest,
+    current_user: dict = Depends(require_current_user),
+):
     """
     Parse resume text to extract technical skills and automatically update the user's profile and onboarding preferences.
     """
-    analysis = analyze_resume_text(payload.resumeText)
-    current_profile = get_or_create_user_profile(username=payload.username)
-    prefs = current_profile.get("preferences", {})
+    text = _validate_resume_text(payload.resumeText)
+    analysis = analyze_resume_text(text)
+    current_profile = get_or_create_user_profile(username=current_user["username"])
+    prefs = dict(current_profile.get("preferences") or {})
 
     # Auto-update onboarding criteria based on extracted resume skills
-    prefs["primaryTechStack"] = analysis["allSkills"][:8]
-    prefs["experienceLevels"] = [analysis["inferredSeniority"]]
+    if analysis["allSkills"]:
+        prefs["primaryTechStack"] = analysis["allSkills"][:8]
+    if analysis["inferredSeniority"]:
+        prefs["experienceLevels"] = [analysis["inferredSeniority"]]
     if analysis["suggestedRoles"]:
         prefs["targetRoles"] = analysis["suggestedRoles"]
 
     update_data = {
-        "resumeFileName": payload.fileName or "resume.pdf",
-        "resumeText": payload.resumeText,
+        "resumeFileName": payload.fileName or "pasted_resume.txt",
+        "resumeText": text,
         "resumeSkills": analysis["allSkills"],
-        "yearsOfExperience": analysis["experienceYears"],
         "preferences": prefs,
     }
-    updated_profile = update_user_profile(username=payload.username, data=update_data)
+    if analysis["experienceYears"] is not None:
+        update_data["yearsOfExperience"] = analysis["experienceYears"]
+    updated_profile = update_user_profile(username=current_user["username"], data=update_data)
     cache.invalidate_all()
     return {
         "success": True,
@@ -650,28 +852,37 @@ async def parse_resume_endpoint(payload: ResumeParseRequest):
 @app.post("/api/v1/resume/upload")
 async def upload_resume_file(
     file: UploadFile = File(...),
-    username: str = Form("admin"),
+    username: str | None = Form(None),
+    current_user: dict = Depends(require_current_user),
 ):
-    """Handle resume file upload (PDF, TXT, DOCX), extract text with pypdf, and auto-update onboarding preferences."""
-    content = await file.read()
-    filename = file.filename or "resume.pdf"
-    text = ""
-
-    if filename.lower().endswith(".pdf"):
+    """Extract readable PDF/TXT resumes without treating binary data as text."""
+    filename = file.filename or ""
+    extension = Path(filename).suffix.lower()
+    if extension not in {".pdf", ".txt"}:
+        raise HTTPException(status_code=415, detail="Unsupported file type. Upload a PDF or UTF-8 TXT resume.")
+    content = await file.read(MAX_RESUME_BYTES + 1)
+    if len(content) > MAX_RESUME_BYTES:
+        raise HTTPException(status_code=413, detail="The resume exceeds 10 MB. Choose a smaller PDF or TXT file.")
+    if extension == ".pdf":
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(status_code=422, detail="This file could not be read as a PDF. Upload a valid PDF with selectable text, or paste your resume text.")
         text = extract_text_from_pdf(content)
     else:
         try:
-            text = content.decode("utf-8", errors="ignore")
-        except Exception:
-            text = ""
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise HTTPException(status_code=422, detail="This TXT file could not be decoded. Save it as UTF-8 TXT, or upload a PDF with selectable text.")
+    text = _validate_resume_text(text)
 
     analysis = analyze_resume_text(text)
-    current_profile = get_or_create_user_profile(username=username)
-    prefs = current_profile.get("preferences", {})
+    current_profile = get_or_create_user_profile(username=current_user["username"])
+    prefs = dict(current_profile.get("preferences") or {})
 
     # Auto-update onboarding preferences from resume
-    prefs["primaryTechStack"] = analysis["allSkills"][:8]
-    prefs["experienceLevels"] = [analysis["inferredSeniority"]]
+    if analysis["allSkills"]:
+        prefs["primaryTechStack"] = analysis["allSkills"][:8]
+    if analysis["inferredSeniority"]:
+        prefs["experienceLevels"] = [analysis["inferredSeniority"]]
     if analysis["suggestedRoles"]:
         prefs["targetRoles"] = analysis["suggestedRoles"]
 
@@ -679,10 +890,11 @@ async def upload_resume_file(
         "resumeFileName": filename,
         "resumeText": text[:15000],
         "resumeSkills": analysis["allSkills"],
-        "yearsOfExperience": analysis["experienceYears"],
         "preferences": prefs,
     }
-    updated_profile = update_user_profile(username=username, data=update_data)
+    if analysis["experienceYears"] is not None:
+        update_data["yearsOfExperience"] = analysis["experienceYears"]
+    updated_profile = update_user_profile(username=current_user["username"], data=update_data)
     cache.invalidate_all()
     return {
         "success": True,
@@ -700,7 +912,7 @@ async def upload_resume_file(
 # ── Admin Scraper Monitoring & Live Operations (Requirement 1) ────────────────
 
 @app.get("/api/v1/admin/scraper/status")
-async def get_admin_scraper_status():
+async def get_admin_scraper_status(admin_user: dict = Depends(require_admin_user)):
     """Admin live scraper monitor telemetry, schedules, and live logs."""
     active_urls = read_links()
     active_sites_data = []
@@ -717,7 +929,7 @@ async def get_admin_scraper_status():
             "lastNewJobs": stat.get("lastNewJobs", 0),
             "totalFound": stat.get("totalFound", 0),
             "durationMs": stat.get("durationMs", 0),
-            "totalInDb": available_comps.get(comp_name.lower(), 10),
+            "totalInDb": available_comps.get(comp_name.lower(), 0),
         })
 
     return {
@@ -734,7 +946,7 @@ async def get_admin_scraper_status():
 
 
 @app.post("/api/v1/admin/scraper/trigger")
-async def trigger_admin_scraper():
+async def trigger_admin_scraper(admin_user: dict = Depends(require_admin_user)):
     """Trigger an immediate live scraping sweep across all career portals."""
     if worker_telemetry.is_scraping_now:
         return {"success": False, "message": "Scrape cycle is currently running in background."}
@@ -751,7 +963,10 @@ async def trigger_admin_scraper():
 
 
 @app.post("/api/v1/admin/scraper/add-link")
-async def add_admin_scraper_link(payload: AddLinkRequest):
+async def add_admin_scraper_link(
+    payload: AddLinkRequest,
+    admin_user: dict = Depends(require_admin_user),
+):
     """Add a career website URL to the scraping pipeline."""
     res = add_career_link(payload.url)
     if res.get("status") == "active":

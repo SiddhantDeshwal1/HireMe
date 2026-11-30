@@ -8,6 +8,7 @@ export type DegreeType = 'Associate' | 'Bachelors' | 'Masters' | 'Ph.D.';
 export type GraduationBatch = '2024' | '2025' | '2026' | '2027' | '2028+';
 export type EmploymentType = 'Full-time' | 'Part-time' | 'Temporary' | 'Intern';
 export type WorkArrangement = 'Remote' | 'Hybrid' | 'Onsite';
+export type CompensationType = 'base' | 'total_compensation' | 'ote';
 
 export interface SalaryRange {
   min: number | null;
@@ -16,6 +17,7 @@ export interface SalaryRange {
   interval: 'yearly' | 'monthly' | 'hourly' | string;
   isEstimated: boolean;
   isPayDisclosed?: boolean;
+  compensationType?: CompensationType;
 }
 
 export interface JobSource {
@@ -26,6 +28,8 @@ export interface JobSource {
 }
 
 export interface JobPosting {
+  /** Offline examples must stay visibly separate from live listings. */
+  isSampleData?: boolean;
   id: string;
   slug: string;
   title: string;
@@ -84,6 +88,7 @@ export interface JobPosting {
   workArrangement?: WorkArrangement;
   basicQualifications?: string[] | string;
   preferredQualifications?: string[] | string;
+  compensationType?: CompensationType;
 }
 
 export interface UserPreferences {
@@ -201,6 +206,7 @@ export interface JobFilters {
   organisations?: string[];
   employmentTypes?: EmploymentType[] | string[];
   workArrangements?: WorkArrangement[] | string[];
+  compensationType?: CompensationType;
 }
 
 export interface PaginationDetails {
@@ -258,7 +264,7 @@ export interface ResumeAnalysisResult {
   extractedSkills: string[];
   languages: string[];
   frameworks: string[];
-  experienceYears: number;
+  experienceYears: number | null;
   inferredSeniority: string;
   suggestedRoles: string[];
   profile: UserProfileDashboard;
@@ -272,7 +278,7 @@ export interface JobApplication {
   company_name: string;
   company_logo_url: string;
   apply_url: string;
-  status: 'applied' | 'not_applied' | 'interviewing' | 'rejected' | 'offered';
+  status: 'preparing' | 'applied' | 'screening' | 'interviewing' | 'offer' | 'accepted' | 'rejected' | 'withdrawn' | 'closed' | 'not_applied' | 'offered';
   applied_at: string;
   notes?: string;
 }

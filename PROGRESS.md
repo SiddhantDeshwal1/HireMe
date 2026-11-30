@@ -107,3 +107,12 @@
 - [x] **Step 9.3**: Deploy dual-mode Redis caching and distributed task orchestration.
 - [x] **Step 9.4**: Build real-time notification webhook alert engine (Discord embeds, Telegram markdown, generic JSON).
 - [x] **Step 9.5**: Containerize architecture with multi-stage Dockerfiles and `docker-compose.yml` (FastAPI, Next.js, PostgreSQL 16, Redis 7).
+
+
+## UI redesign implementation
+
+- Shared Explore/Saved/standalone job details; mobile detail links and list return context; URL filter round trips and query-preserving compatibility redirect.
+- Compact navigation, mobile filter disclosure, native scrolling, semantic theme tokens, accessible menus/dialogs, and shared text wordmark.
+- Profile/onboarding/application/admin loading and error states; explicit authentication; current-account server enforcement; no fabricated profile or mutation success.
+- Profile defaults preserve unknown fields; explicit empty and zero edits persist. Resume validation and extraction avoid invented skills or experience.
+- Regression coverage and review screenshots are described in [UI redesign implementation](docs/UI_REDESIGN.md). Custom logo concepts and favicon kit remain open.

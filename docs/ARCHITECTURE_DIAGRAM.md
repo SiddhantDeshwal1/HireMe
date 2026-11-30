@@ -22,14 +22,14 @@ flowchart TD
 
     subgraph FE ["Frontend Layer (Next.js 16 · React 19 · Port 3000)"]
         Landing["/ Landing Page"]:::frontend
-        Dashboard["/dashboard (Job Feed & Filters)"]:::frontend
+        Dashboard["/explore (Jobs; /dashboard redirects)"]:::frontend
         Admin["/admin (Scraper Telemetry & Control)"]:::frontend
         History["/history (Application Tracker)"]:::frontend
         Profile["/profile (Candidate Info & Resume)"]:::frontend
-        JobDetail["/jobs/:id (Detail Sheet & Modal)"]:::frontend
-        PrefCtx["PreferencesContext (LocalStorage Sync)"]:::frontend
+        JobDetail["/jobs/:id (Shared Job Details)"]:::frontend
+        PrefCtx["PreferencesContext (Per-account Browser Storage)"]:::frontend
         ScoreEngine["Client Match Scorer (matchScore.ts)"]:::frontend
-        APIClient["API Client (lib/api.ts)"]:::frontend
+        APIClient["API Client (lib/api.ts + lib/auth.ts)"]:::frontend
     end
 
     subgraph BE ["Backend Layer (FastAPI · Uvicorn · Port 8000)"]
@@ -109,9 +109,9 @@ flowchart TD
 
     %% Backend Routing
     Router --> JobsRouter
-    Router --> ProfileRouter
-    Router --> AppsRouter
-    Router --> AdminRouter
+    Router -->|Authenticated account| ProfileRouter
+    Router -->|Authenticated account| AppsRouter
+    Router -->|Administrator| AdminRouter
     Router --> AuthModule
 
     %% Query & Persistence
@@ -271,3 +271,22 @@ erDiagram
     JOBS ||--o{ JOB_APPLICATIONS : "referenced_in"
     JOBS ||--o{ DEAD_REPORTS : "receives"
 ```
+
+
+## Platform expansion additions
+
+```mermaid
+flowchart LR
+    CareerUI[Career profile] --> CareerAPI[Authenticated career API]
+    JobUI[Job evidence panel] --> CareerAPI
+    CareerAPI --> DB[(SQLite)]
+    JobUI --> HistoryAPI[Observed history API]
+    Worker --> Ashby[Ashby adapter]
+    Worker --> History[Snapshots and change events]
+    History --> DB
+    HistoryAPI --> DB
+    ApplicationUI[Application statuses] --> OwnedAPI[Owned status updates and audit]
+    OwnedAPI --> DB
+```
+
+Production PostgreSQL and distributed workers are future delivery gates.

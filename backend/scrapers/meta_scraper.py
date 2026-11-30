@@ -75,7 +75,7 @@ class MetaJobsScraper(BaseScraper):
 
     def scrape_jobs(self, filters: SearchFilters) -> list[NormalizedJob]:
         self._ensure_session()
-        query = filters.keyword or "engineer"
+        query = filters.keyword or ""
         log.info("[Meta] scrape_jobs query=%r", query)
 
         post_data = {

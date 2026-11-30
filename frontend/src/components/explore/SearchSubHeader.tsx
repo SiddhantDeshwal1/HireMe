@@ -1,10 +1,14 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, MapPin, ChevronDown, X, Bookmark, GraduationCap, Building2 } from 'lucide-react';
+import { Search, MapPin, ChevronDown, X, Bookmark, GraduationCap, Building2, Globe } from 'lucide-react';
 import Link from 'next/link';
-import { JobFilters, WorkSetup, JobType, CompanyOption } from '@/types/job';
+import { Popover } from '@base-ui/react/popover';
+import { JobFilters, WorkSetup, JobType, CompanyOption, SupportedCurrency } from '@/types/job';
 import { fetchCompanies } from '@/lib/api';
+import { CURRENCY_MAP, SUPPORTED_CURRENCIES } from '@/lib/currency';
+import { usePreferences } from '@/context/PreferencesContext';
+import { searchWorldwideLocations } from '@/data/locations';
 
 interface SearchSubHeaderProps {
   filters: JobFilters;
@@ -40,19 +44,15 @@ const EXPERIENCE_OPTIONS = [
   { label: 'Senior (5+ yr)', min: 5, max: 15 },
 ];
 
-const SALARY_OPTIONS = [
-  { label: 'Any', value: 0 },
-  { label: '$50k+', value: 50000 },
-  { label: '$80k+', value: 80000 },
-  { label: '$100k+', value: 100000 },
-  { label: '$150k+', value: 150000 },
+const DESTINATION_PRESETS = [
+  'India',
+  'United States',
+  'United Kingdom',
+  'Canada',
+  'Germany',
+  'Singapore',
 ];
 
-const SORT_OPTIONS = [
-  { label: 'Relevance', value: 'relevant' },
-  { label: 'Newest', value: 'date' },
-  { label: 'Highest Salary', value: 'salary' },
-];
 
 function DropdownFilter({
   label,
@@ -63,39 +63,21 @@ function DropdownFilter({
   active?: boolean;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function onClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, []);
-
   return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${
-          active
-            ? 'border-navy-500 bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
-            : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary/70 bg-background'
-        }`}
-      >
+    <Popover.Root>
+      <Popover.Trigger className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${active ? 'border-primary bg-accent text-accent-foreground' : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary bg-background'}`}>
         <span>{label}</span>
-        {active && <span className="w-1.5 h-1.5 rounded-full bg-navy-600 shrink-0" />}
-        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-      </button>
-
-      {open && (
-        <div className="absolute top-full left-0 mt-1.5 z-30 min-w-[160px] bg-card border border-border rounded-xl shadow-lg p-1.5">
-          {children}
-        </div>
-      )}
-    </div>
+        {active && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />}
+        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner sideOffset={6} align="start" collisionPadding={16} className="z-50">
+          <Popover.Popup aria-label={label} className="max-h-[min(65vh,24rem)] min-w-40 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg outline-none">
+            {children}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -109,19 +91,11 @@ function CompanyDropdownFilter({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
-  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetchCompanies().then(setCompanies).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    function onClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, []);
 
   const filtered = companies.filter(c =>
     c.name.toLowerCase().includes(search.toLowerCase())
@@ -141,10 +115,8 @@ function CompanyDropdownFilter({
       : `${selected.length} companies`;
 
   return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen(v => !v)}
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${
           selected.length > 0
             ? 'border-navy-500 bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
@@ -155,10 +127,10 @@ function CompanyDropdownFilter({
         <span>{label}</span>
         {selected.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-navy-600 shrink-0" />}
         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-      </button>
-
-      {open && (
-        <div className="absolute top-full left-0 mt-1.5 z-30 w-56 bg-card border border-border rounded-xl shadow-lg p-2 space-y-1">
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner sideOffset={6} align="start" collisionPadding={16} className="z-50">
+        <Popover.Popup aria-label="Filter by company" className="w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg space-y-1">
           {/* Search input */}
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -168,7 +140,7 @@ function CompanyDropdownFilter({
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="w-full h-8 pl-8 pr-3 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-1 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground"
-              autoFocus
+              aria-label="Search companies"
             />
           </div>
           {/* Options */}
@@ -198,23 +170,98 @@ function CompanyDropdownFilter({
               Clear selection
             </button>
           )}
-        </div>
-      )}
-    </div>
+        </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
 export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubHeaderProps) {
+  const { currentUser } = usePreferences();
   const [localSearch, setLocalSearch] = useState(filters.searchQuery || '');
-  const [localLocation, setLocalLocation] = useState((filters.locations || []).join(', '));
+  const [localLocation, setLocalLocation] = useState((filters.locations || []).join('; '));
+  const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [skillsInput, setSkillsInput] = useState((filters.skills || []).join(', '));
+  const [isLocationOpen, setIsLocationOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const locationContainerRef = useRef<HTMLDivElement>(null);
+
+  const prevSearchRef = useRef(filters.searchQuery || '');
+  const prevLocRef = useRef((filters.locations || []).join('; '));
+
+  useEffect(() => {
+    const nextSearch = filters.searchQuery || '';
+    if (prevSearchRef.current !== nextSearch) {
+      prevSearchRef.current = nextSearch;
+      setLocalSearch(nextSearch);
+    }
+  }, [filters.searchQuery]);
+
+  useEffect(() => {
+    const nextLoc = (filters.locations || []).join('; ');
+    if (prevLocRef.current !== nextLoc) {
+      prevLocRef.current = nextLoc;
+      setLocalLocation(nextLoc);
+    }
+  }, [filters.locations]);
+
+  useEffect(() => {
+    setSkillsInput((filters.skills || []).join(', '));
+  }, [filters.skills]);
+
+  useEffect(() => {
+    function onClickOutside(e: MouseEvent) {
+      if (locationContainerRef.current && !locationContainerRef.current.contains(e.target as Node)) {
+        setIsLocationOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onClickOutside);
+    return () => document.removeEventListener('mousedown', onClickOutside);
+  }, []);
+
+  const locationSuggestions = searchWorldwideLocations(localLocation, [], 18);
 
   const handleSearch = () => {
     const locs = localLocation
-      .split(',')
+      .split(';')
       .map((l) => l.trim())
       .filter(Boolean);
+    setIsLocationOpen(false);
     onFilterChange({ searchQuery: localSearch, locations: locs, page: 1 });
+  };
+
+  const selectLocation = (loc: string) => {
+    setLocalLocation(loc);
+    setIsLocationOpen(false);
+    onFilterChange({ locations: [loc], page: 1 });
+  };
+
+  const clearLocation = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setLocalLocation('');
+    onFilterChange({ locations: [], page: 1 });
+    setIsLocationOpen(false);
+  };
+
+  const handleLocationKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setIsLocationOpen(true);
+      setHighlightedIndex((prev) => (prev + 1) % (locationSuggestions.length || 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev <= 0 ? (locationSuggestions.length || 1) - 1 : prev - 1));
+    } else if (e.key === 'Enter') {
+      if (isLocationOpen && highlightedIndex >= 0 && locationSuggestions[highlightedIndex]) {
+        e.preventDefault();
+        selectLocation(locationSuggestions[highlightedIndex]);
+      } else {
+        handleSearch();
+      }
+    } else if (e.key === 'Escape') {
+      setIsLocationOpen(false);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -223,6 +270,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
 
   const handleSkillsCommit = () => {
     const skills = skillsInput.split(',').map(s => s.trim()).filter(Boolean);
+    if (skills.join(',') === (filters.skills || []).join(',')) return;
     onFilterChange({ skills, page: 1 });
   };
 
@@ -235,11 +283,15 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
   const minExp = filters.minExperience ?? 0;
   const maxExp = filters.maxExperience ?? 15;
   const minSalary = filters.minSalary ?? 0;
-  const sortBy = filters.sortBy || 'relevant';
 
   const activeExpOption = EXPERIENCE_OPTIONS.find(o => o.min === minExp && o.max === maxExp);
-  const activeSalaryOption = SALARY_OPTIONS.find(o => o.value === minSalary);
-  const activeSortOption = SORT_OPTIONS.find(o => o.value === sortBy);
+  const requestedCurrency = filters.selectedCurrency || filters.currency || 'USD';
+  const salaryCurrency = SUPPORTED_CURRENCIES.includes(requestedCurrency) ? requestedCurrency : 'USD';
+  const salaryOptions = (CURRENCY_MAP[salaryCurrency] || CURRENCY_MAP.USD).presetFloors.map(value => ({
+    value,
+    label: value === 0 ? 'Any salary' : `${new Intl.NumberFormat(undefined, { style: 'currency', currency: salaryCurrency, notation: 'compact', maximumFractionDigits: 1 }).format(value)}+`,
+  }));
+  const activeSalaryOption = salaryOptions.find(option => option.value === minSalary);
 
   const toggleWorkSetup = (val: WorkSetup) => {
     const updated = activeWorkSetups.includes(val)
@@ -258,26 +310,35 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
   const activeOrganisations = filters.organisations || filters.companies || [];
 
   const hasFilters =
+    Boolean(filters.searchQuery?.trim()) ||
+    Boolean(filters.locations?.length) ||
+    Boolean(filters.matchResume) ||
     activeWorkSetups.length > 0 ||
     activeJobTypes.length > 0 ||
     (filters.datePosted && filters.datePosted !== 'all') ||
     filters.isStudent ||
     (filters.skills && filters.skills.length > 0) ||
     activeOrganisations.length > 0 ||
-    minSalary > 0 ||
-    (minExp > 0 || maxExp < 15);
+    minSalary > 0 || Boolean(filters.maxSalary) ||
+    filters.includeNoSalary === false || filters.includeUnmentionedExp === false ||
+    Boolean(filters.remoteEligible) || Boolean(filters.experienceLevels.length) ||
+    Boolean(filters.gradYears?.length || filters.degrees?.length) ||
+    (minExp > 0 || maxExp !== 15);
 
   return (
     <div className="border-b border-border bg-background shrink-0">
       {/* Search row */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Keyword input */}
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1 basis-[calc(100%-6rem)] sm:basis-0">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
-              type="text"
-              placeholder="Job title, keywords, or company"
+              id="job-search"
+              name="search"
+              type="search"
+              aria-label="Search jobs by title, keyword, or company"
+              placeholder="Title, keyword, or company…"
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -285,17 +346,113 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             />
           </div>
 
-          {/* Location input */}
-          <div className="relative hidden sm:block w-52">
-            <MapPin className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          {/* Location input with live matching dropdown */}
+          <div className="relative order-3 w-full sm:order-none sm:w-56" ref={locationContainerRef}>
+            <MapPin className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input
               type="text"
-              placeholder="Location"
+              id="job-location"
+              aria-label="Job location"
+              role="combobox"
+              aria-expanded={isLocationOpen}
+              aria-controls="job-location-options"
+              aria-autocomplete="list"
+              aria-activedescendant={isLocationOpen && highlightedIndex >= 0 ? `location-option-${highlightedIndex}` : undefined}
+              placeholder="City or country…"
               value={localLocation}
-              onChange={(e) => setLocalLocation(e.target.value)}
-              onKeyDown={handleKeyDown}
-              className="w-full h-10 pl-9 pr-3 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground"
+              onChange={(e) => {
+                setLocalLocation(e.target.value);
+                setIsLocationOpen(true);
+                setHighlightedIndex(-1);
+              }}
+              onFocus={() => setIsLocationOpen(true)}
+              onKeyDown={handleLocationKeyDown}
+              className="w-full h-10 pl-9 pr-8 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground transition-colors"
             />
+            {localLocation && (
+              <button
+                type="button"
+                onClick={clearLocation}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary/70 transition-colors cursor-pointer"
+                title="Clear location"
+                aria-label="Clear location"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {isLocationOpen && (
+              <div id="job-location-options" role="listbox" aria-label="Location suggestions" className="absolute top-full left-0 mt-1.5 w-full sm:w-80 max-h-72 overflow-y-auto bg-card border border-border rounded-xl shadow-xl z-50 p-1.5 scrollbar-thin">
+                <div className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/50 mb-1">
+                  <span>{!localLocation.trim() ? 'Popular locations' : 'Matching locations'}</span>
+                  <span className="text-xs text-navy-600 dark:text-navy-400 font-medium">
+                    {!localLocation.trim() ? 'India & Global' : `${locationSuggestions.length} found`}
+                  </span>
+                </div>
+                {locationSuggestions.length === 0 ? (
+                  <div className="px-3 py-4 text-xs text-muted-foreground text-center">
+                    No locations matching &ldquo;{localLocation}&rdquo;
+                  </div>
+                ) : (
+                  locationSuggestions.map((loc, idx) => {
+                    const isSelected =
+                      localLocation.toLowerCase() === loc.toLowerCase() ||
+                      (filters.locations || []).some((l) => l.toLowerCase() === loc.toLowerCase());
+                    const isHighlighted = idx === highlightedIndex;
+
+                    const isIndiaState =
+                      loc.includes(', India') &&
+                      (loc.includes('Karnataka') ||
+                        loc.includes('Maharashtra') ||
+                        loc.includes('Tamil Nadu') ||
+                        loc.includes('Telangana') ||
+                        loc.includes('Gujarat') ||
+                        loc.includes('Uttar Pradesh') ||
+                        loc.includes('Haryana') ||
+                        loc.includes('Kerala') ||
+                        loc.includes('West Bengal') ||
+                        loc.includes('Rajasthan') ||
+                        loc.includes('Punjab') ||
+                        loc.includes('Delhi'));
+
+                    return (
+                      <button
+                        key={loc}
+                        id={`location-option-${idx}`}
+                        role="option"
+                        aria-selected={isSelected}
+                        type="button"
+                        onClick={() => selectLocation(loc)}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        className={`w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${
+                          isHighlighted || isSelected
+                            ? 'bg-navy-50 dark:bg-navy-950/40 text-navy-700 dark:text-navy-300 font-semibold'
+                            : 'text-foreground hover:bg-secondary/70'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <MapPin
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isSelected ? 'text-navy-600 dark:text-navy-400' : 'text-muted-foreground'
+                            }`}
+                          />
+                          <span className="truncate">{loc}</span>
+                        </span>
+                        {isIndiaState ? (
+                          <span className="text-[11px] uppercase font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-secondary shrink-0">
+                            State
+                          </span>
+                        ) : loc === 'India' ? (
+                          <span className="text-[11px] uppercase font-bold text-navy-600 dark:text-navy-400 px-1.5 py-0.5 rounded bg-navy-100 dark:bg-navy-900/50 shrink-0">
+                            Country
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
           {/* Search button */}
@@ -311,18 +468,64 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
           <Link
             href="/saved-roles"
             className="hidden md:flex shrink-0 items-center justify-center w-10 h-10 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
-            title="Saved Roles"
+            title="Saved jobs"
+            aria-label="Saved jobs"
           >
             <Bookmark className="w-4 h-4" />
           </Link>
+        </div>
+
+        {/* International Destination Presets */}
+        <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1 text-xs" aria-label="Destination presets">
+          <span className="text-muted-foreground font-medium shrink-0 flex items-center gap-1 mr-1">
+            <Globe className="w-3.5 h-3.5" />
+            <span>Destinations:</span>
+          </span>
+          {DESTINATION_PRESETS.map((country) => {
+            const isSelected = (filters.locations || []).some(
+              (l) => l.toLowerCase() === country.toLowerCase()
+            );
+            return (
+              <button
+                key={country}
+                type="button"
+                onClick={() => {
+                  if (isSelected) {
+                    setLocalLocation('');
+                    onFilterChange({ locations: [], page: 1 });
+                  } else {
+                    setLocalLocation(country);
+                    onFilterChange({ locations: [country], page: 1 });
+                  }
+                }}
+                className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isSelected
+                    ? 'border-primary bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'border-border/80 bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary'
+                }`}
+                aria-pressed={isSelected}
+              >
+                {country}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Filter row */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3">
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center justify-between gap-3 md:hidden">
+          <button type="button" aria-expanded={isMobileFiltersOpen} aria-controls="job-filters" onClick={() => setIsMobileFiltersOpen(open => !open)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary">
+            {isMobileFiltersOpen ? 'Hide filters' : 'Filters'}
+            {hasFilters && <span className="size-1.5 rounded-full bg-primary" aria-label="Active search filters" />}
+            <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${isMobileFiltersOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {hasFilters && <button type="button" onClick={onReset} className="min-h-10 px-2 text-sm text-muted-foreground hover:text-foreground">Clear all</button>}
+        </div>
+        <div id="job-filters" className={`${isMobileFiltersOpen ? 'flex' : 'hidden'} mt-3 max-h-[45dvh] flex-wrap items-center gap-2 overflow-y-auto pb-1 md:mt-0 md:flex md:max-h-none md:overflow-visible md:pb-0`}>
           {/* Work arrangement dropdown */}
-          <DropdownFilter label="Work Type" active={activeWorkSetups.length > 0}>
+          <DropdownFilter label="Work setup" active={activeWorkSetups.length > 0}>
             {WORK_SETUPS.map((opt) => (
               <label key={opt.value} className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-secondary/70 cursor-pointer text-sm">
                 <input
@@ -337,7 +540,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
           </DropdownFilter>
 
           {/* Job type dropdown */}
-          <DropdownFilter label="Job Type" active={activeJobTypes.length > 0}>
+          <DropdownFilter label="Employment type" active={activeJobTypes.length > 0}>
             {JOB_TYPES.map((opt) => (
               <label key={opt.value} className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-secondary/70 cursor-pointer text-sm">
                 <input
@@ -352,7 +555,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
           </DropdownFilter>
 
           {/* Date posted dropdown */}
-          <DropdownFilter label="Date Posted" active={!!filters.datePosted && filters.datePosted !== 'all'}>
+          <DropdownFilter label="Posted" active={!!filters.datePosted && filters.datePosted !== 'all'}>
             {DATE_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
@@ -371,8 +574,8 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
 
           {/* Experience dropdown */}
           <DropdownFilter
-            label={activeExpOption && (minExp > 0 || maxExp < 15) ? activeExpOption.label : 'Experience'}
-            active={minExp > 0 || maxExp < 15}
+            label={activeExpOption && (minExp > 0 || maxExp !== 15) ? activeExpOption.label : 'Experience'}
+            active={minExp > 0 || maxExp !== 15}
           >
             {EXPERIENCE_OPTIONS.map((opt) => (
               <button
@@ -395,7 +598,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             label={activeSalaryOption && minSalary > 0 ? activeSalaryOption.label : 'Salary'}
             active={minSalary > 0}
           >
-            {SALARY_OPTIONS.map((opt) => (
+            {salaryOptions.map((opt) => (
               <button
                 key={opt.value}
                 type="button"
@@ -411,30 +614,10 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             ))}
           </DropdownFilter>
 
-          {/* Sort By dropdown */}
-          <DropdownFilter
-            label={activeSortOption && sortBy !== 'relevant' ? activeSortOption.label : 'Sort By'}
-            active={sortBy !== 'relevant'}
-          >
-            {SORT_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => onFilterChange({ sortBy: opt.value as JobFilters['sortBy'], page: 1 })}
-                className={`w-full text-left px-2.5 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
-                  sortBy === opt.value
-                    ? 'bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
-                    : 'text-foreground hover:bg-secondary/70'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </DropdownFilter>
-
           {/* Student Mode toggle */}
           <button
             type="button"
+            aria-pressed={Boolean(filters.isStudent)}
             onClick={() => onFilterChange({ isStudent: !filters.isStudent, page: 1 })}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${
               filters.isStudent
@@ -451,7 +634,8 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
           <div className="relative">
             <input
               type="text"
-              placeholder="Skills (comma-separated)"
+              aria-label="Filter by skills, separated by commas"
+              placeholder="Skills, e.g. React, Go…"
               value={skillsInput}
               onChange={(e) => setSkillsInput(e.target.value)}
               onKeyDown={handleSkillsKeyDown}
@@ -470,12 +654,69 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             onChange={(orgs) => onFilterChange({ organisations: orgs, companies: orgs, page: 1 })}
           />
 
+          <DropdownFilter label="More filters" active={Boolean(filters.matchResume || filters.remoteEligible || filters.maxSalary || filters.includeNoSalary === false || filters.includeUnmentionedExp === false || filters.gradYears?.length || filters.degrees?.length)}>
+            <div className="w-64 space-y-4 p-1">
+              <fieldset className="space-y-2">
+                <legend className="mb-2 text-sm font-semibold">Annual salary</legend>
+                <label className="block text-xs text-muted-foreground">Currency
+                  <select value={salaryCurrency} onChange={event => onFilterChange({ currency: event.target.value as SupportedCurrency, selectedCurrency: event.target.value as SupportedCurrency, minSalary: 0, maxSalary: undefined })}
+                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground">
+                    {SUPPORTED_CURRENCIES.map(currency => <option key={currency} value={currency}>{currency}</option>)}
+                  </select>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs text-muted-foreground">Minimum
+                    <input type="number" min={0} value={minSalary || ''} onChange={event => onFilterChange({ minSalary: Math.max(0, Number(event.target.value) || 0) })} placeholder="No minimum"
+                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+                  </label>
+                  <label className="text-xs text-muted-foreground">Maximum
+                    <input type="number" min={0} value={filters.maxSalary || ''} onChange={event => onFilterChange({ maxSalary: Number(event.target.value) > 0 ? Number(event.target.value) : undefined })} placeholder="No maximum"
+                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={filters.includeNoSalary !== false} onChange={event => onFilterChange({ includeNoSalary: event.target.checked })} />Include jobs without a salary</label>
+              </fieldset>
+              <fieldset className="space-y-2 border-t border-border pt-3">
+                <legend className="text-sm font-semibold">Experience in years</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs text-muted-foreground">Minimum
+                    <input type="number" min={0} max={50} value={minExp} onChange={event => onFilterChange({ minExperience: Math.max(0, Math.min(50, Number(event.target.value) || 0)) })}
+                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+                  </label>
+                  <label className="text-xs text-muted-foreground">Maximum
+                    <input type="number" min={0} max={50} value={maxExp} onChange={event => onFilterChange({ maxExperience: Math.max(0, Math.min(50, Number(event.target.value) || 0)) })}
+                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={filters.includeUnmentionedExp !== false} onChange={event => onFilterChange({ includeUnmentionedExp: event.target.checked })} />Include unspecified experience</label>
+              </fieldset>
+              <fieldset className="space-y-2 border-t border-border pt-3">
+                <legend className="text-sm font-semibold">Preferences</legend>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(filters.remoteEligible)} onChange={event => onFilterChange({ remoteEligible: event.target.checked })} />Remote-eligible jobs</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(filters.matchResume)} disabled={!currentUser || !filters.resumeSkills?.length} onChange={event => onFilterChange({ matchResume: event.target.checked })} />Match resume skills</label>
+                {(!currentUser || !filters.resumeSkills?.length) && <p className="text-xs text-muted-foreground">Add resume skills to your profile to use this filter.</p>}
+              </fieldset>
+              {filters.isStudent && <fieldset className="space-y-2 border-t border-border pt-3">
+                <legend className="text-sm font-semibold">Student criteria</legend>
+                <label className="block text-xs text-muted-foreground">Graduation years, separated by commas
+                  <input type="text" defaultValue={(filters.gradYears || []).join(', ')} onBlur={event => { const years = event.target.value.split(',').map(value => value.trim()).filter(Boolean); if (years.join(',') !== (filters.gradYears || []).join(',')) onFilterChange({ gradYears: years, graduationYears: years }); }} placeholder="2026, 2027…"
+                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+                </label>
+                <label className="block text-xs text-muted-foreground">Degrees, separated by commas
+                  <input type="text" defaultValue={(filters.degrees || []).join(', ')} onBlur={event => { const degrees = event.target.value.split(',').map(value => value.trim()).filter(Boolean); if (degrees.join(',') !== (filters.degrees || []).join(',')) onFilterChange({ degrees }); }} placeholder="Bachelors, Masters…"
+                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+                </label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(filters.studentOptional)} onChange={event => onFilterChange({ studentOptional: event.target.checked, studentCriteriaOptional: event.target.checked })} />Include jobs without student criteria</label>
+              </fieldset>}
+            </div>
+          </DropdownFilter>
+
           {/* Clear all */}
           {hasFilters && (
             <button
               type="button"
               onClick={onReset}
-              className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors ml-1"
+              className="hidden md:inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors ml-1"
             >
               <X className="w-3.5 h-3.5" />
               <span>Clear all</span>

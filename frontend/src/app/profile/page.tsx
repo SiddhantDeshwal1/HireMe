@@ -13,9 +13,7 @@ import {
   Link2,
   UploadCloud,
   FileText,
-  Sparkles,
   Save,
-  CheckCircle2,
   Plus,
   X,
   ArrowRight,
@@ -30,107 +28,108 @@ import { fetchUserProfile, updateUserProfile, uploadResumeFile, parseResumeText 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import Link from 'next/link';
 import { toast } from 'sonner';
 
-export default function ProfileDashboardPage() {
-  const router = useRouter();
-  const { currentUser } = usePreferences();
-  const fileInputRef = useRef<HTMLInputElement>(null);
+const EMPTY_PROFILE: UserProfileDashboard = {
+  id: '', username: '', firstName: '', lastName: '', email: '', phone: '',
+  location: '', citizenship: '', workAuthorization: '', currentTitle: '',
+  yearsOfExperience: 0, linkedinUrl: '', githubUrl: '', portfolioUrl: '',
+  leetcodeUrl: '', codeforcesUrl: '', bestProjects: [], resumeFileName: '',
+  resumeText: '', resumeSkills: [],
+};
 
+export default function ProfileDashboardPage() {
+  const { currentUser, isHydrated, openAuthModal } = usePreferences();
+  if (!isHydrated) {
+    return <div role="status" className="max-w-6xl mx-auto w-full p-8 text-muted-foreground">Loading profile…</div>;
+  }
+  if (!currentUser) {
+    return (
+      <div className="max-w-xl mx-auto w-full px-4 py-16 space-y-4">
+        <h1 className="text-2xl font-semibold">Your profile</h1>
+        <p className="text-muted-foreground">Sign in to manage your details, resume, and skills.</p>
+        <Button onClick={openAuthModal}>Sign in</Button>
+        <Link href="/explore" className="block text-sm text-primary underline underline-offset-4">Browse jobs</Link>
+      </div>
+    );
+  }
+  return <ProfileEditor key={currentUser.username} username={currentUser.username} />;
+}
+
+function ProfileEditor({ username }: { username: string }) {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+  const [savedSnapshot, setSavedSnapshot] = useState('');
   const [newSkillInput, setNewSkillInput] = useState('');
-
-  // Project modal / inline form state
   const [showAddProject, setShowAddProject] = useState(false);
   const [projTitle, setProjTitle] = useState('');
   const [projSkills, setProjSkills] = useState('');
   const [projLink, setProjLink] = useState('');
   const [projDesc, setProjDesc] = useState('');
-
-  const [profile, setProfile] = useState<UserProfileDashboard>({
-    id: 'usr_admin',
-    username: currentUser?.username || 'admin',
-    firstName: 'Admin',
-    lastName: 'User',
-    email: 'admin@hireme.dev',
-    phone: '+1 (555) 019-2834',
-    location: 'San Francisco, CA',
-    citizenship: 'United States',
-    workAuthorization: 'Authorized to work for any employer',
-    currentTitle: 'Senior Full Stack Engineer',
-    yearsOfExperience: 6,
-    linkedinUrl: 'https://linkedin.com/in/hireme-admin',
-    githubUrl: 'https://github.com/hireme-admin',
-    portfolioUrl: 'https://hireme.dev',
-    leetcodeUrl: 'https://leetcode.com/u/hireme-admin',
-    codeforcesUrl: 'https://codeforces.com/profile/hireme-admin',
-    bestProjects: [
-      {
-        title: 'Distributed Job Pipeline Engine',
-        skills: ['Python', 'FastAPI', 'SQLite', 'Redis', 'Docker'],
-        link: 'https://github.com/hireme-admin/pipeline',
-        description: 'Async multi-portal aggregator processing 10k+ postings with sub-second querying and resume relevance ranking.',
-      },
-      {
-        title: 'Cloud Native Telemetry Mesh',
-        skills: ['Go', 'Kubernetes', 'gRPC', 'Prometheus'],
-        link: 'https://github.com/hireme-admin/telemetry-mesh',
-        description: 'Zero-overhead observability daemon capturing network traces and TLS handshake diagnostics.',
-      },
-    ],
-    visaSponsorship: 'No',
-    militaryVeteranStatus: 'I am not a protected veteran',
-    governmentEmployee: 'No',
-    gender: 'Prefer not to say',
-    raceEthnicity: 'Decline to self-identify',
-    disabilityStatus: 'No, I do not have a disability',
-    resumeFileName: 'Alex_Rivera_Resume.pdf',
-    resumeText: '',
-    resumeSkills: [
-      'Python',
-      'Go',
-      'TypeScript',
-      'React',
-      'AWS',
-      'Distributed Systems',
-      'Kubernetes',
-      'PostgreSQL',
-      'Docker',
-      'Next.js',
-    ],
-  });
+  const [profile, setProfile] = useState<UserProfileDashboard>({ ...EMPTY_PROFILE, username });
+  const isDirty = savedSnapshot !== '' && JSON.stringify(profile) !== savedSnapshot;
 
   useEffect(() => {
     let isMounted = true;
-    async function loadData() {
-      try {
-        const data = await fetchUserProfile(currentUser?.username || 'admin');
-        if (isMounted) setProfile(data);
-      } catch (err) {
-        console.error('Failed to load profile:', err);
+    fetchUserProfile(username).then(data => {
+      if (!isMounted) return;
+      const loaded = { ...EMPTY_PROFILE, ...data, username };
+      setProfile(loaded);
+      setSavedSnapshot(JSON.stringify(loaded));
+      setLoadError('');
+    }).catch(() => {
+      if (isMounted) setLoadError('Your profile could not be loaded. Try again before editing.');
+    }).finally(() => {
+      if (isMounted) setIsLoading(false);
+    });
+    return () => { isMounted = false; };
+  }, [username, reloadKey]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    const confirmNavigation = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(target instanceof HTMLAnchorElement) || target.target === '_blank' || target.hasAttribute('download')) return;
+      const destination = new URL(target.href, window.location.href);
+      if (destination.pathname === window.location.pathname && destination.search === window.location.search) return;
+      if (!window.confirm('Leave without saving your profile changes?')) {
+        event.preventDefault();
+        event.stopPropagation();
       }
-    }
-    loadData();
-    return () => {
-      isMounted = false;
     };
-  }, [currentUser]);
+    window.addEventListener('beforeunload', warn);
+    document.addEventListener('click', confirmNavigation, true);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      document.removeEventListener('click', confirmNavigation, true);
+    };
+  }, [isDirty]);
 
   const handleFieldChange = <K extends keyof UserProfileDashboard>(field: K, val: UserProfileDashboard[K]) => {
     setProfile((prev) => ({ ...prev, [field]: val }));
   };
 
   const handleSaveProfile = async () => {
+    if (isLoading || loadError || isSaving) return;
+    setSaveError('');
     setIsSaving(true);
     try {
       const updated = await updateUserProfile(profile, profile.username);
       setProfile(updated);
-      toast.success('Profile updated successfully!', {
-        description: 'Your details, online portfolios, projects, and ATS questionnaire have been saved.',
-      });
+      setSavedSnapshot(JSON.stringify(updated));
+      toast.success('Profile saved');
     } catch (err) {
-      toast.error('Failed to save profile changes.');
+      setSaveError('Your changes were not saved. Please try again.');
+      toast.error('Your changes were not saved. Please try again.');
       console.error(err);
     } finally {
       setIsSaving(false);
@@ -142,18 +141,28 @@ export default function ProfileDashboardPage() {
   const [pastedResumeText, setPastedResumeText] = useState('');
   const [isParsingText, setIsParsingText] = useState(false);
 
+  const applyResumeProfile = (parsed: UserProfileDashboard) => {
+    const resumeFields = { resumeFileName: parsed.resumeFileName, resumeText: parsed.resumeText, resumeSkills: parsed.resumeSkills };
+    setProfile(prev => ({ ...prev, ...resumeFields }));
+    setSavedSnapshot(prev => JSON.stringify({ ...JSON.parse(prev), ...resumeFields }));
+  };
+
   const processResumeFile = async (file: File) => {
+    if (isUploading || isParsingText || isSaving) return;
+    if (!/\.(pdf|txt)$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
+      toast.error('Choose a PDF or TXT file no larger than 10 MB.');
+      return;
+    }
     setIsUploading(true);
-    const toastId = toast.loading(`Uploading and parsing ${file.name} with PyPDF...`);
+    const toastId = toast.loading(`Reading ${file.name}…`);
     try {
       const res = await uploadResumeFile(file, profile.username);
-      if (res.success && res.profile) {
-        setProfile(res.profile);
-        toast.success(
-          `Resume parsed! Found ${res.extractedSkills.length} skills & inferred ${res.inferredSeniority.toUpperCase()} seniority.`,
-          { id: toastId }
-        );
-      }
+      if (!res.success || !res.profile) throw new Error('Resume extraction failed');
+      applyResumeProfile(res.profile);
+      toast.success(
+        `Found ${res.extractedSkills.length} skills. Review them below.`,
+        { id: toastId }
+      );
     } catch (err) {
       toast.error('Resume upload failed.', { id: toastId });
       console.error(err);
@@ -193,21 +202,21 @@ export default function ProfileDashboardPage() {
   };
 
   const handleParsePastedText = async () => {
+    if (isUploading || isParsingText || isSaving) return;
     if (!pastedResumeText.trim()) {
       toast.error('Please paste your resume text first.');
       return;
     }
     setIsParsingText(true);
-    const toastId = toast.loading('Extracting skills from pasted resume text...');
+    const toastId = toast.loading('Reading resume text…');
     try {
       const res = await parseResumeText(pastedResumeText.trim(), 'pasted_resume.txt', profile.username);
-      if (res.success && res.profile) {
-        setProfile(res.profile);
-        toast.success(
-          `Extracted ${res.extractedSkills.length} skills & inferred ${res.inferredSeniority.toUpperCase()} seniority!`,
-          { id: toastId }
-        );
-      }
+      if (!res.success || !res.profile) throw new Error('Resume extraction failed');
+      applyResumeProfile(res.profile);
+      toast.success(
+        `Found ${res.extractedSkills.length} skills. Review them below.`,
+        { id: toastId }
+      );
     } catch (err) {
       toast.error('Failed to parse resume text.', { id: toastId });
       console.error(err);
@@ -240,6 +249,10 @@ export default function ProfileDashboardPage() {
       toast.error('Please specify a project title.');
       return;
     }
+    if (projLink.trim() && !/^https?:\/\//i.test(projLink.trim())) {
+      toast.error('Use a project link that begins with https:// or http://.');
+      return;
+    }
     const newProj: BestProject = {
       title: projTitle.trim(),
       skills: projSkills.split(',').map((s) => s.trim()).filter(Boolean),
@@ -253,36 +266,44 @@ export default function ProfileDashboardPage() {
     setProjLink('');
     setProjDesc('');
     setShowAddProject(false);
-    toast.success(`Added project "${newProj.title}" to featured portfolio!`);
+    toast.info('Project added. Save your profile to keep this change.');
   };
 
   const handleDeleteProject = (idx: number) => {
     const updated = (profile.bestProjects || []).filter((_, i) => i !== idx);
     handleFieldChange('bestProjects', updated);
-    toast.info('Project removed from featured portfolio.');
+    toast.info('Project removed. Save your profile to keep this change.');
   };
 
+  if (isLoading || loadError) {
+    return (
+      <div className="max-w-6xl mx-auto w-full px-4 py-10 space-y-4">
+        <h1 className="text-2xl font-semibold">Your profile</h1>
+        <p role={loadError ? 'alert' : 'status'} className="text-muted-foreground">{loadError || 'Loading profile…'}</p>
+        {loadError && <Button onClick={() => { setIsLoading(true); setLoadError(''); setReloadKey(key => key + 1); }}>Try again</Button>}
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-8">
+    <form onSubmit={event => { event.preventDefault(); void handleSaveProfile(); }} className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-8">
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-border/70 gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-navy-600 via-indigo-600 to-cyan-500 p-[2px] shadow-md shrink-0">
-            <div className="w-full h-full rounded-3xl bg-card flex items-center justify-center font-black text-foreground text-2xl">
+          <div className="w-12 h-12 rounded-lg bg-secondary shrink-0">
+            <div className="w-full h-full rounded-lg flex items-center justify-center font-semibold text-foreground text-xl">
               {(profile.firstName || 'U').charAt(0)}
             </div>
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground">
-                {profile.firstName} {profile.lastName}
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+                Your profile
               </h1>
-              <Badge variant="outline" className="text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-bold gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Active Jobseeker
-              </Badge>
+
             </div>
             <p className="text-sm font-semibold text-muted-foreground mt-1">
-              {profile.currentTitle || 'Software Engineer'} • {profile.location}
+              {[profile.firstName, profile.lastName].filter(Boolean).join(' ') || username}{profile.location ? ` · ${profile.location}` : ''}
             </p>
           </div>
         </div>
@@ -290,181 +311,193 @@ export default function ProfileDashboardPage() {
         <div className="flex flex-wrap items-center gap-3">
           <Button
             size="sm"
-            onClick={handleSaveProfile}
-            disabled={isSaving}
-            className="rounded-2xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs sm:text-sm h-11 px-5 gap-2 shadow-sm shadow-navy-500/20"
+            type="submit"
+            disabled={isSaving || isUploading || isParsingText || !isDirty}
+            className="rounded-lg bg-navy-600 hover:bg-navy-700 text-white font-medium text-xs sm:text-sm h-11 px-5 gap-2 "
           >
             <Save className="w-4 h-4" />
-            <span>{isSaving ? 'Saving...' : 'Save Profile'}</span>
+            <span>{isSaving ? 'Saving…' : 'Save profile'}</span>
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div role="status" aria-live="polite" className="text-sm text-muted-foreground">{isDirty ? 'You have unsaved changes.' : 'All changes saved.'}</div>
+      {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
+      <fieldset aria-busy={isSaving || isUploading || isParsingText} disabled={isSaving || isUploading || isParsingText} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0">
         {/* Left Column: Personal, Application & Contact Details */}
         <div className="lg:col-span-7 space-y-6">
           {/* Card 1: Personal & Contact Information */}
-          <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
+          <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
               <User className="w-5 h-5 text-navy-500" />
-              <h2 className="text-lg font-bold text-foreground">Personal Information</h2>
+              <h2 className="text-lg font-medium text-foreground">Personal details</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground">First Name</label>
+                <label htmlFor="profile-firstName" className="text-xs sm:text-sm font-medium text-foreground">First Name</label>
                 <input
+                  id="profile-firstName" name="firstName" autoComplete="given-name"
                   type="text"
                   value={profile.firstName}
                   onChange={(e) => handleFieldChange('firstName', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground">Last Name</label>
+                <label htmlFor="profile-lastName" className="text-xs sm:text-sm font-medium text-foreground">Last Name</label>
                 <input
+                  id="profile-lastName" name="lastName" autoComplete="family-name"
                   type="text"
                   value={profile.lastName}
                   onChange={(e) => handleFieldChange('lastName', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
+                <label htmlFor="profile-email" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-1.5">
                   <Mail className="w-4 h-4 text-muted-foreground" />
                   Email Address
                 </label>
                 <input
+                  id="profile-email" name="email" autoComplete="email"
                   type="email"
                   value={profile.email}
                   onChange={(e) => handleFieldChange('email', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
+                <label htmlFor="profile-phone" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-1.5">
                   <Phone className="w-4 h-4 text-muted-foreground" />
                   Phone Number
                 </label>
                 <input
+                  id="profile-phone" name="phone" autoComplete="tel"
                   type="tel"
                   value={profile.phone}
                   onChange={(e) => handleFieldChange('phone', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
+                <label htmlFor="profile-location" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-1.5">
                   <MapPin className="w-4 h-4 text-muted-foreground" />
                   Location (City, State / Country)
                 </label>
                 <input
+                  id="profile-location" name="location" autoComplete="address-level2"
                   type="text"
                   value={profile.location}
                   onChange={(e) => handleFieldChange('location', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
             </div>
           </Card>
 
           {/* Card 2: Online Portfolios & Competitive Programming (Requirement 5) */}
-          <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
+          <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
               <Globe className="w-5 h-5 text-navy-500" />
-              <h2 className="text-lg font-bold text-foreground">Online Profiles & Competitive Coding</h2>
+              <h2 className="text-lg font-medium text-foreground">Links and coding profiles</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
+                <label htmlFor="profile-linkedinUrl" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-2">
                   <Link2 className="w-4 h-4 text-blue-500" />
                   LinkedIn Profile
                 </label>
                 <input
+                  id="profile-linkedinUrl" name="linkedinUrl"
                   type="url"
                   value={profile.linkedinUrl || ''}
                   onChange={(e) => handleFieldChange('linkedinUrl', e.target.value)}
-                  placeholder="https://linkedin.com/in/username"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  autoComplete="url" placeholder="https://linkedin.com/in/username"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
+                <label htmlFor="profile-githubUrl" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-2">
                   <Code2 className="w-4 h-4 text-navy-500" />
                   GitHub Profile
                 </label>
                 <input
+                  id="profile-githubUrl" name="githubUrl"
                   type="url"
                   value={profile.githubUrl || ''}
                   onChange={(e) => handleFieldChange('githubUrl', e.target.value)}
                   placeholder="https://github.com/username"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
+                <label htmlFor="profile-portfolioUrl" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-2">
                   <Globe className="w-4 h-4 text-emerald-500" />
                   Portfolio Website
                 </label>
                 <input
+                  id="profile-portfolioUrl" name="portfolioUrl"
                   type="url"
                   value={profile.portfolioUrl || ''}
                   onChange={(e) => handleFieldChange('portfolioUrl', e.target.value)}
                   placeholder="https://yourportfolio.dev"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
+                <label htmlFor="profile-leetcodeUrl" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-2">
                   <Award className="w-4 h-4 text-amber-500" />
                   LeetCode Profile
                 </label>
                 <input
+                  id="profile-leetcodeUrl" name="leetcodeUrl"
                   type="url"
                   value={profile.leetcodeUrl || ''}
                   onChange={(e) => handleFieldChange('leetcodeUrl', e.target.value)}
                   placeholder="https://leetcode.com/u/handle"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
+                <label htmlFor="profile-codeforcesUrl" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-2">
                   <Award className="w-4 h-4 text-rose-500" />
                   Codeforces Profile
                 </label>
                 <input
+                  id="profile-codeforcesUrl" name="codeforcesUrl"
                   type="url"
                   value={profile.codeforcesUrl || ''}
                   onChange={(e) => handleFieldChange('codeforcesUrl', e.target.value)}
                   placeholder="https://codeforces.com/profile/handle"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
             </div>
           </Card>
 
-          {/* Card 3: Featured Best Projects (Requirement 5) */}
-          <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
+          {/* Card 3: Projects (Requirement 5) */}
+          <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <div className="flex items-center gap-2.5">
                 <FolderGit2 className="w-5 h-5 text-navy-500" />
-                <h2 className="text-lg font-bold text-foreground">Featured Best Projects</h2>
+                <h2 className="text-lg font-medium text-foreground">Projects</h2>
               </div>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setShowAddProject(!showAddProject)}
-                className="text-xs font-bold gap-1 rounded-xl"
+                className="text-xs font-medium gap-1 rounded-xl"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{showAddProject ? 'Close' : 'Add Project'}</span>
@@ -473,22 +506,24 @@ export default function ProfileDashboardPage() {
 
             {/* Add Project Form Drawer */}
             {showAddProject && (
-              <div className="p-4 rounded-2xl bg-secondary/40 border border-border space-y-3">
-                <h4 className="text-xs font-bold text-foreground uppercase font-mono">
-                  New Featured Project
+              <div className="p-4 rounded-lg bg-secondary/40 border border-border space-y-3">
+                <h4 className="text-xs font-medium text-foreground uppercase font-mono">
+                  New project
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     type="text"
                     placeholder="Project Title (e.g. Distributed Task Queue)"
-                    value={projTitle}
+                    aria-label="Project title"
+                  value={projTitle}
                     onChange={(e) => setProjTitle(e.target.value)}
                     className="h-10 px-3 text-xs sm:text-sm rounded-xl bg-card border border-border text-foreground"
                   />
                   <input
                     type="url"
                     placeholder="Project / Demo Link (GitHub, Vercel)"
-                    value={projLink}
+                    aria-label="Project link"
+                  value={projLink}
                     onChange={(e) => setProjLink(e.target.value)}
                     className="h-10 px-3 text-xs sm:text-sm rounded-xl bg-card border border-border text-foreground"
                   />
@@ -496,12 +531,14 @@ export default function ProfileDashboardPage() {
                 <input
                   type="text"
                   placeholder="Tech Stack (comma-separated: Python, Redis, Docker)"
+                  aria-label="Project skills"
                   value={projSkills}
                   onChange={(e) => setProjSkills(e.target.value)}
                   className="w-full h-10 px-3 text-xs sm:text-sm rounded-xl bg-card border border-border text-foreground"
                 />
                 <textarea
                   placeholder="Short description of technical architecture and impact..."
+                  aria-label="Project description"
                   value={projDesc}
                   onChange={(e) => setProjDesc(e.target.value)}
                   rows={2}
@@ -521,7 +558,7 @@ export default function ProfileDashboardPage() {
                     type="button"
                     size="sm"
                     onClick={handleCreateProject}
-                    className="bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold"
+                    className="bg-navy-600 hover:bg-navy-700 text-white text-xs font-medium"
                   >
                     Save Project
                   </Button>
@@ -533,23 +570,24 @@ export default function ProfileDashboardPage() {
             <div className="space-y-3">
               {(profile.bestProjects || []).length === 0 ? (
                 <p className="text-xs sm:text-sm text-muted-foreground italic">
-                  No featured projects added yet. Click &quot;Add Project&quot; above to showcase your best engineering work.
+                  No projects added yet.
                 </p>
               ) : (
                 profile.bestProjects?.map((proj, idx) => (
                   <div
                     key={idx}
-                    className="p-4 rounded-2xl bg-secondary/20 border border-border/80 hover:border-navy-500/40 transition-all space-y-2 group"
+                    className="p-4 rounded-lg bg-secondary/20 border border-border/80 hover:border-navy-500/40 transition-colors space-y-2 group"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
+                        <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
                           {proj.title}
                           {proj.link && (
                             <a
                               href={proj.link}
                               target="_blank"
                               rel="noreferrer"
+                              aria-label={`Open ${proj.title}`}
                               className="text-muted-foreground hover:text-navy-500"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
@@ -563,8 +601,8 @@ export default function ProfileDashboardPage() {
                       <button
                         type="button"
                         onClick={() => handleDeleteProject(idx)}
-                        className="text-muted-foreground hover:text-rose-500 p-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                        title="Delete project"
+                        className="text-muted-foreground hover:text-destructive p-2 transition-colors"
+                        aria-label={`Remove ${proj.title}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -574,7 +612,7 @@ export default function ProfileDashboardPage() {
                       {proj.skills.map((skill) => (
                         <span
                           key={skill}
-                          className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-navy-500/10 text-navy-600 dark:text-navy-400 border border-navy-500/20"
+                          className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-navy-500/10 text-navy-600 dark:text-navy-400 border border-navy-500/20"
                         >
                           {skill}
                         </span>
@@ -587,66 +625,74 @@ export default function ProfileDashboardPage() {
           </Card>
 
           {/* Card 4: ATS Application Compliance & Authorization (Requirement 5) */}
-          <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
+          <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
               <Shield className="w-5 h-5 text-navy-500" />
-              <h2 className="text-lg font-bold text-foreground">ATS Compliance & Work Authorization</h2>
+              <h2 className="text-lg font-medium text-foreground">Work authorization (optional)</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground">Primary Citizenship</label>
+                <label htmlFor="profile-citizenship" className="text-xs sm:text-sm font-medium text-foreground">Primary Citizenship</label>
                 <input
+                  id="profile-citizenship" name="citizenship"
                   type="text"
                   value={profile.citizenship || ''}
                   onChange={(e) => handleFieldChange('citizenship', e.target.value)}
                   placeholder="e.g. US Citizen, Indian, Canadian"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground">Work Authorization</label>
+                <label htmlFor="profile-workAuthorization" className="text-xs sm:text-sm font-medium text-foreground">Work Authorization</label>
                 <input
+                  id="profile-workAuthorization" name="workAuthorization"
                   type="text"
                   value={profile.workAuthorization || ''}
                   onChange={(e) => handleFieldChange('workAuthorization', e.target.value)}
                   placeholder="e.g. Authorized to work for any employer"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground">Visa Sponsorship Requirement</label>
+                <label htmlFor="profile-visaSponsorship" className="text-xs sm:text-sm font-medium text-foreground">Visa Sponsorship Requirement</label>
                 <select
-                  value={profile.visaSponsorship || 'No'}
+                  id="profile-visaSponsorship" name="visaSponsorship"
+                  value={profile.visaSponsorship || ''}
                   onChange={(e) => handleFieldChange('visaSponsorship', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 >
+                  <option value="">Not provided</option>
                   <option value="No" className="bg-card text-foreground">No, I do not require sponsorship</option>
                   <option value="Yes" className="bg-card text-foreground">Yes, I will require sponsorship now or in the future</option>
                 </select>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground">Government Employee History</label>
+                <label htmlFor="profile-governmentEmployee" className="text-xs sm:text-sm font-medium text-foreground">Government Employee History</label>
                 <select
-                  value={profile.governmentEmployee || 'No'}
+                  id="profile-governmentEmployee" name="governmentEmployee"
+                  value={profile.governmentEmployee || ''}
                   onChange={(e) => handleFieldChange('governmentEmployee', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 >
+                  <option value="">Not provided</option>
                   <option value="No" className="bg-card text-foreground">No, never a government employee</option>
                   <option value="Yes" className="bg-card text-foreground">Yes, currently or previously a public employee</option>
                 </select>
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-xs sm:text-sm font-bold text-foreground">Protected Veteran / Military Service</label>
+                <label htmlFor="profile-militaryVeteranStatus" className="text-xs sm:text-sm font-medium text-foreground">Protected Veteran / Military Service</label>
                 <select
-                  value={profile.militaryVeteranStatus || 'I am not a protected veteran'}
+                  id="profile-militaryVeteranStatus" name="militaryVeteranStatus"
+                  value={profile.militaryVeteranStatus || ''}
                   onChange={(e) => handleFieldChange('militaryVeteranStatus', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-2xl bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
                 >
+                  <option value="">Not provided</option>
                   <option value="I am not a protected veteran" className="bg-card text-foreground">I am not a protected veteran</option>
                   <option value="I identify as one or more classifications of protected veteran" className="bg-card text-foreground">I identify as one or more classifications of protected veteran</option>
                   <option value="I do not wish to self-identify" className="bg-card text-foreground">I do not wish to self-identify</option>
@@ -660,44 +706,44 @@ export default function ProfileDashboardPage() {
         {/* Right Column: Resume Upload & Extracted Skills */}
         <div className="lg:col-span-5 space-y-6">
           {/* Card: Resume Upload & Skills Parser (Requirements 2, 5, 6, 7) */}
-          <Card className="p-6 sm:p-7 rounded-3xl bg-card border-border shadow-sm space-y-5">
+          <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <div className="flex items-center gap-2.5">
                 <FileText className="w-5 h-5 text-navy-500" />
-                <h2 className="text-lg font-bold text-foreground">Resume & Match Skills</h2>
+                <h2 className="text-lg font-medium text-foreground">Resume and skills</h2>
               </div>
-              <Badge variant="outline" className="text-xs bg-navy-500/10 text-navy-600 dark:text-navy-400 border-navy-500/30 font-bold">
-                PyPDF Engine
+              <Badge variant="outline" className="text-xs bg-navy-500/10 text-navy-600 dark:text-navy-400 border-navy-500/30 font-medium">
+                Optional
               </Badge>
             </div>
 
             <p className="text-xs sm:text-sm font-medium text-muted-foreground leading-relaxed">
-              Upload your resume (PDF, DOCX, TXT) to automatically identify skills. These skills power the <strong>&quot;Match My Resume&quot;</strong> filter and strong match rankings on the dashboard.
+              Upload a PDF or TXT resume to identify skills for job matching. Review the extracted skills and add or remove any that need correcting.
             </p>
 
-            {/* Mode Switcher: File / Drag & Drop vs Paste Text */}
-            <div className="flex items-center gap-2 p-1 bg-secondary/60 rounded-2xl border border-border/80">
+            {/* Mode Switcher: Upload file vs Paste Text */}
+            <div className="flex items-center gap-2 p-1 bg-secondary/60 rounded-lg border border-border/80">
               <button
                 type="button"
                 onClick={() => setResumeMode('upload')}
-                className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold transition-all ${
+                className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-medium transition-colors ${
                   resumeMode === 'upload'
-                    ? 'bg-card text-foreground shadow-xs'
+                    ? 'bg-card text-foreground '
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                File / Drag & Drop
+                Upload file
               </button>
               <button
                 type="button"
                 onClick={() => setResumeMode('paste')}
-                className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold transition-all ${
+                className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-medium transition-colors ${
                   resumeMode === 'paste'
-                    ? 'bg-card text-foreground shadow-xs'
+                    ? 'bg-card text-foreground '
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Paste Resume Text
+                Paste text
               </button>
             </div>
 
@@ -708,7 +754,7 @@ export default function ProfileDashboardPage() {
                   id="profile-resume-upload-input"
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,.docx,.doc,.txt"
+                  accept=".pdf,.txt"
                   onChange={handleFileUpload}
                   onClick={(e) => e.stopPropagation()}
                   className="sr-only"
@@ -722,29 +768,29 @@ export default function ProfileDashboardPage() {
                   onDrop={handleDrop}
                   className={`border-2 border-dashed ${
                     isDraggingOver
-                      ? 'border-navy-500 bg-navy-500/15 scale-[1.01]'
+                      ? 'border-navy-500 bg-navy-500/15'
                       : 'border-navy-500/40 hover:border-navy-500 bg-navy-500/5 hover:bg-navy-500/10'
-                  } rounded-3xl p-6 text-center cursor-pointer transition-all space-y-3 group block`}
+                  } rounded-xl p-6 text-center cursor-pointer transition-colors space-y-3 group block`}
                 >
-                  <div className="w-14 h-14 mx-auto rounded-2xl bg-navy-600/15 border border-navy-500/30 flex items-center justify-center text-navy-600 dark:text-navy-400 group-hover:scale-110 transition-transform">
+                  <div className="w-14 h-14 mx-auto rounded-lg bg-navy-600/15 border border-navy-500/30 flex items-center justify-center text-navy-600 dark:text-navy-400 ">
                     <UploadCloud className="w-7 h-7" />
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-foreground">
+                    <p className="text-sm font-medium text-foreground">
                       {isUploading
-                        ? 'Parsing Resume...'
+                        ? 'Reading resume…'
                         : isDraggingOver
-                        ? 'Drop your resume file here!'
-                        : 'Choose File or Drag & Drop'}
+                        ? 'Drop your resume here'
+                        : 'Choose a file or drag it here'}
                     </p>
                     <p className="text-xs font-semibold text-muted-foreground mt-1">
-                      Drag directly from file manager • PDF, DOCX, TXT up to 10MB
+                      PDF or TXT, up to 10 MB
                     </p>
                   </div>
                   {profile.resumeFileName && (
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-bold text-foreground shadow-xs">
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-medium text-foreground ">
                       <FileText className="w-3.5 h-3.5 text-navy-500" />
-                      <span>Current: {profile.resumeFileName}</span>
+                      <span className="break-all">Current: {profile.resumeFileName}</span>
                     </div>
                   )}
                 </label>
@@ -752,20 +798,21 @@ export default function ProfileDashboardPage() {
             ) : (
               <div className="space-y-3">
                 <textarea
+                  id="profile-resume-text" name="resumeText" aria-label="Resume text"
                   value={pastedResumeText}
                   onChange={(e) => setPastedResumeText(e.target.value)}
                   placeholder="Paste your resume content, plain text, or markdown here..."
                   rows={6}
-                  className="w-full p-3.5 text-xs sm:text-sm font-mono rounded-2xl bg-secondary/30 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground resize-y"
+                  className="w-full p-3.5 text-xs sm:text-sm font-mono rounded-lg bg-secondary/30 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground resize-y"
                 />
                 <Button
                   type="button"
                   onClick={handleParsePastedText}
                   disabled={isParsingText || !pastedResumeText.trim()}
-                  className="w-full rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs h-10 gap-2"
+                  className="w-full rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-medium text-xs h-10 gap-2"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>{isParsingText ? 'Parsing Skills...' : 'Extract Skills from Text'}</span>
+
+                  <span>{isParsingText ? 'Reading text…' : 'Extract skills'}</span>
                 </Button>
               </div>
             )}
@@ -773,25 +820,27 @@ export default function ProfileDashboardPage() {
             {/* Extracted Skills List */}
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between">
-                <label className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-navy-500" />
-                  Identified Skills ({profile.resumeSkills.length})
+                <label className="text-sm font-medium text-foreground flex items-center gap-1.5">
+
+                  Skills ({profile.resumeSkills.length})
                 </label>
                 <span className="text-xs font-semibold text-muted-foreground">
-                  Used for Match Level
+                  Used for skill matching
                 </span>
               </div>
 
+              {profile.resumeSkills.length === 0 && <p className="text-sm text-muted-foreground">No skills added yet. Upload a resume or add skills below.</p>}
               <div className="flex flex-wrap gap-2">
                 {profile.resumeSkills.map((skill) => (
                   <span
                     key={skill}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy-500/15 text-navy-700 dark:text-navy-300 border border-navy-500/30 text-xs sm:text-sm font-bold shadow-xs"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy-500/15 text-navy-700 dark:text-navy-300 border border-navy-500/30 text-xs sm:text-sm font-medium "
                   >
                     <span>{skill}</span>
                     <button
                       type="button"
                       onClick={() => handleRemoveSkill(skill)}
+                      aria-label={`Remove ${skill}`}
                       className="text-navy-500 dark:text-navy-400 hover:text-navy-800 dark:hover:text-white transition-colors"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -805,6 +854,7 @@ export default function ProfileDashboardPage() {
                 <input
                   type="text"
                   placeholder="Add custom skill (e.g. C++, Rust)..."
+                  name="newSkill" aria-label="Add a skill"
                   value={newSkillInput}
                   onChange={(e) => setNewSkillInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -819,7 +869,8 @@ export default function ProfileDashboardPage() {
                   type="button"
                   size="sm"
                   onClick={handleAddSkill}
-                  className="h-10 px-3.5 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs"
+                  aria-label="Add skill"
+                  className="h-10 px-3.5 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-medium text-xs"
                 >
                   <Plus className="w-4 h-4" />
                 </Button>
@@ -828,24 +879,25 @@ export default function ProfileDashboardPage() {
           </Card>
 
           {/* Card: Return to Dashboard Callout */}
-          <Card className="p-6 rounded-3xl bg-gradient-to-br from-navy-600/10 via-card to-card border-border shadow-sm space-y-4">
-            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-navy-500" />
+          <Card className="p-6 rounded-xl bg-card border-border  space-y-4">
+            <h3 className="text-base font-medium text-foreground flex items-center gap-2">
+
               Ready to explore matching jobs?
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground font-medium leading-relaxed">
-              Your profile details, projects, and technical skills have been recorded. Return to the dashboard and enable the <strong>&quot;Match My Resume&quot;</strong> switch to inspect your curated feed.
+              Save any changes before browsing jobs. You can use your resume skills to adjust the results.
             </p>
             <Button
-              onClick={() => router.push('/dashboard')}
-              className="w-full rounded-2xl bg-navy-600 hover:bg-navy-700 text-white font-bold text-sm h-11 gap-2 shadow-sm"
+              type="button"
+              onClick={() => { if (!isDirty || window.confirm('Leave without saving your profile changes?')) router.push('/explore'); }}
+              className="w-full rounded-lg bg-navy-600 hover:bg-navy-700 text-white font-medium text-sm h-11 gap-2 "
             >
-              <span>Go to Job Dashboard</span>
+              <span>Browse jobs</span>
               <ArrowRight className="w-4 h-4" />
             </Button>
           </Card>
         </div>
-      </div>
-    </div>
+      </fieldset>
+    </form>
   );
 }

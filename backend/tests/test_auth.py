@@ -1,5 +1,7 @@
 import pytest
 import sys
+import os
+import subprocess
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -15,6 +17,8 @@ from auth import (
     create_access_token,
     decode_access_token,
 )
+from bootstrap_admin import bootstrap
+from database import get_connection
 from database import (
     init_db,
     create_user,
@@ -36,6 +40,39 @@ def test_password_hashing_and_verification():
     assert verify_password(raw_password, hashed) is True
     assert verify_password("WrongPassword", hashed) is False
     assert verify_password("", hashed) is False
+    assert verify_password("legacy-password", "legacy-password") is False
+
+
+def test_no_seeded_admin_credential_survives_initialization():
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute("SELECT role, password_hash FROM users WHERE id = 'usr_sudo_admin'").fetchone()
+    assert row is None or (row["role"] != "admin" and not verify_password("admin", row["password_hash"]))
+
+
+def test_explicit_admin_bootstrap(monkeypatch):
+    username = f"bootstrap_{uuid.uuid4().hex[:8]}"
+    monkeypatch.setenv("HIREME_BOOTSTRAP_ADMIN_USERNAME", username)
+    monkeypatch.setenv("HIREME_BOOTSTRAP_ADMIN_PASSWORD", "unique-secret-123456789")
+    assert bootstrap() == username
+    assert get_user_by_username(username)["role"] == "admin"
+    assert authenticate_user(username, "unique-secret-123456789") is not None
+
+
+def test_production_rejects_missing_jwt_secret():
+    env = os.environ.copy()
+    env["APP_ENV"] = "production"
+    env.pop("JWT_SECRET", None)
+    result = subprocess.run(
+        [sys.executable, "-c", "import auth"],
+        cwd=BACKEND_DIR,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "Production requires a unique JWT_SECRET" in result.stderr
 
 
 def test_jwt_token_creation_and_decoding():

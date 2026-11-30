@@ -131,7 +131,7 @@ trap cleanup SIGINT SIGTERM EXIT
 echo -e "\n${CYAN}🚀 Starting FastAPI backend on http://localhost:8000 ...${NC}"
 (
     cd "$BACKEND_DIR"
-    exec uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
+    exec uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ) &
 BACKEND_PID=$!
 

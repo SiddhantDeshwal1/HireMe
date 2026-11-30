@@ -18,6 +18,9 @@ from scrapers import (
     WorkdayJobsScraper,
     AmazonJobsScraper,
     GoogleJobsScraper,
+    MicrosoftJobsScraper,
+    MetaJobsScraper,
+    UberJobsScraper,
     extract_greenhouse_company_token,
     extract_lever_company_token,
     parse_workday_url,
@@ -177,3 +180,80 @@ def test_scraper_router_and_supported_urls():
     # Unsupported random domain
     assert not is_supported_career_url("https://some-unsupported-random-site.xyz/careers")
     assert get_scraper_for_url("https://some-unsupported-random-site.xyz/careers") is None
+
+
+def test_scrapers_default_query_is_empty_string():
+    import json
+
+    # 1. Google
+    g_scraper = GoogleJobsScraper()
+    mock_resp = MagicMock()
+    mock_resp.text = "<html></html>"
+    g_scraper._session.get = MagicMock(return_value=mock_resp)
+    g_scraper.scrape_jobs(SearchFilters(keyword=None))
+    assert g_scraper._session.get.called
+    assert "q=&page=1" in g_scraper._session.get.call_args[0][0]
+
+    # 2. Microsoft
+    ms_scraper = MicrosoftJobsScraper()
+    ms_scraper._ensure_session = MagicMock()
+    ms_scraper._session.get = MagicMock(return_value=MagicMock(json=lambda: {"data": {"positions": []}}))
+    ms_scraper.scrape_jobs(SearchFilters(keyword=None))
+    assert ms_scraper._session.get.call_args[1]["params"]["query"] == ""
+
+    # 3. Meta
+    meta_scraper = MetaJobsScraper()
+    meta_scraper._ensure_session = MagicMock()
+    meta_scraper._session.post = MagicMock(return_value=MagicMock(json=lambda: {"data": {}}))
+    meta_scraper.scrape_jobs(SearchFilters(keyword=None))
+    post_data = meta_scraper._session.post.call_args[1]["data"]
+    variables = json.loads(post_data["variables"])
+    assert variables["search_input"]["q"] == ""
+
+    # 4. Uber
+    uber_scraper = UberJobsScraper()
+    uber_scraper._session.get = MagicMock(return_value=MagicMock(json=lambda: {"jobs": []}))
+    uber_scraper.scrape_jobs(SearchFilters(keyword=None))
+    assert uber_scraper._session.get.call_args[1]["params"]["q"] == ""
+
+
+def test_workday_pagination_and_default_query():
+    wd_scraper = WorkdayJobsScraper("https://adobe.wd5.myworkdayjobs.com/external_experienced")
+
+    # 2 pages of responses
+    page1 = {
+        "jobPostings": [
+            {"title": f"Dev {i}", "externalPath": f"/job/{i}", "bulletFields": [f"ID{i}"]}
+            for i in range(20)
+        ],
+        "total": 35,
+    }
+    page2 = {
+        "jobPostings": [
+            {"title": f"Dev {i}", "externalPath": f"/job/{i}", "bulletFields": [f"ID{i}"]}
+            for i in range(20, 35)
+        ],
+        "total": 35,
+    }
+
+    resp1 = MagicMock()
+    resp1.json.return_value = page1
+    resp2 = MagicMock()
+    resp2.json.return_value = page2
+
+    wd_scraper._session.post = MagicMock(side_effect=[resp1, resp2])
+
+    jobs = wd_scraper.scrape_jobs(SearchFilters(keyword="", max_pages=2))
+
+    assert len(jobs) == 35
+    assert wd_scraper._session.post.call_count == 2
+
+    call1_json = wd_scraper._session.post.call_args_list[0][1]["json"]
+    assert call1_json["searchText"] == ""
+    assert call1_json["offset"] == 0
+    assert call1_json["limit"] == 20
+
+    call2_json = wd_scraper._session.post.call_args_list[1][1]["json"]
+    assert call2_json["searchText"] == ""
+    assert call2_json["offset"] == 20
+    assert call2_json["limit"] == 20

@@ -1,100 +1,51 @@
-/**
- * Resolves the official PNG logo for any company in HireMe.
- * Guarantees that Amazon, Google, Microsoft, Meta, Netflix, Rubrik, Uber, etc.
- * always map reliably to their official PNG assets located in /logos/
- */
+/** Known company aliases and domains share one identity for labels and assets. */
+const COMPANY_IDENTITIES = [
+  { name: 'Amazon', slug: 'amazon', aliases: ['amazon', 'amazon web services', 'aws', 'adci', 'asspl', 'adsipl', 'annapurna labs', 'pillpack', 'souq'], domains: ['amazon.com', 'amazon.jobs', 'aws.amazon.com'] },
+  { name: 'Google', slug: 'google', aliases: ['google', 'alphabet'], domains: ['google.com', 'googlecareers.com'] },
+  { name: 'Microsoft', slug: 'microsoft', aliases: ['microsoft'], domains: ['microsoft.com'] },
+  { name: 'Netflix', slug: 'netflix', aliases: ['netflix'], domains: ['netflix.com'] },
+  { name: 'Rubrik', slug: 'rubrik', aliases: ['rubrik'], domains: ['rubrik.com'] },
+  { name: 'Uber', slug: 'uber', aliases: ['uber'], domains: ['uber.com'] },
+  { name: 'Meta', slug: 'meta', aliases: ['meta', 'facebook'], domains: ['meta.com', 'metacareers.com', 'facebook.com'] },
+  { name: 'Figma', slug: 'figma', aliases: ['figma'], domains: ['figma.com'] },
+  { name: 'Stripe', slug: 'stripe', aliases: ['stripe'], domains: ['stripe.com'] },
+  { name: 'Linear', slug: 'linear', aliases: ['linear'], domains: ['linear.app'] },
+  { name: 'Supabase', slug: 'supabase', aliases: ['supabase'], domains: ['supabase.com'] },
+  { name: 'Vercel', slug: 'vercel', aliases: ['vercel'], domains: ['vercel.com'] },
+];
 
-export function getCompanyLogo(
-  companyName: string = '',
-  companyDomain: string = '',
-  rawLogoUrl?: string | null
-): string {
-  const comp = (companyName || '').toLowerCase().trim();
-  const dom = (companyDomain || '').toLowerCase().trim();
-
-  if (
-    comp.includes('amazon') ||
-    comp.includes('aws') ||
-    comp.includes('adci') ||
-    comp.includes('asspl') ||
-    comp.includes('adsipl') ||
-    comp.includes('annapurna') ||
-    comp.includes('pillpack') ||
-    comp.includes('souq') ||
-    dom.includes('amazon')
-  ) {
-    return '/logos/amazon.png';
+function getIdentity(companyName: string, companyDomain: string) {
+  const name = companyName.toLowerCase().trim().replace(/[^a-z0-9]+/g, ' ').trim();
+  let host = '';
+  try {
+    host = new URL(companyDomain.includes('://') ? companyDomain : `https://${companyDomain}`).hostname.toLowerCase();
+  } catch {
+    // A missing or invalid domain should never assign a different company identity.
   }
-
-  if (comp.includes('google') || comp.includes('alphabet') || dom.includes('google')) {
-    return '/logos/google.png';
-  }
-
-  if (comp.includes('microsoft') || dom.includes('microsoft')) {
-    return '/logos/microsoft.png';
-  }
-
-  if (comp.includes('netflix') || dom.includes('netflix')) {
-    return '/logos/netflix.png';
-  }
-
-  if (comp.includes('rubrik') || dom.includes('rubrik')) {
-    return '/logos/rubrik.png';
-  }
-
-  if (comp.includes('uber') || dom.includes('uber')) {
-    return '/logos/uber.png';
-  }
-
-  if (comp.includes('meta') || comp.includes('facebook') || dom.includes('metacareers')) {
-    return '/logos/meta.png';
-  }
-
-  if (comp.includes('figma')) return '/logos/figma.png';
-  if (comp.includes('stripe')) return '/logos/stripe.png';
-  if (comp.includes('linear')) return '/logos/linear.png';
-  if (comp.includes('supabase')) return '/logos/supabase.png';
-  if (comp.includes('vercel')) return '/logos/vercel.png';
-
-  if (rawLogoUrl && rawLogoUrl.startsWith('/logos/')) {
-    return rawLogoUrl.replace(/\.svg$/, '.png');
-  }
-
-  const clean = comp.replace(/[^a-z0-9]/g, '');
-  return clean ? `/logos/${clean}.png` : '/logos/amazon.png';
+  return COMPANY_IDENTITIES.find(company =>
+    company.aliases.some(alias => name === alias || name.startsWith(`${alias} `)) ||
+    company.domains.some(domain => host === domain || host.endsWith(`.${domain}`))
+  );
 }
 
-export function getCanonicalCompanyName(companyName: string = '', companyDomain: string = ''): string {
-  const comp = (companyName || '').toLowerCase().trim();
-  const dom = (companyDomain || '').toLowerCase().trim();
+export function getCompanyLogo(companyName = '', companyDomain = '', rawLogoUrl?: string | null): string {
+  const identity = getIdentity(companyName || '', companyDomain || '');
+  if (identity) return `/logos/${identity.slug}.png`;
 
-  if (
-    comp.includes('amazon') ||
-    comp.includes('aws') ||
-    comp.includes('adci') ||
-    comp.includes('asspl') ||
-    comp.includes('adsipl') ||
-    dom.includes('amazon')
-  ) {
-    return 'Amazon';
+  // Keep valid supplied assets, including SVG; do not invent an Amazon fallback.
+  if (rawLogoUrl?.startsWith('/') && !rawLogoUrl.startsWith('//')) return rawLogoUrl;
+  if (rawLogoUrl) {
+    try {
+      const url = new URL(rawLogoUrl);
+      if (url.protocol === 'https:') return url.href;
+    } catch {
+      // Unknown assets use the initials fallback in CompanyLogo.
+    }
   }
-  if (comp.includes('google') || comp.includes('alphabet') || dom.includes('google')) {
-    return 'Google';
-  }
-  if (comp.includes('microsoft') || dom.includes('microsoft')) {
-    return 'Microsoft';
-  }
-  if (comp.includes('netflix') || dom.includes('netflix')) {
-    return 'Netflix';
-  }
-  if (comp.includes('rubrik') || dom.includes('rubrik')) {
-    return 'Rubrik';
-  }
-  if (comp.includes('uber') || dom.includes('uber')) {
-    return 'Uber';
-  }
-  if (comp.includes('meta') || comp.includes('facebook') || dom.includes('metacareers')) {
-    return 'Meta';
-  }
-  return companyName || 'Company';
+  const slug = companyName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return slug ? `/logos/${slug}.png` : '';
+}
+
+export function getCanonicalCompanyName(companyName = '', companyDomain = ''): string {
+  return getIdentity(companyName || '', companyDomain || '')?.name || companyName.trim() || 'Company';
 }

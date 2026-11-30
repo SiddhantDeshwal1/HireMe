@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -18,7 +19,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 log = logging.getLogger(__name__)
 
-JWT_SECRET = os.getenv("JWT_SECRET", "hireme_super_secure_jwt_secret_key_prod_2026")
+_configured_secret = os.getenv("JWT_SECRET", "")
+if os.getenv("APP_ENV", "development").lower() == "production" and len(_configured_secret) < 32:
+    raise RuntimeError("Production requires a unique JWT_SECRET of at least 32 characters")
+# A process-local key keeps development usable without a reusable public secret.
+JWT_SECRET = _configured_secret or secrets.token_urlsafe(48)
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_DAYS = 7
 
@@ -32,15 +37,14 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed: str) -> bool:
-    """Verify a plaintext password against a bcrypt or legacy hash."""
+    """Verify a plaintext password against a bcrypt hash."""
     if not password or not hashed:
         return False
     try:
         # Standard bcrypt
         if hashed.startswith("$2b$") or hashed.startswith("$2a$"):
             return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
-        # Fallback for plain text seed user
-        return password == hashed
+        return False
     except Exception as exc:
         log.warning("Password verification error: %s", exc)
         return False

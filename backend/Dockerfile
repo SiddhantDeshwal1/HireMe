@@ -47,7 +47,7 @@ RUN groupadd -g 1001 hireme && \
 
 COPY . .
 
-RUN chown -R hireme:hireme /app
+RUN mkdir -p /app/data && chown -R hireme:hireme /app
 
 USER hireme
 

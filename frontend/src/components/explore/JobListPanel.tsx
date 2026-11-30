@@ -1,13 +1,17 @@
 'use client';
 
 import React from 'react';
-import { ChevronLeft, ChevronRight, Bell, RotateCw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RotateCw } from 'lucide-react';
 import { JobPosting, JobFilters, PaginationDetails } from '@/types/job';
 import { JobListCard } from './JobListCard';
+import { useListScroll } from './useListScroll';
+import { usePreferences } from '@/context/PreferencesContext';
 import { LoadingFeedSkeleton } from '@/components/dashboard/LoadingFeedSkeleton';
 
 interface JobListPanelProps {
   jobs: JobPosting[];
+  returnHref?: string;
+  isSampleData?: boolean;
   isLoading: boolean;
   pagination: PaginationDetails;
   selectedJobId: string | null;
@@ -27,6 +31,8 @@ function getPaginationPages(current: number, total: number): (number | '...')[] 
 
 export function JobListPanel({
   jobs,
+  returnHref = "/explore",
+  isSampleData = false,
   isLoading,
   pagination,
   selectedJobId,
@@ -36,18 +42,18 @@ export function JobListPanel({
   onRefresh,
   isRefreshing = false,
 }: JobListPanelProps) {
+  const { isJobSaved, toggleSaveJob } = usePreferences();
+  const { ref, rememberScroll } = useListScroll(returnHref, !isLoading);
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Panel header */}
       <div className="px-4 py-3 border-b border-border shrink-0 bg-background">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-sm font-semibold text-foreground truncate">
+            <span aria-live="polite" className="text-sm font-semibold text-foreground truncate">
               {isLoading ? 'Searching…' : `${pagination.totalMatching.toLocaleString()} roles`}
             </span>
-            <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium shrink-0">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Live
-            </span>
+            <span className="text-xs text-muted-foreground shrink-0">{isSampleData ? 'Sample data' : 'Job listings'}</span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -56,7 +62,7 @@ export function JobListPanel({
                 type="button"
                 onClick={onRefresh}
                 disabled={isRefreshing || isLoading}
-                className="p-1 text-muted-foreground hover:text-foreground rounded transition-colors disabled:opacity-40"
+                className="p-2 text-muted-foreground hover:text-foreground rounded transition-colors disabled:opacity-40"
                 title="Refresh jobs"
                 aria-label="Refresh jobs"
               >
@@ -64,11 +70,11 @@ export function JobListPanel({
               </button>
             )}
             <div className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">Sort</span>
+              <span className="text-xs sm:text-sm text-muted-foreground">Sort</span>
               <select
                 value={filters.sortBy}
                 onChange={(e) => onFilterChange({ sortBy: e.target.value as JobFilters['sortBy'], page: 1 })}
-                className="text-xs font-semibold text-foreground bg-transparent border-0 cursor-pointer focus:outline-none focus:ring-0 pr-1"
+                className="text-xs sm:text-sm font-semibold text-foreground bg-transparent border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring pr-1"
                 aria-label="Sort jobs"
               >
                 <option value="relevant">Relevance</option>
@@ -79,24 +85,14 @@ export function JobListPanel({
           </div>
         </div>
 
-        {/* Alert toggle row */}
-        <div className="flex items-center justify-between mt-2 pt-2 border-t border-border/50">
-          <span className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <Bell className="w-3.5 h-3.5" />
-            Get job alerts for this search
-          </span>
-          <button
-            type="button"
-            className="text-xs text-navy-600 dark:text-navy-400 font-semibold hover:underline"
-          >
-            Turn on
-          </button>
-        </div>
+
       </div>
 
       {/* Job list */}
       <div
-        data-lenis-prevent
+        ref={ref}
+        onScroll={rememberScroll}
+        aria-busy={isLoading}
         className="flex-1 min-h-0 overflow-y-auto divide-y divide-border/50 panel-scroll-container"
       >
         {isLoading ? (
@@ -113,6 +109,9 @@ export function JobListPanel({
             <JobListCard
               key={job.id}
               job={job}
+              href={`/jobs/${encodeURIComponent(job.id)}?returnTo=${encodeURIComponent(returnHref)}`}
+              isSaved={isJobSaved(job.id)}
+              onToggleSave={() => toggleSaveJob(job.id)}
               isActive={job.id === selectedJobId}
               onClick={() => onSelectJob(job.id)}
             />
@@ -131,17 +130,17 @@ export function JobListPanel({
 
         return (
           <div className="shrink-0 border-t border-border px-4 py-3 bg-background flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-xs sm:text-sm text-muted-foreground">
               <span>
-                Showing <span className="font-medium text-foreground">{safeStartIdx}–{endIdx}</span> of{' '}
-                <span className="font-medium text-foreground">{totalMatching.toLocaleString()}</span> roles
+                Showing <span className="font-semibold text-foreground">{safeStartIdx}–{endIdx}</span> of{' '}
+                <span className="font-semibold text-foreground">{totalMatching.toLocaleString()}</span> roles
               </span>
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px]">Per page:</span>
+                <span className="text-xs">Per page:</span>
                 <select
                   value={currentLimit}
                   onChange={(e) => onFilterChange({ limit: Number(e.target.value), page: 1 })}
-                  className="text-xs font-semibold text-foreground bg-secondary/60 dark:bg-secondary/40 rounded px-1.5 py-0.5 border border-border cursor-pointer focus:outline-none"
+                  className="text-xs sm:text-sm font-semibold text-foreground bg-secondary/60 dark:bg-secondary/40 rounded px-2 py-0.5 border border-border cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring"
                   aria-label="Jobs per page"
                 >
                   <option value={20}>20</option>
@@ -165,13 +164,15 @@ export function JobListPanel({
               <div className="flex items-center gap-1 overflow-x-auto py-0.5">
                 {getPaginationPages(pagination.page, totalPages).map((item, idx) =>
                   item === '...' ? (
-                    <span key={`el-${idx}`} className="w-7 text-center text-xs text-muted-foreground">…</span>
+                    <span key={`el-${idx}`} className="w-8 text-center text-xs sm:text-sm text-muted-foreground">…</span>
                   ) : (
                     <button
                       key={item}
                       type="button"
+                      aria-label={`Page ${item}`}
+                      aria-current={item === pagination.page ? 'page' : undefined}
                       onClick={() => onFilterChange({ page: item as number })}
-                      className={`w-7 h-7 rounded-lg text-xs font-semibold transition-colors ${
+                      className={`w-8 h-8 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
                         item === pagination.page
                           ? 'bg-navy-600 text-white'
                           : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'

@@ -96,8 +96,8 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> str:
                 texts.append(page_text)
         return "\n".join(texts)
     except Exception as exc:
-        log.warning("pypdf extraction failed (%s), falling back to raw decode", exc)
-        return pdf_bytes.decode("utf-8", errors="ignore")
+        log.warning("pypdf extraction failed: %s", exc)
+        return ""
 
 
 def analyze_resume_text(text: str) -> dict[str, Any]:
@@ -105,17 +105,6 @@ def analyze_resume_text(text: str) -> dict[str, Any]:
     Deeply inspect resume text and extract languages, frameworks, cloud tools,
     years of experience, inferred seniority, and recommended roles.
     """
-    if not text:
-        return {
-            "allSkills": ["Python", "TypeScript", "React", "AWS", "Docker", "PostgreSQL"],
-            "languages": ["Python", "TypeScript"],
-            "frameworks": ["React", "Next.js"],
-            "tools": ["AWS", "Docker"],
-            "experienceYears": 3,
-            "inferredSeniority": "mid",
-            "suggestedRoles": ["Full Stack Developer", "Frontend Engineer"],
-        }
-
     text_lower = text.lower()
 
     # Unified Technical Taxonomy Extraction
@@ -145,44 +134,30 @@ def analyze_resume_text(text: str) -> dict[str, Any]:
         categorized.get("databases", []) + backend_others + categorized.get("testing_security", [])
     ))
 
-    if not all_skills:
-        all_skills = ["Python", "TypeScript", "React", "AWS", "Docker", "PostgreSQL"]
-
-    # 5. Extract Years of Experience
-    years = 0
-    # Look for explicit "X years of experience"
-    exp_matches = re.findall(r"\b(\d{1,2})\+?\s*(?:years?|yrs?)(?:\s+of)?(?:\s+experience|\s+exp)?\b", text_lower)
+    # Only explicit experience statements establish a duration. A bare date range
+    # may describe education, and a resume without dates does not establish zero.
+    years: int | None = None
+    exp_matches = re.findall(
+        r"(?<![\w.])(\d{1,2})\+?\s*(?:years?|yrs?)\s+"
+        r"(?:of\s+)?(?:(?:professional|industry|relevant|total|work)\s+)?(?:experience|exp)\b",
+        text_lower,
+    )
+    exp_matches += re.findall(
+        r"\b(?:professional\s+|work\s+)?experience\s*:\s*(\d{1,2})\+?\s*(?:years?|yrs?)\b",
+        text_lower,
+    )
     if exp_matches:
-        valid_nums = [int(m) for m in exp_matches if 1 <= int(m) <= 35]
-        if valid_nums:
-            years = max(valid_nums)
+        years = max(int(value) for value in exp_matches)
 
-    # If not found explicitly, scan for year ranges like 2018 - 2024
-    if years == 0:
-        year_ranges = re.findall(r"\b(20[0-2]\d)\s*(?:-|–|to)\s*(20[0-2]\d|present|current)\b", text_lower)
-        if year_ranges:
-            import datetime
-            cur_year = datetime.datetime.now().year
-            min_y = cur_year
-            for start_y, end_y in year_ranges:
-                try:
-                    s = int(start_y)
-                    min_y = min(min_y, s)
-                except ValueError:
-                    pass
-            years = max(1, cur_year - min_y)
-
-    if years == 0:
-        years = 4  # sensible tech average
-
-    # 6. Infer Seniority
-    if years >= 8 or re.search(r"\b(?:staff|principal|lead|director)\b", text_lower):
+    # Seniority is a suggestion only when supported by a duration or a title.
+    inferred_seniority = ""
+    if (years is not None and years >= 8) or re.search(r"\b(?:staff|principal|lead|director)\b", text_lower):
         inferred_seniority = "lead"
-    elif years >= 5 or re.search(r"\b(?:senior|sr\.)\b", text_lower):
+    elif (years is not None and years >= 5) or re.search(r"\b(?:senior|sr\.)\b", text_lower):
         inferred_seniority = "senior"
-    elif years >= 2:
+    elif years is not None and years >= 2:
         inferred_seniority = "mid"
-    else:
+    elif years is not None or re.search(r"\b(?:junior|entry[- ]level)\b", text_lower):
         inferred_seniority = "entry"
 
     # 7. Infer Suggested Roles
@@ -202,9 +177,6 @@ def analyze_resume_text(text: str) -> dict[str, Any]:
         suggested_roles.append("DevOps / Cloud Engineer")
     if has_ml:
         suggested_roles.append("Machine Learning Engineer")
-
-    if not suggested_roles:
-        suggested_roles = ["Software Engineer", "Full Stack Developer"]
 
     return {
         "allSkills": all_skills,
