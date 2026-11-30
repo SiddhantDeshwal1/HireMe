@@ -6,11 +6,13 @@ import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
 import { PreferencesProvider } from '@/context/PreferencesContext';
+import { ChatProvider } from '@/context/ChatContext';
 import { SmoothScroll } from '@/components/providers/SmoothScroll';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { LoginModal } from '@/components/auth/LoginModal';
 import { AppliedConfirmModal } from '@/components/dashboard/AppliedConfirmModal';
+import { ChatWidget } from '@/components/chat/ChatWidget';
 
 const sfProRounded = localFont({
   src: [
@@ -81,16 +83,19 @@ export default function RootLayout({
         >
           <SmoothScroll>
             <PreferencesProvider>
-              <TooltipProvider>
-                <div className="relative flex flex-col min-h-screen">
-                  <Navbar />
-                  <main className="flex-1 flex flex-col min-h-0">{children}</main>
-                  <Footer />
-                </div>
-                <LoginModal />
-                <AppliedConfirmModal />
-                <Toaster richColors position="bottom-right" />
-              </TooltipProvider>
+              <ChatProvider>
+                <TooltipProvider>
+                  <div className="relative flex flex-col min-h-screen">
+                    <Navbar />
+                    <main className="flex-1 flex flex-col min-h-0">{children}</main>
+                    <Footer />
+                  </div>
+                  <LoginModal />
+                  <AppliedConfirmModal />
+                  <ChatWidget />
+                  <Toaster richColors position="bottom-left" />
+                </TooltipProvider>
+              </ChatProvider>
             </PreferencesProvider>
           </SmoothScroll>
         </ThemeProvider>

@@ -68,8 +68,11 @@ def test_greenhouse_404_graceful_handling():
     # 2. HTTPStatusError with status_code 404
     mock_resp = MagicMock()
     mock_resp.status_code = 404
-    exc = HTTPStatusError("404 Not Found")
-    exc.response = mock_resp
+    try:
+        exc = HTTPStatusError("404 Not Found", request=MagicMock(), response=mock_resp)
+    except TypeError:
+        exc = HTTPStatusError("404 Not Found")
+        exc.response = mock_resp
     scraper._session.get = MagicMock(side_effect=exc)
     jobs = scraper.scrape_jobs(SearchFilters(keyword=""))
     assert jobs == []

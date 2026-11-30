@@ -51,6 +51,7 @@ package "Next.js Frontend (Port 3000)" as FE {
   component "lib/matchScore.ts\n[Client-side Scoring]" as SCORE
   component "context/PreferencesContext\n[localStorage & Sync]" as CTX
   component "components/dashboard/\nJobCard · FilterSidebar\nJobDetailsSheet · AppliedConfirmModal" as UICOMP
+  component "ChatWidget + ChatMarkdown\n+ context/ChatContext\n[HireMe Copilot Side-Widget]" as CHATUI
 }
 
 ' ── Backend ─────────────────────────────────────────────────────
@@ -59,6 +60,7 @@ package "FastAPI Backend (Port 8000)" as BE {
   component "worker.py\nperiodic_worker()\nscrape_all_sites()" as WORKER
   component "filters.py\nsearch_jobs_from_db()\nCursor & Offset Paging" as FILTERS
   component "resume_analyzer.py\nPyPDF + Skill Extractor" as RESUME
+  component "Chat Agent & Guardrails\nchat_agent.py · chat_prompts.py\nchat_guardrails.py [3-Layer Security]" as CHATAGENT
   component "cache.py\n[In-Memory TTL Cache]" as CACHE
   database "SQLite Database (WAL Mode)\njobs · user_profiles\njob_applications · dead_reports" as SQLITEDB
 }
@@ -82,6 +84,10 @@ package "Site Registry (backend/sites/)" as SITES {
 }
 
 ' ── External ─────────────────────────────────────────────────────
+package "External AI Inference" as EXTAI {
+  component "NVIDIA NIM API\n(integrate.api.nvidia.com)\nmeta/llama-3.3-70b-instruct" as NVIDIANIM
+}
+
 package "Target Career Sites" as EXT {
   component "amazon.jobs" as AMZWEB
   component "careers.google.com" as GOOGWEB
@@ -97,6 +103,7 @@ USER --> DASH : "Searches & filters jobs"
 USER --> ADMINUI : "Monitors crawlers & triggers scrape"
 USER --> HISTUI : "Tracks application status"
 USER --> PROFUI : "Uploads resume (PDF/TXT)"
+USER --> CHATUI : "Asks career & salary questions"
 
 DASH --> CTX : "reads preferences"
 DASH --> APICLIENT : "fetchJobs(filters)"
@@ -106,12 +113,16 @@ HISTUI --> APICLIENT : "get/update applications"
 PROFUI --> APICLIENT : "uploadResumeFile()"
 
 APICLIENT -down-> MAIN : "REST API Calls (JSON)"
+CHATUI -down-> MAIN : "SSE Stream (/api/v1/chat/stream)"
 
 MAIN -right-> FILTERS : "query jobs"
 MAIN -down-> RESUME : "parse PDF text & skills"
+MAIN -down-> CHATAGENT : "context + 3-layer guardrails"
 MAIN -down-> CACHE : "check / invalidate cache"
 MAIN -down-> SQLITEDB : "CRUD operations"
 FILTERS <--> SQLITEDB : "indexed seeks & pagination"
+CHATAGENT --> SQLITEDB : "hireme_live_snapshot (read-only)"
+CHATAGENT -down-> NVIDIANIM : "HTTPS SSE / JSON (Bearer API Key)"
 
 ADMINUI ..> WORKER : "manual trigger"
 WORKER -left-> LINKS : "read active URLs"

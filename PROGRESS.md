@@ -19,6 +19,7 @@
 | **Phase 7: Documentation Architecture & Project Governance** | ✅ Completed | 5 / 5 | 100% |
 | **Phase 8: Advanced ATS Adapters & Platform Expansion** | ✅ Completed | 5 / 5 | 100% |
 | **Phase 9: Production Hardening, Multi-User Auth & Alerts** | ✅ Completed | 5 / 5 | 100% |
+| **Phase 10: HireMe Copilot — API-Based Career & Compensation Agent** | ✅ Completed | 5 / 5 | 100% |
 
 ---
 
@@ -107,3 +108,13 @@
 - [x] **Step 9.3**: Deploy dual-mode Redis caching and distributed task orchestration.
 - [x] **Step 9.4**: Build real-time notification webhook alert engine (Discord embeds, Telegram markdown, generic JSON).
 - [x] **Step 9.5**: Containerize architecture with multi-stage Dockerfiles and `docker-compose.yml` (FastAPI, Next.js, PostgreSQL 16, Redis 7).
+
+---
+
+## Phase 10: HireMe Copilot — API-Based Career & Compensation Agent (Completed)
+- [x] **Step 10.1**: Author HireMe Copilot persona, domain scope boundaries, and epistemic truthfulness system prompt with stateless context injection (`backend/chat_prompts.py`).
+- [x] **Step 10.2**: Implement 3-layer defense-in-depth guardrails with sliding-window IP rate limiting, prompt-injection/jailbreak blocking, outbound PII scrubbing, and `<think>` tag output filtering (`backend/chat_guardrails.py`).
+- [x] **Step 10.3**: Build NVIDIA NIM OpenAI-compatible SSE streaming and JSON completion engine with deterministic SQLite `hireme_live_snapshot` grounding (`backend/chat_agent.py`, `backend/models/chat.py`, `/api/v1/chat/*`).
+- [x] **Step 10.4**: Create floating circular HireMe Copilot side-widget, global `ChatContext` with active job & candidate context awareness, and XSS-safe streaming Markdown renderer (`ChatWidget.tsx`, `ChatMarkdown.tsx`, `ChatContext.tsx`).
+- [x] **Step 10.5**: Add automated unit and adversarial security test suite verifying guardrails, PII redaction, rate limits, `<think>` stripping, and SSE streaming (`backend/tests/test_chat_agent.py`).
+

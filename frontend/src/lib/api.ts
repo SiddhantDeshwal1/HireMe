@@ -9,14 +9,19 @@ import { RAW_MOCK_JOBS } from '@/data/mockJobs';
 import { calculateMatchScore } from '@/lib/matchScore';
 import {
   AdminScraperStatus,
+  ChatCandidateContextPayload,
+  ChatJobContextPayload,
+  ChatRequestPayload,
+  ChatStatusResponse,
   CompanyOption,
+  JobApplication,
   JobFilters,
   JobPosting,
   PaginatedResponse,
   ResumeAnalysisResult,
   UserPreferences,
+  UserProfile,
   UserProfileDashboard,
-  JobApplication,
 } from '@/types/job';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000';
@@ -998,5 +1003,290 @@ export async function deleteJobApplication(appId: string, username: string = 'ad
     return false;
   }
 }
+
+// ── AI Career Copilot Context Sanitizers & SSE Client ────────────────────────
+
+function toPlainTextExcerpt(raw: string | undefined, maxLength: number = 1100): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[`*_~#>]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength - 1).trimEnd()}…` : cleaned;
+}
+
+export function buildSanitizedJobContext(job: JobPosting | null): ChatJobContextPayload | null {
+  if (!job) return null;
+
+  const formattedLocation = [job.location?.city, job.location?.state, job.location?.country]
+    .filter(Boolean)
+    .join(', ');
+
+  const minExperience = job.minExperience ?? job.minExp ?? job.min_experience ?? null;
+  const maxExperience = job.maxExperience ?? job.maxExp ?? job.max_experience ?? null;
+  const isPayDisclosed = Boolean(
+    job.salary?.isPayDisclosed || job.salary?.min || job.salary?.max
+  );
+
+  const sanitizedSkills = (job.skills ?? [])
+    .map((skill) => skill.trim())
+    .filter(Boolean)
+    .slice(0, 25);
+
+  const descriptionExcerpt = toPlainTextExcerpt(
+    job.descriptionMarkdown || job.descriptionHtml,
+    1100
+  );
+
+  return {
+    id: job.id,
+    title: job.title,
+    companyName: job.company.name,
+    companyDomain: job.company.domain || undefined,
+    location: formattedLocation || undefined,
+    workSetup: job.workSetup,
+    jobType: job.jobType,
+    experienceLevel: job.experienceLevel,
+    minExperience,
+    maxExperience,
+    salaryMin: job.salary?.min ?? null,
+    salaryMax: job.salary?.max ?? null,
+    salaryCurrency: job.salary?.currency || undefined,
+    salaryInterval: job.salary?.interval || undefined,
+    isPayDisclosed,
+    skills: sanitizedSkills,
+    matchScore: job.matchScore ?? null,
+    descriptionExcerpt,
+  };
+}
+
+export function buildSanitizedCandidateContext(
+  profile: UserProfile,
+  dashboardProfile?: UserProfileDashboard | null
+): ChatCandidateContextPayload {
+  // STRICT PRIVACY & EEO ALLOWLIST:
+  // Only professional skill/preference fields are read. Never access or forward PII/EEO fields.
+  const seenSkills = new Set<string>();
+  const mergedSkills: string[] = [];
+  const candidateSkills = [
+    ...(profile.preferences?.primaryTechStack ?? []),
+    ...(dashboardProfile?.resumeSkills ?? []),
+  ];
+
+  for (const rawSkill of candidateSkills) {
+    const trimmed = rawSkill.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (!seenSkills.has(lower)) {
+      seenSkills.add(lower);
+      mergedSkills.push(trimmed);
+      if (mergedSkills.length >= 25) break;
+    }
+  }
+
+  return {
+    skills: mergedSkills,
+    yearsOfExperience: dashboardProfile?.yearsOfExperience ?? null,
+    targetRoles: [...(profile.preferences?.targetRoles ?? [])].slice(0, 15),
+    experienceLevels: [...(profile.preferences?.experienceLevels ?? [])],
+    workSetups: [...(profile.preferences?.workSetups ?? [])],
+    preferredLocations: [...(profile.preferences?.preferredLocations ?? [])].slice(0, 15),
+    minSalary: profile.preferences?.minSalary ?? null,
+    currency: profile.preferences?.currency || 'USD',
+  };
+}
+
+export async function fetchChatStatus(): Promise<ChatStatusResponse> {
+  try {
+    const res = await fetch(`${API_BASE}/chat/status`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (res.ok) {
+      return (await res.json()) as ChatStatusResponse;
+    }
+  } catch {
+    // Offline or unreachable backend fallback
+  }
+  return {
+    configured: false,
+    provider: 'nvidia-nim',
+    model: 'meta/llama-3.3-70b-instruct',
+    streamingSupported: true,
+  };
+}
+
+function isStreamAbortError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (typeof err === 'object' && err !== null && 'name' in err) {
+    return (err as { name?: string }).name === 'AbortError';
+  }
+  return false;
+}
+
+export async function streamChatCompletion(
+  payload: ChatRequestPayload,
+  handlers: {
+    onToken: (token: string) => void;
+    onDone?: () => void;
+    onError?: (code: string, message: string) => void;
+  },
+  signal?: AbortSignal
+): Promise<void> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+
+  try {
+    const res = await fetch(`${API_BASE}/chat/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify(payload),
+      signal,
+    });
+
+    if (!res.ok) {
+      let errorCode =
+        res.status === 429
+          ? 'rate_limited'
+          : res.status === 503
+            ? 'missing_api_key'
+            : `http_${res.status}`;
+      let detailMessage = '';
+
+      try {
+        const errBody = (await res.json()) as {
+          detail?: string | { code?: string; message?: string };
+          code?: string;
+          message?: string;
+        };
+        if (typeof errBody.code === 'string' && errBody.code) {
+          errorCode = errBody.code;
+        }
+        if (typeof errBody.detail === 'string') {
+          detailMessage = errBody.detail;
+        } else if (errBody.detail && typeof errBody.detail === 'object') {
+          if (typeof errBody.detail.code === 'string' && errBody.detail.code) {
+            errorCode = errBody.detail.code;
+          }
+          if (typeof errBody.detail.message === 'string') {
+            detailMessage = errBody.detail.message;
+          }
+        } else if (typeof errBody.message === 'string') {
+          detailMessage = errBody.message;
+        }
+      } catch {
+        // Non-JSON error response
+      }
+
+      const fallbackMessage =
+        res.status === 429
+          ? 'Rate limit reached. Please wait a moment before sending another message.'
+          : res.status === 503
+            ? 'AI Career Copilot is not configured yet (missing NVIDIA_API_KEY on backend).'
+            : `Chat service returned HTTP ${res.status}.`;
+
+      handlers.onError?.(errorCode, detailMessage || fallbackMessage);
+      return;
+    }
+
+    if (!res.body) {
+      handlers.onError?.('empty_stream', 'Streaming response body was unavailable.');
+      return;
+    }
+
+    reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let doneDispatched = false;
+    let errorDispatched = false;
+
+    const processEventLine = (rawLine: string) => {
+      const trimmedLine = rawLine.trim();
+      if (!trimmedLine || !trimmedLine.startsWith('data:')) return;
+      const jsonText = trimmedLine.slice(5).trim();
+      if (!jsonText) return;
+
+      if (jsonText === '[DONE]') {
+        if (!doneDispatched) {
+          doneDispatched = true;
+          handlers.onDone?.();
+        }
+        return;
+      }
+
+      try {
+        const evt = JSON.parse(jsonText) as {
+          type?: string;
+          content?: string;
+          code?: string;
+          message?: string;
+        };
+        if (evt.type === 'token') {
+          if (typeof evt.content === 'string' && evt.content.length > 0) {
+            handlers.onToken(evt.content);
+          }
+        } else if (evt.type === 'error') {
+          errorDispatched = true;
+          handlers.onError?.(evt.code || 'error', evt.message || 'Chat error');
+        } else if (evt.type === 'done') {
+          if (!doneDispatched) {
+            doneDispatched = true;
+            handlers.onDone?.();
+          }
+        }
+      } catch {
+        // Ignore malformed SSE payload line
+      }
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        buffer += decoder.decode();
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        processEventLine(line);
+      }
+    }
+
+    if (buffer.trim()) {
+      for (const line of buffer.split(/\r?\n/)) {
+        processEventLine(line);
+      }
+    }
+
+    if (!doneDispatched && !errorDispatched && !signal?.aborted) {
+      doneDispatched = true;
+      handlers.onDone?.();
+    }
+  } catch (err: unknown) {
+    if (isStreamAbortError(err, signal)) {
+      return;
+    }
+    handlers.onError?.(
+      'network_error',
+      'Unable to connect to the AI Career Copilot service. Please check that the backend is running.'
+    );
+  } finally {
+    if (reader) {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore lock release errors
+      }
+    }
+  }
+}
+
 
 

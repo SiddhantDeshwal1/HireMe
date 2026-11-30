@@ -25,9 +25,11 @@ import {
   ChevronRight,
   Code2,
   Layers,
+  MessageSquareText,
 } from 'lucide-react';
 import { JobPosting } from '@/types/job';
 import { usePreferences } from '@/context/PreferencesContext';
+import { useChat } from '@/context/ChatContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
@@ -396,11 +398,17 @@ interface JobDetailPanelProps {
 
 export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob }: JobDetailPanelProps) {
   const { isJobSaved, toggleSaveJob, currency, isJobReported, reportJobDead, profile } = usePreferences();
+  const { setActiveJob, openChatWithPrompt } = useChat();
   const [isCopied, setIsCopied] = useState(false);
   const [isReportingOpen, setIsReportingOpen] = useState(false);
   const [reportReason, setReportReason] = useState('expired');
   const [similarJobs, setSimilarJobs] = useState<JobPosting[]>([]);
   const carouselRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setActiveJob(job ?? null);
+    return () => setActiveJob(null);
+  }, [job, setActiveJob]);
 
   useEffect(() => {
     if (!job?.id) {
@@ -615,7 +623,7 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
           )}
 
           {/* Row 5: Apply + Save buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <a
               href={job.applyUrl}
               target="_blank"
@@ -645,6 +653,15 @@ export function JobDetailPanel({ job, isLoading, hasResume = false, onSelectJob 
             >
               <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-current text-navy-600' : ''}`} />
               <span>{saved ? 'Saved' : 'Save Role'}</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openChatWithPrompt()}
+              className="font-semibold gap-1.5 h-9 px-4"
+            >
+              <MessageSquareText className="w-3.5 h-3.5" />
+              <span>Ask Copilot</span>
             </Button>
           </div>
 

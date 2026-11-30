@@ -13,8 +13,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, status, UploadFile, File, Form, Depends
+from fastapi import FastAPI, HTTPException, Query, Request, status, UploadFile, File, Form, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -58,6 +59,9 @@ from models.user import (
     WebhookCreateRequest,
     ProfileUpdateRequest,
 )
+from models.chat import ChatRequest, ChatStatusResponse
+from chat_guardrails import check_rate_limit
+from chat_agent import get_chat_status, stream_nvidia_chat, complete_nvidia_chat
 from notifications import send_test_webhook_alert
 from cache import cache
 from resume_analyzer import analyze_resume_text, extract_text_from_pdf
@@ -758,5 +762,50 @@ async def add_admin_scraper_link(payload: AddLinkRequest):
         # Kick off a live scrape for the newly recognized portal
         asyncio.create_task(scrape_all_sites(is_manual=True))
     return res
+
+
+# ── AI Career & Compensation Copilot (NVIDIA NIM) ─────────────────────────────
+
+@app.get("/api/v1/chat/status", response_model=ChatStatusResponse)
+async def chat_status_endpoint():
+    """Return NVIDIA NIM AI copilot configuration and readiness status."""
+    return get_chat_status()
+
+
+@app.post("/api/v1/chat/stream")
+async def chat_stream_endpoint(payload: ChatRequest, request: Request):
+    """Stream AI copilot responses over Server-Sent Events (SSE)."""
+    client_ip = request.client.host if request.client else "anonymous"
+    allowed, retry_after = check_rate_limit(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded. Try again in {retry_after}s.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    return StreamingResponse(
+        stream_nvidia_chat(payload, client_id=client_ip),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/api/v1/chat")
+async def chat_complete_endpoint(payload: ChatRequest, request: Request):
+    """Non-streaming AI copilot completion endpoint."""
+    client_ip = request.client.host if request.client else "anonymous"
+    allowed, retry_after = check_rate_limit(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded. Try again in {retry_after}s.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    return await complete_nvidia_chat(payload, client_id=client_ip)
+
 
 

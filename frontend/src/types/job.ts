@@ -277,4 +277,63 @@ export interface JobApplication {
   notes?: string;
 }
 
+export type ChatRole = 'user' | 'assistant';
+
+export interface ChatMessageItem {
+  id: string;
+  role: ChatRole;
+  content: string;
+  createdAt: string;
+  isStreaming?: boolean;
+  isError?: boolean;
+}
+
+export interface ChatJobContextPayload {
+  id?: string;
+  title: string;
+  companyName: string;
+  companyDomain?: string;
+  location?: string;
+  workSetup?: string;
+  jobType?: string;
+  experienceLevel?: string;
+  minExperience?: number | null;
+  maxExperience?: number | null;
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  salaryCurrency?: string;
+  salaryInterval?: string;
+  isPayDisclosed?: boolean;
+  skills: string[];
+  matchScore?: number | null;
+  descriptionExcerpt?: string;
+}
+
+export interface ChatCandidateContextPayload {
+  skills: string[];
+  yearsOfExperience?: number | null;
+  targetRoles: string[];
+  experienceLevels: string[];
+  workSetups: string[];
+  preferredLocations: string[];
+  minSalary?: number | null;
+  currency: string;
+}
+
+export interface ChatRequestPayload {
+  messages: { role: ChatRole; content: string }[];
+  jobContext?: ChatJobContextPayload | null;
+  candidateContext?: ChatCandidateContextPayload | null;
+  includeJobContext?: boolean;
+}
+
+export interface ChatStatusResponse {
+  configured: boolean;
+  provider: string;
+  model: string;
+  baseUrl?: string;
+  streamingSupported: boolean;
+}
+
+
 

@@ -18,9 +18,11 @@ import {
   Share2,
   Clock,
   GraduationCap,
+  MessageSquareText,
 } from 'lucide-react';
 import { JobPosting } from '@/types/job';
 import { usePreferences } from '@/context/PreferencesContext';
+import { useChat } from '@/context/ChatContext';
 import { fetchJobById, setPendingApplication, fetchSimilarJobs } from '@/lib/api';
 import { getCanonicalCompanyName } from '@/lib/companyLogo';
 import { CompanyLogo } from '@/components/ui/CompanyLogo';
@@ -40,10 +42,16 @@ export default function JobDetailPage() {
 
   const router = useRouter();
   const { currency, isJobSaved, toggleSaveJob, reportJobDead, profile } = usePreferences();
+  const { setActiveJob, openChatWithPrompt } = useChat();
   const [job, setJob] = useState<JobPosting | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [similarJobs, setSimilarJobs] = useState<JobPosting[]>([]);
+
+  useEffect(() => {
+    setActiveJob(job);
+    return () => setActiveJob(null);
+  }, [job, setActiveJob]);
 
   useEffect(() => {
     if (!jobId) return;
@@ -269,7 +277,17 @@ export default function JobDetailPage() {
               </Button>
             </a>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openChatWithPrompt()}
+                className="gap-1.5 h-9 font-semibold text-xs border-border/80"
+              >
+                <MessageSquareText className="w-3.5 h-3.5" />
+                <span>Ask Copilot</span>
+              </Button>
+
               <Button
                 variant="outline"
                 size="sm"

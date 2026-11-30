@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   MapPin,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { JobPosting } from '@/types/job';
 import { usePreferences } from '@/context/PreferencesContext';
+import { useChat } from '@/context/ChatContext';
 import {
   Sheet,
   SheetContent,
@@ -122,9 +123,16 @@ function getSkillCategory(skill: string): string | null {
 
 export function JobDetailsSheet({ job, isOpen, onClose }: JobDetailsSheetProps) {
   const { isJobSaved, toggleSaveJob, reportJobDead, isJobReported, profile, currency } = usePreferences();
+  const { setActiveJob } = useChat();
   const [isReportingOpen, setIsReportingOpen] = useState(false);
   const [reportReason, setReportReason] = useState<string>('expired');
   const [isCopied, setIsCopied] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && job) {
+      setActiveJob(job);
+    }
+  }, [isOpen, job, setActiveJob]);
 
   if (!job) return null;
 
