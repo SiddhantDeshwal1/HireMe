@@ -1,13 +1,13 @@
 # HireMe — System Architecture
 
-> **Version:** 2.1.0 · **Status:** Active Development (AI Interview Module Phases 1–3 Implemented; Phases 4–7 Planned) · **Last Updated:** 2026-12-01  
+> **Version:** 2.1.0 · **Status:** Active Development (AI Interview Module Phases 1–7 Implemented) · **Last Updated:** 2026-12-02  
 > **Clean Diagram Reference:** See [ARCHITECTURE_DIAGRAM.md](ARCHITECTURE_DIAGRAM.md) for full Mermaid sequence, state-machine & entity diagrams.
 
 ---
 
 ## Overview
 
-HireMe is a job aggregator with direct employer adapters and curated ATS boards. It normalizes listings into a unified model, merges observations using stable job identifiers, stores them in SQLite (WAL mode), and serves a Next.js frontend. Candidate features include eligibility evidence, reviewed resume versions, saved searches, research answers, application history, **HireMe Copilot** (a stateless, guardrail-protected AI career & compensation side-assistant powered by NVIDIA NIM), and the **AI Interview Simulator (Phases 1–3)** — a stateful, server-authoritative mock interview engine with a multi-language code sandbox, 0–4 anchored rubric evaluation, and coaching reports with question replay. Scraper coverage and employer identity require live verification; a configured board is not proof of a healthy source.
+HireMe is a job aggregator with direct employer adapters and curated ATS boards. It normalizes listings into a unified model, merges observations using stable job identifiers, stores them in SQLite (WAL mode), and serves a Next.js frontend. Candidate features include eligibility evidence, reviewed resume versions, saved searches, research answers, application history, **HireMe Copilot** (a stateless, guardrail-protected AI career & compensation side-assistant powered by NVIDIA NIM), and the **AI Interview Simulator (Phases 1–7)** — a stateful, server-authoritative mock interview engine with a multi-language code sandbox, 0–4 anchored rubric evaluation, coaching reports with question replay, WebSocket ASR/TTS speech with Fernet-encrypted audio storage, compliant company research, 2-minute progressive prep, and Human-AI calibration & longitudinal analytics. Scraper coverage and employer identity require live verification; a configured board is not proof of a healthy source.
 
 ```
                 ┌──────────────────────────────────────────────────────────────┐
@@ -26,7 +26,7 @@ HireMe is a job aggregator with direct employer adapters and curated ATS boards.
       ┌─────────────▼────┐ ┌───────────▼──────────┐ ┌─────▼─────────┐ ┌──────▼───────────────────┐
       │ Dual Cache/Store │ │ SQLite Database(WAL) │ │ Code Sandbox  │ │ AI Subsystems (NIM)      │
       │ cache.py (TTL)   │ │ Jobs, Apps, Career   │ │ code_runner.py│ │ • HireMe Copilot         │
-      │ interview_store  │ │ + 14 Interview Tables│ │ bwrap/podman/ │ │ • Interview Adapter      │
+      │ interview_store  │ │ + 16 Interview Tables│ │ bwrap/podman/ │ │ • Interview Adapter      │
       │ (Redis/In-Memory)│ │ (interview_db.py)    │ │ docker/restr. │ │   (nvidia_adapter.py)    │
       └──────────────────┘ └───────────▲──────────┘ └───────────────┘ └──────┬───────────────────┘
                                        │ upsert / dedup                      │ HTTPS / SSE
@@ -51,7 +51,7 @@ HireMe is a job aggregator with direct employer adapters and curated ATS boards.
 ## Directory Structure
 
 ```
-/home/opc/services/hireme/
+HireMe/
 ├── RULES.md                        # Project engineering rules and doc standards
 ├── PROGRESS.md                     # Roadmap, phase tracking & milestones
 ├── README.md                       # Repository overview and setup guide
@@ -70,8 +70,9 @@ HireMe is a job aggregator with direct employer adapters and curated ATS boards.
 │       │   ├── resumes/page.tsx    # Reviewed resume versions & PDF/DOCX export
 │       │   ├── alerts/page.tsx     # Saved search criteria & verified alert channels
 │       │   ├── interviews/
-│       │   │   ├── page.tsx        # AI Interview Hub, history & readiness overview
+│       │   │   ├── page.tsx        # AI Interview Hub, history & longitudinal analytics
 │       │   │   ├── new/page.tsx    # Interview setup wizard (role, mode, persona, consent)
+│       │   │   ├── calibration/page.tsx # Admin Human-AI calibration & drift workbench
 │       │   │   └── [id]/
 │       │   │       ├── page.tsx    # Live interview room, dialogue, hints & DSA IDE
 │       │   │       └── report/page.tsx # 0–4 coaching report, 7-day plan & question replay
@@ -83,12 +84,14 @@ HireMe is a job aggregator with direct employer adapters and curated ATS boards.
 │       │   ├── chat/
 │       │   │   ├── ChatWidget.tsx  # Floating circular Copilot button & drawer UI
 │       │   │   └── ChatMarkdown.tsx# XSS-safe streaming Markdown renderer
+│       │   ├── explore/
+│       │   │   └── jobNavigation.test.mjs # Frontend navigation & return-URL unit tests
 │       │   └── interview/
 │       │       ├── PrepWindowPanel.tsx           # 2-min prep window & SSE log panel
 │       │       └── InterviewCodingWorkspace.tsx  # Multi-language DSA editor & test runner
 │       ├── context/                # PreferencesContext, Auth & ChatContext
 │       │   └── ChatContext.tsx     # Global Copilot state, SSE stream & active job context
-│       ├── lib/                    # api.ts, auth.ts, interviewApi.ts, interviews.ts, matchScore.ts
+│       ├── lib/                    # api.ts, auth.ts, auth.test.mjs, interviewApi.ts, interviewSpeech.ts, interviews.ts, matchScore.ts
 │       └── types/                  # job.ts, interview.ts (strict TypeScript contracts)
 │
 ├── backend/                        # FastAPI REST API & Ingestion Engine
@@ -103,13 +106,17 @@ HireMe is a job aggregator with direct employer adapters and curated ATS boards.
 │   ├── chat_agent.py               # NVIDIA NIM SSE & JSON client + live DB snapshot builder
 │   ├── chat_prompts.py             # HireMe Copilot persona & epistemic truthfulness prompt
 │   ├── chat_guardrails.py          # 3-layer input/output guardrails, PII scrubber, <think> filter, rate limiter
-│   ├── interview_api.py            # Account-scoped /api/v1/interviews REST & SSE router
-│   ├── interview_db.py             # 14 SQLite WAL interview tables, CRUD & scoped deletion
+│   ├── interview_api.py            # Account-scoped /api/v1/interviews REST, SSE & WS /live router
+│   ├── interview_db.py             # 16 SQLite WAL interview tables (14 core + 2 calibration), CRUD & scoped deletion
 │   ├── interview_store.py          # Dual-mode Redis / thread-safe in-memory session store & SSE pub/sub
 │   ├── interview_orchestrator.py   # Server-authoritative finite state machine & turn/hint/timer rules
 │   ├── interview_context.py        # Confirmed-facts context builder & PII/EEO redaction engine
 │   ├── interview_prompts.py        # Versioned prompts, 4 personas & evaluator answer-key stripping
 │   ├── nvidia_adapter.py           # Multi-task NVIDIA NIM adapter, circuit breaker, token budget & audit log
+│   ├── interview_speech.py         # Ephemeral 60s speech tokens, WS barge-in & Fernet audio storage
+│   ├── interview_research.py       # Brave/Employer/OAuth Reddit/Link adapters, credibility scoring & purge
+│   ├── interview_prep_worker.py    # 5-stage 2-min progressive prep & non-mutation checkpoint
+│   ├── interview_calibration.py    # Human-AI MAE/Pearson calibration & longitudinal analytics
 │   ├── interview_fallbacks.py      # <100ms deterministic fallback plans across all 8 interview modes
 │   ├── interview_evaluator.py      # 0–4 anchored rubric scorer, deterministic overrides & 2nd-pass audit
 │   ├── interview_report.py         # Coaching report synthesizer, 7-day plan & question replay deltas
@@ -138,19 +145,25 @@ HireMe is a job aggregator with direct employer adapters and curated ATS boards.
 │   │   ├── test_chat_agent.py      # Unit & adversarial security tests for Copilot & guardrails
 │   │   ├── test_interview_api.py   # End-to-end /api/v1/interviews API & isolation tests
 │   │   ├── test_interview_benchmark.py        # Fairness, prompt-injection & override benchmarks
+│   │   ├── test_interview_calibration.py      # Human-AI calibration, drift & <20 cohort tests
 │   │   ├── test_interview_code_runner.py      # 26-problem catalog & multi-lang sandbox tests
-│   │   ├── test_interview_db.py               # 14-table SQLite WAL & scoped deletion tests
+│   │   ├── test_interview_db.py               # Core SQLite WAL schema & scoped deletion tests
 │   │   ├── test_interview_evaluation_report.py# 0–4 evaluator, report & replay delta tests
 │   │   ├── test_interview_evaluator.py        # Overrides, masking & 2nd-pass validation tests
 │   │   ├── test_interview_module.py           # Store, fallbacks & orchestrator tests
-│   │   └── test_interview_orchestrator.py     # FSM transition, capping, hint & timer tests
+│   │   ├── test_interview_orchestrator.py     # FSM transition, capping, hint & timer tests
+│   │   ├── test_interview_phases_4_to_7.py    # Integrated Phases 4–7 security & WS/prep/calibration tests
+│   │   ├── test_interview_research.py         # External research adapters, scoring & takedown tests
+│   │   └── test_interview_speech.py           # Ephemeral tokens, WS barge-in & Fernet audio tests
 │   ├── Dockerfile                  # Production multi-stage backend container
-│   ├── media/logos/                # Brand logo assets served via /logos
+│   ├── media/
+│   │   ├── logos/                  # Brand logo assets served via /logos
+│   │   └── interview_audio/        # Consent-gated Fernet-encrypted (.enc) audio storage
 │   └── sites/
 │       ├── links.txt               # Active tracked career URLs
 │       └── new_links.txt           # Pending URL queue
 │
-├── docker-compose.yml              # FastAPI, Next.js, persisted SQLite, Redis 7
+├── docker-compose.yml              # FastAPI, Next.js, persisted SQLite & interview audio, Redis 7
 │
 └── docs/                           # Documentation, diagrams & visual assets
     ├── ARCHITECTURE.md             # In-depth architectural specification
@@ -282,7 +295,7 @@ POST /api/v1/interviews (interview_api.py)
   │  • Flags confirmed skills omitted from the selected resume version
   │  • Scrubs PII (phones, emails, addresses, ZIP, SSN, API keys) & strips all EEO fields
   ↓  generate_fallback_plan() + seed/select from question_catalog (<100ms)
-  │  • Persists session, consent & locked rubric weights to SQLite WAL (14 tables)
+  │  • Persists session, consent & locked rubric weights to SQLite WAL (16 tables)
   │  • Optional async NVIDIA NIM enrichment (extract_competencies + generate_interview_plan)
   │  • Streams prep.progress / prep.ready / turn.updated / eval.completed via GET .../events (SSE)
   ↓
@@ -357,7 +370,7 @@ Supports `python`, `javascript`, `typescript`, `go`, `java`, and `cpp` across 4 
 - `bwrap` (Bubblewrap): `--unshare-net`, `--unshare-pid`, `--die-with-parent`, read-only OS bindings, writable `/work` scratch dir, `--tmpfs /tmp`, `--clearenv`, plus `RLIMIT_CPU` / `RLIMIT_AS` / `RLIMIT_DATA` / `RLIMIT_NPROC` / `RLIMIT_FSIZE`.
 - `podman` / `docker`: `--network=none`, `--memory=256m`, `--cpus=1`, `--pids-limit=64`, `--read-only`, isolated `/work` bind.
 - `restricted`: Isolated temporary directory, minimal sanitized environment, and `RLIMIT_*` caps when container/namespace tools are unavailable.
-- Enforces `3.0s` execution timeout (`20.0s` compile timeout), `256 MB` memory limit, `64 KB` output truncation, and strict separation of `/code-runs` (visible/custom tests) from `/submissions` (visible + hidden tests, stripping hidden inputs/expected outputs from API responses).
+- Enforces `3.0s` execution timeout (`45.0s` compile timeout), `256 MB` memory limit, `64 KB` output truncation, and strict separation of `/code-runs` (visible/custom tests) from `/submissions` (visible + hidden tests, stripping hidden inputs/expected outputs from API responses).
 
 #### 6.5 Privacy, Security & Anti-Leak Controls
 

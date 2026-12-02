@@ -25,11 +25,6 @@ export function buildFiltersFromParams(searchParams: URLSearchParams, resumeSkil
   const maxExp = maxExpParam !== null && Number.isFinite(Number(maxExpParam)) ? Math.max(0, Number(maxExpParam)) : 15;
   const expRange: [number, number] = [minExp, maxExp];
 
-  const isStudent = searchParams.get('is_student') === 'true';
-  const gradYears = (searchParams.get('grad_years') || '').split(',').map(y => y.trim()).filter(Boolean);
-  const degrees = (searchParams.get('degrees') || '').split(',').map(d => d.trim()).filter(Boolean);
-  const studentOptional = searchParams.get('student_optional') === 'true';
-
   const minSalaryParam = searchParams.get('min_salary');
   const minSalary = minSalaryParam !== null ? (parseInt(minSalaryParam, 10) || 0) : 0;
   const maxSalaryParam = searchParams.get('max_salary');
@@ -59,9 +54,6 @@ export function buildFiltersFromParams(searchParams: URLSearchParams, resumeSkil
     includeNoSalary, includePayNotMentioned: includeNoSalary, includeUnmentionedSalary: includeNoSalary,
     experienceRange: expRange, minExperience: minExp, maxExperience: maxExp,
     includeUnmentionedExp: searchParams.get('include_unmentioned_exp') !== 'false',
-    isStudent, gradYears, graduationYears: gradYears, degrees,
-    studentOptional, studentCriteriaOptional: studentOptional,
-    strictStudentMatching: !studentOptional,
     locations, remoteEligible, skills, organisations, companies: organisations,
     sortBy: sort, page, limit, matchResume, resumeSkills,
   };
@@ -87,11 +79,6 @@ export function serializeFilters(filters: JobFilters): URLSearchParams {
   const curr = filters.selectedCurrency || filters.currency;
   if (curr && curr !== 'USD') params.set('currency', curr);
   if (filters.includeNoSalary === false) params.set('include_no_salary', 'false');
-  if (filters.isStudent) params.set('is_student', 'true');
-  const gradYears = filters.graduationYears || filters.gradYears;
-  if (gradYears?.length) params.set('grad_years', gradYears.join(','));
-  if (filters.degrees?.length) params.set('degrees', (filters.degrees as string[]).join(','));
-  if (filters.studentOptional) params.set('student_optional', 'true');
   if (filters.locations?.length) params.set('locations', filters.locations.join('|'));
   if (filters.remoteEligible) params.set('remote_eligible', 'true');
   if (filters.skills?.length) params.set('skills', filters.skills.join(','));

@@ -1,14 +1,13 @@
 'use client';
 
-import React, { useState, useRef, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useState, useRef, useCallback, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
 import {
   Briefcase,
   Layers,
   MapPin,
-  DollarSign,
   Code2,
   CheckCircle2,
   ArrowRight,
@@ -65,48 +64,138 @@ const POPULAR_SKILLS = [
   'AWS',
 ];
 
+const TOTAL_STEPS = 6;
+const DRAFT_STORAGE_PREFIX = 'hireme_onboarding_draft_v1';
+
+interface ExtractedResumeSummary {
+  skills: string[];
+  seniority: string;
+  roles: string[];
+  years: number | null;
+  contact?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    location?: string;
+    currentTitle?: string;
+  };
+  linksCount?: number;
+  projectsCount?: number;
+}
+
+interface OnboardingSessionDraft {
+  draft?: Partial<UserPreferences>;
+  uploadedResumeName?: string | null;
+  extractedResumeSummary?: ExtractedResumeSummary | null;
+  resumeMode?: 'upload' | 'paste';
+  pastedResumeText?: string;
+}
+
+function readOnboardingSessionDraft(key: string): OnboardingSessionDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as OnboardingSessionDraft) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function OnboardingPage() {
   const { isHydrated, currentUser } = usePreferences();
   if (!isHydrated) return <div role="status" className="max-w-3xl mx-auto w-full p-8 text-muted-foreground">Loading preferences…</div>;
-  return <PreferencesEditor key={currentUser?.username || 'guest'} />;
+  return (
+    <Suspense fallback={<div role="status" className="max-w-3xl mx-auto w-full p-8 text-muted-foreground">Loading preferences…</div>}>
+      <PreferencesEditor key={currentUser?.username || 'guest'} />
+    </Suspense>
+  );
 }
 
 function PreferencesEditor() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { profile, currentUser, completeOnboarding, openAuthModal } = usePreferences();
   const reduceMotion = useReducedMotion();
-  const [validationError, setValidationError] = useState('');
+  const [validationErrorState, setValidationErrorState] = useState<{ step: number; message: string } | null>(null);
   const [resumeError, setResumeError] = useState('');
+  const [isCompleting, setIsCompleting] = useState(false);
+  const skipDraftPersistRef = useRef(false);
   const focusStepHeading = useCallback((heading: HTMLHeadingElement | null) => { heading?.focus(); }, []);
 
+  const draftStorageKey = `${DRAFT_STORAGE_PREFIX}:${currentUser?.username || 'guest'}`;
+  const [initialSessionDraft] = useState<OnboardingSessionDraft | null>(() => readOnboardingSessionDraft(draftStorageKey));
 
-  // Initialize draft with existing user preferences
-  const [draft, setDraft] = useState<UserPreferences>(profile.preferences);
-  const [step, setStep] = useState(1);
+  // Initialize draft from sessionStorage if present, otherwise existing user preferences
+  const [draft, setDraft] = useState<UserPreferences>(() => ({
+    ...profile.preferences,
+    ...(initialSessionDraft?.draft ?? {}),
+  }));
+
+  const rawStepParam = Number(searchParams.get('step') || '1');
+  const step = Number.isFinite(rawStepParam)
+    ? Math.min(TOTAL_STEPS, Math.max(1, Math.trunc(rawStepParam)))
+    : 1;
+  const validationError = validationErrorState?.step === step ? validationErrorState.message : '';
+
   const [customRoleInput, setCustomRoleInput] = useState('');
   const [customSkillInput, setCustomSkillInput] = useState('');
 
   // Resume Fast-Track state
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isAnalyzingResume, setIsAnalyzingResume] = useState(false);
-  const [uploadedResumeName, setUploadedResumeName] = useState<string | null>(null);
-  const [extractedResumeSummary, setExtractedResumeSummary] = useState<{
-    skills: string[];
-    seniority: string;
-    roles: string[];
-    years: number | null;
-  } | null>(null);
+  const [uploadedResumeName, setUploadedResumeName] = useState<string | null>(
+    initialSessionDraft?.uploadedResumeName ?? null,
+  );
+  const [extractedResumeSummary, setExtractedResumeSummary] = useState<ExtractedResumeSummary | null>(
+    initialSessionDraft?.extractedResumeSummary ?? null,
+  );
 
-  const TOTAL_STEPS = 7;
   const progressPercent = (step / TOTAL_STEPS) * 100;
 
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [resumeMode, setResumeMode] = useState<'upload' | 'paste'>('upload');
-  const [pastedResumeText, setPastedResumeText] = useState('');
+  const [resumeMode, setResumeMode] = useState<'upload' | 'paste'>(
+    initialSessionDraft?.resumeMode === 'paste' ? 'paste' : 'upload',
+  );
+  const [pastedResumeText, setPastedResumeText] = useState(
+    initialSessionDraft?.pastedResumeText ?? '',
+  );
   const [isParsingText, setIsParsingText] = useState(false);
+
+  const isMandatoryOnboarding = Boolean(
+    currentUser && !currentUser.onboardingCompleted && !profile.onboardingCompleted,
+  );
+
+  useEffect(() => {
+    if (skipDraftPersistRef.current || typeof window === 'undefined') return;
+    try {
+      const payload: OnboardingSessionDraft = {
+        draft,
+        uploadedResumeName,
+        extractedResumeSummary,
+        resumeMode,
+        pastedResumeText,
+      };
+      sessionStorage.setItem(draftStorageKey, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [draftStorageKey, draft, uploadedResumeName, extractedResumeSummary, resumeMode, pastedResumeText]);
 
   const applyResumeAnalysis = (res: ResumeAnalysisResult, displayName: string) => {
     if (!res.success) throw new Error('Resume extraction failed');
+    const syncedProfile = res.profile;
+    const contactName = [syncedProfile?.firstName, syncedProfile?.lastName].filter(Boolean).join(' ').trim();
+    const linksCount = [
+      syncedProfile?.linkedinUrl,
+      syncedProfile?.githubUrl,
+      syncedProfile?.portfolioUrl,
+      syncedProfile?.leetcodeUrl,
+      syncedProfile?.codeforcesUrl,
+    ].filter(Boolean).length;
+    const projectsCount = syncedProfile?.bestProjects?.length ?? 0;
+
     setUploadedResumeName(displayName);
     setResumeError('');
     setExtractedResumeSummary({
@@ -114,6 +203,15 @@ function PreferencesEditor() {
       seniority: res.inferredSeniority,
       roles: res.suggestedRoles,
       years: res.experienceYears,
+      contact: {
+        name: contactName || undefined,
+        email: syncedProfile?.email || undefined,
+        phone: syncedProfile?.phone || undefined,
+        location: syncedProfile?.location || undefined,
+        currentTitle: syncedProfile?.currentTitle || undefined,
+      },
+      linksCount,
+      projectsCount,
     });
 
     setDraft((prev) => ({
@@ -127,7 +225,7 @@ function PreferencesEditor() {
         : prev.targetRoles,
     }));
 
-    toast.success(`Found ${res.extractedSkills.length} skills. Review the suggested preferences.`);
+    toast.success(`Found ${res.extractedSkills.length} skills. Contact info, links, and projects synced to Settings & Resumes.`);
   };
 
   const processResumeFile = async (file: File) => {
@@ -271,24 +369,38 @@ function PreferencesEditor() {
     setCustomSkillInput('');
   };
 
-  const handleNext = () => {
-    if (isAnalyzingResume || isParsingText) return;
-    if (step === 2 && draft.targetRoles.length === 0) { setValidationError('Choose at least one role, or add a job title.'); return; }
-    setValidationError('');
+  const handleNext = async () => {
+    if (isAnalyzingResume || isParsingText || isCompleting) return;
+    if (step === 2 && draft.targetRoles.length === 0) {
+      setValidationErrorState({ step, message: 'Choose at least one role, or add a job title.' });
+      return;
+    }
+    setValidationErrorState(null);
     if (step < TOTAL_STEPS) {
-      setStep((s) => s + 1);
+      router.push(`/onboarding?step=${step + 1}`);
     } else {
       // Finish onboarding
-      completeOnboarding(draft);
-      toast.success('Job preferences saved on this device');
-      router.push('/explore');
+      setIsCompleting(true);
+      try {
+        skipDraftPersistRef.current = true;
+        await completeOnboarding(draft);
+        try {
+          sessionStorage.removeItem(draftStorageKey);
+        } catch {
+          // Ignore storage removal errors
+        }
+        toast.success('Job preferences saved');
+        router.push('/explore');
+      } finally {
+        setIsCompleting(false);
+      }
     }
   };
 
   const handleBack = () => {
-    if (step > 1) {
-      setValidationError('');
-      setStep((s) => s - 1);
+    if (step > 1 && !isCompleting) {
+      setValidationErrorState(null);
+      router.push(`/onboarding?step=${step - 1}`);
     }
   };
 
@@ -296,7 +408,9 @@ function PreferencesEditor() {
     <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 max-w-3xl mx-auto w-full relative">
       <div className="w-full mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold focus:outline-none">Job preferences</h1>
-        <Link href="/explore" className="text-sm text-muted-foreground hover:text-foreground underline underline-offset-4">Browse jobs instead</Link>
+        {!isMandatoryOnboarding && (
+          <Link href="/explore" className="text-sm text-muted-foreground hover:text-foreground underline underline-offset-4">Browse jobs instead</Link>
+        )}
       </div>
       {/* Progress & Header */}
       <div className="w-full mb-8">
@@ -509,6 +623,29 @@ function PreferencesEditor() {
                       )}
                     </div>
                   </div>
+
+                  <div className="pt-2 border-t border-emerald-500/20 space-y-1.5 text-xs text-muted-foreground">
+                    <p className="font-medium text-emerald-700 dark:text-emerald-300">
+                      Contact info, links, projects, and skills were extracted and synced to Settings &amp; Resumes.
+                    </p>
+                    {(extractedResumeSummary.contact?.name ||
+                      extractedResumeSummary.contact?.currentTitle ||
+                      extractedResumeSummary.contact?.email ||
+                      extractedResumeSummary.contact?.phone ||
+                      extractedResumeSummary.contact?.location ||
+                      (extractedResumeSummary.linksCount ?? 0) > 0 ||
+                      (extractedResumeSummary.projectsCount ?? 0) > 0) && (
+                      <div className="flex flex-wrap gap-x-3 gap-y-1">
+                        {extractedResumeSummary.contact?.name && <span>Name: {extractedResumeSummary.contact.name}</span>}
+                        {extractedResumeSummary.contact?.currentTitle && <span>Title: {extractedResumeSummary.contact.currentTitle}</span>}
+                        {extractedResumeSummary.contact?.email && <span>Email: {extractedResumeSummary.contact.email}</span>}
+                        {extractedResumeSummary.contact?.phone && <span>Phone: {extractedResumeSummary.contact.phone}</span>}
+                        {extractedResumeSummary.contact?.location && <span>Location: {extractedResumeSummary.contact.location}</span>}
+                        {(extractedResumeSummary.linksCount ?? 0) > 0 && <span>{extractedResumeSummary.linksCount} profile link(s)</span>}
+                        {(extractedResumeSummary.projectsCount ?? 0) > 0 && <span>{extractedResumeSummary.projectsCount} project(s)</span>}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -716,123 +853,13 @@ function PreferencesEditor() {
                   );
                 })}
               </div>
-
-              <div className="mt-8 p-4 rounded-lg bg-secondary/40 border border-border/60 text-xs sm:text-sm text-muted-foreground flex items-center justify-between">
-                <span>Include only remote jobs:</span>
-                <span className={`font-mono font-medium ${draft.remoteOnly ? 'text-emerald-500' : 'text-muted-foreground'}`}>
-                  {draft.remoteOnly ? 'Yes' : 'No'}
-                </span>
-              </div>
             </motion.div>
           )}
 
-          {/* STEP 5: COMPENSATION & CURRENCY */}
+          {/* STEP 5: TECH STACK & TOOLS */}
           {step === 5 && (
             <motion.div
               key="step-5"
-              initial={reduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: reduceMotion ? 0 : 0.12 }}
-              className="flex-1 flex flex-col"
-            >
-              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
-                <DollarSign className="w-5 h-5" />
-                <span className="text-xs uppercase tracking-wider font-semibold font-mono">
-                  Salary preference
-                </span>
-              </div>
-              <h2 ref={focusStepHeading} tabIndex={-1} className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground mb-2">
-                What is your minimum acceptable annual salary?
-              </h2>
-              <p className="text-sm text-muted-foreground mb-8">
-                Set a minimum annual salary, or leave it at zero to include any salary. Listings may not disclose pay.
-              </p>
-
-              <p className="mb-3 text-xs text-muted-foreground">Changing currency clears the salary amount. Set the amount in your selected currency.</p>
-              {/* Currency Selector */}
-              <div className="flex justify-center mb-6">
-                <div className="inline-flex p-1 bg-secondary rounded-lg border border-border">
-                  <button
-                    type="button"
-                    aria-pressed={(draft.currency || 'USD') === 'USD'}
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        currency: 'USD',
-                        minSalary: prev.currency === 'INR' ? 0 : prev.minSalary,
-                      }))
-                    }
-                    className={`px-5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors ${
-                      (draft.currency || 'USD') === 'USD'
-                        ? 'bg-navy-600 text-white shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    USD ($)
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={draft.currency === 'INR'}
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        currency: 'INR',
-                        minSalary: prev.currency === 'USD' ? 0 : prev.minSalary,
-                      }))
-                    }
-                    className={`px-5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors ${
-                      draft.currency === 'INR'
-                        ? 'bg-navy-600 text-white shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    INR (₹ Lakhs)
-                  </button>
-                </div>
-              </div>
-
-              <label htmlFor="onboarding-salary" className="mb-2 block text-sm font-medium">Minimum annual salary ({draft.currency})</label>
-              <input id="onboarding-salary" type="number" min="0" step="1" value={draft.minSalary} onChange={event => setDraft(prev => ({ ...prev, minSalary: Math.max(0, Number(event.target.value) || 0) }))} className="mb-4 h-11 w-full rounded-lg border border-border bg-card px-3 text-sm" />
-              <div className="p-6 rounded-xl bg-card border border-border text-center max-w-xl mx-auto w-full mb-6">
-                <span className="text-xs uppercase font-mono tracking-wider text-muted-foreground block mb-1">
-                  Target Minimum Base
-                </span>
-                <span className="text-4xl sm:text-5xl font-semibold font-mono tracking-tight text-emerald-600 dark:text-emerald-400 block mb-6">
-                  {draft.currency === 'INR' ? (
-                    `₹${(draft.minSalary / 100000).toFixed(1)} LPA`
-                  ) : (
-                    new Intl.NumberFormat('en-US', {
-                      style: 'currency',
-                      currency: 'USD',
-                      maximumFractionDigits: 0,
-                    }).format(draft.minSalary)
-                  )}
-                  <span className="text-sm font-normal text-muted-foreground ml-1.5 font-sans">
-                    / year
-                  </span>
-                </span>
-
-                <input
-                  type="range"
-                  aria-label="Minimum annual salary"
-                  min={0}
-                  max={Math.max(draft.minSalary, draft.currency === 'INR' ? 15000000 : 350000)}
-                  step={draft.currency === 'INR' ? 100000 : 5000}
-                  value={draft.minSalary}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, minSalary: Number(e.target.value) }))
-                  }
-                  className="w-full accent-navy-600 h-2 bg-secondary rounded-lg appearance-none cursor-pointer"
-                />
-              </div>
-            </motion.div>
-          )}
-
-          {/* STEP 6: TECH STACK & TOOLS */}
-          {step === 6 && (
-            <motion.div
-              key="step-6"
               initial={reduceMotion ? false : { opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -922,16 +949,15 @@ function PreferencesEditor() {
               </div>
             </motion.div>
           )}
-          {step === 7 && (
+          {step === 6 && (
             <div className="space-y-6 pb-8">
               <h2 ref={focusStepHeading} tabIndex={-1} className="text-2xl font-semibold">Review your preferences</h2>
-              <p className="text-sm text-muted-foreground">Go back to change any selection. These preferences are saved on this device.</p>
+              <p className="text-sm text-muted-foreground">Go back to change any selection. Your preferences are saved to your account and this device.</p>
               <dl className="divide-y divide-border rounded-lg border border-border px-4 text-sm">
                 {[
                   ['Roles', draft.targetRoles.join(', ') || 'Any role'],
                   ['Experience', draft.experienceLevels.join(', ')],
                   ['Work arrangement', draft.workSetups.join(', ')],
-                  ['Minimum annual salary', draft.minSalary ? new Intl.NumberFormat(undefined, { style: 'currency', currency: draft.currency, maximumFractionDigits: 0 }).format(draft.minSalary) : 'Any salary'],
                   ['Skills', draft.primaryTechStack.join(', ') || 'No skills selected'],
                 ].map(([label, value]) => <div key={label} className="py-3 space-y-1"><dt className="font-medium">{label}</dt><dd className="text-muted-foreground break-words">{value}</dd></div>)}
               </dl>
@@ -947,7 +973,7 @@ function PreferencesEditor() {
               variant="outline"
               size="sm"
               onClick={handleBack}
-              disabled={isAnalyzingResume || isParsingText}
+              disabled={isAnalyzingResume || isParsingText || isCompleting}
               className="text-xs sm:text-sm font-semibold gap-1.5 border-border/80 rounded-xl h-10 px-4"
             >
               <ArrowLeft className="w-4 h-4" /> Back
@@ -961,14 +987,14 @@ function PreferencesEditor() {
               type="button"
               size="sm"
               onClick={handleNext}
-              disabled={isAnalyzingResume || isParsingText}
+              disabled={isAnalyzingResume || isParsingText || isCompleting}
               className="h-11 px-7 bg-navy-600 hover:bg-navy-700 text-white font-medium text-xs sm:text-sm  gap-2 rounded-xl"
             >
               <span>
                 {step === 1 && !uploadedResumeName
                   ? 'Continue without a resume'
                   : step === TOTAL_STEPS
-                  ? 'Save preferences'
+                  ? (isCompleting ? 'Saving…' : 'Save preferences')
                   : 'Continue'}
               </span>
               <ArrowRight className="w-4 h-4" />

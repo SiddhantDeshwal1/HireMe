@@ -192,6 +192,7 @@ def init_db() -> None:
                 resume_file_name TEXT DEFAULT '',
                 resume_text TEXT DEFAULT '',
                 resume_skills_json TEXT DEFAULT '[]',
+                telegram_chat_id TEXT DEFAULT '',
                 preferences_json TEXT DEFAULT '{}',
                 updated_at TEXT NOT NULL
             );
@@ -213,6 +214,7 @@ def init_db() -> None:
             ("pursuing_degree", "INTEGER DEFAULT 0"),
             ("degree_level", "TEXT DEFAULT ''"),
             ("graduation_year", "INTEGER DEFAULT NULL"),
+            ("telegram_chat_id", "TEXT DEFAULT ''"),
         ]
         for col_name, col_type in new_cols:
             if col_name not in existing_cols:
@@ -264,6 +266,22 @@ def init_db() -> None:
                 UNIQUE(username, job_id)
             );
         """)
+
+        # User resume library table
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_resumes (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                name TEXT NOT NULL,
+                file_name TEXT DEFAULT '',
+                resume_text TEXT NOT NULL,
+                resume_skills_json TEXT DEFAULT '[]',
+                is_primary INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_user_resumes_user ON user_resumes(username, updated_at DESC);")
 
         # Notification webhooks table (Phase 9 Alerts)
         conn.execute("""
@@ -415,10 +433,85 @@ def init_db() -> None:
     log.info("SQLite database initialized at %s with WAL mode, mmap & 64MB cache", DB_PATH)
 
 
+_LOGOS_DIR = Path(__file__).parent / "media" / "logos"
+_LOGO_MANIFEST_PATH = _LOGOS_DIR / "manifest.json"
+_LOGO_EXTENSIONS = (".png", ".svg", ".jpg", ".jpeg", ".webp", ".ico")
+_logo_manifest_cache: dict[str, Any] = {"mtime": None, "entries": {}}
+_logo_manifest_lock = threading.Lock()
+
+
+def _normalize_manifest_entry(raw_val: Any) -> tuple[str, str] | None:
+    """Return (canonical_name, logo_path) from a manifest entry if valid."""
+    canonical_name = ""
+    raw_path = ""
+    if isinstance(raw_val, str):
+        raw_path = raw_val.strip()
+    elif isinstance(raw_val, dict):
+        canonical_name = str(
+            raw_val.get("canonicalName")
+            or raw_val.get("companyName")
+            or raw_val.get("name")
+            or ""
+        ).strip()
+        raw_path = str(
+            raw_val.get("logoUrl")
+            or raw_val.get("logo_url")
+            or raw_val.get("logo")
+            or raw_val.get("path")
+            or raw_val.get("file")
+            or raw_val.get("filename")
+            or ""
+        ).strip()
+    if not raw_path:
+        return None
+    if not raw_path.startswith(("/", "http://", "https://")):
+        raw_path = f"/logos/{raw_path.lstrip('/')}"
+    return canonical_name, raw_path
+
+
+def _get_logo_manifest() -> dict[str, tuple[str, str]]:
+    """Load backend/media/logos/manifest.json cached in memory with mtime invalidation."""
+    try:
+        if not _LOGO_MANIFEST_PATH.is_file():
+            with _logo_manifest_lock:
+                _logo_manifest_cache["mtime"] = None
+                _logo_manifest_cache["entries"] = {}
+            return {}
+        mtime = _LOGO_MANIFEST_PATH.stat().st_mtime
+        with _logo_manifest_lock:
+            if _logo_manifest_cache["mtime"] == mtime:
+                return _logo_manifest_cache["entries"]
+            raw = json.loads(_LOGO_MANIFEST_PATH.read_text(encoding="utf-8"))
+            mapping = raw
+            if isinstance(raw, dict):
+                if isinstance(raw.get("logos"), dict):
+                    mapping = raw["logos"]
+                elif isinstance(raw.get("companies"), dict):
+                    mapping = raw["companies"]
+            entries: dict[str, tuple[str, str]] = {}
+            if isinstance(mapping, dict):
+                for key, val in mapping.items():
+                    norm = _normalize_manifest_entry(val)
+                    if not norm:
+                        continue
+                    key_lower = str(key).strip().lower()
+                    key_slug = re.sub(r"[^a-z0-9]", "", key_lower)
+                    if key_lower:
+                        entries[key_lower] = norm
+                    if key_slug:
+                        entries[key_slug] = norm
+            _logo_manifest_cache["mtime"] = mtime
+            _logo_manifest_cache["entries"] = entries
+            return entries
+    except Exception as exc:
+        log.debug("Could not read logo manifest %s: %s", _LOGO_MANIFEST_PATH, exc)
+        return {}
+
+
 def resolve_company_info(company_name: str, domain: str = "") -> tuple[str, str]:
     """
     Returns (canonical_name, logo_path).
-    Maps company names & subsidiaries to standard brand names and PNG assets.
+    Maps company names & subsidiaries to standard brand names and logo assets.
     """
     comp_lower = (company_name or "").lower()
     dom_lower = (domain or "").lower()
@@ -448,8 +541,24 @@ def resolve_company_info(company_name: str, domain: str = "") -> tuple[str, str]
     if "vercel" in comp_lower:
         return "Vercel", "/logos/vercel.png"
 
-    clean = re.sub(r"[^a-z0-9]", "", comp_lower) or "company"
-    return company_name or "Company", f"/logos/{clean}.png"
+    clean = re.sub(r"[^a-z0-9]", "", comp_lower)
+    dom_host = dom_lower.split(":")[0].split("/")[0]
+    dom_base = dom_host.removeprefix("www.").split(".")[0] if dom_host else ""
+    dom_clean = re.sub(r"[^a-z0-9]", "", dom_base)
+
+    manifest = _get_logo_manifest()
+    if manifest:
+        for candidate in (comp_lower.strip(), clean, dom_host, dom_clean):
+            if candidate and candidate in manifest:
+                m_name, m_logo = manifest[candidate]
+                return m_name or company_name or "Company", m_logo
+
+    for slug in dict.fromkeys(s for s in (clean, dom_clean) if s):
+        for ext in _LOGO_EXTENSIONS:
+            if (_LOGOS_DIR / f"{slug}{ext}").is_file():
+                return company_name or "Company", f"/logos/{slug}{ext}"
+
+    return company_name or "Company", f"/logos/{clean or 'company'}.png"
 
 
 def upsert_job(job: NormalizedJob | dict[str, Any], ttl_days: int = 5) -> bool:
@@ -1538,6 +1647,7 @@ def get_or_create_user_profile(username: str = "admin") -> dict[str, Any]:
                 "resumeFileName": row["resume_file_name"] or "",
                 "resumeText": row["resume_text"] or "",
                 "resumeSkills": json.loads(row["resume_skills_json"] or "[]"),
+                "telegramChatId": (row["telegram_chat_id"] if "telegram_chat_id" in keys else "") or "",
                 "preferences": json.loads(row["preferences_json"] or "{}"),
                 "updatedAt": row["updated_at"],
             }
@@ -1558,15 +1668,16 @@ def get_or_create_user_profile(username: str = "admin") -> dict[str, Any]:
                 best_projects_json, visa_sponsorship, military_veteran_status,
                 government_employee, gender, race_ethnicity, disability_status,
                 is_student, pursuing_degree, degree_level, graduation_year,
-                resume_file_name, resume_text, resume_skills_json, preferences_json, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                resume_file_name, resume_text, resume_skills_json, telegram_chat_id,
+                preferences_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             profile_id, username, first_name, last_name, email, "", "",
             "", "", "", 0,
             "", "", "", "", "",
             "[]", "", "", "", "", "", "",
             0, 0, "", None,
-            "", "", "[]", "{}", now_iso
+            "", "", "[]", "", "{}", now_iso
         ))
         conn.commit()
         return get_or_create_user_profile(username)
@@ -1624,6 +1735,7 @@ def update_user_profile(username: str, data: dict[str, Any]) -> dict[str, Any]:
                 resume_file_name = COALESCE(?, resume_file_name),
                 resume_text = COALESCE(?, resume_text),
                 resume_skills_json = COALESCE(?, resume_skills_json),
+                telegram_chat_id = COALESCE(?, telegram_chat_id),
                 preferences_json = COALESCE(?, preferences_json),
                 updated_at = ?
             WHERE username = ?
@@ -1656,6 +1768,7 @@ def update_user_profile(username: str, data: dict[str, Any]) -> dict[str, Any]:
             profile_field("resumeFileName", "resume_file_name"),
             profile_field("resumeText", "resume_text"),
             json.dumps(data["resumeSkills"]) if "resumeSkills" in data else (json.dumps(data["resume_skills"]) if "resume_skills" in data else None),
+            profile_field("telegramChatId", "telegram_chat_id"),
             json.dumps(data["preferences"]) if "preferences" in data else None,
             now_iso,
             username,
@@ -1897,6 +2010,209 @@ def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
     # Strip sensitive hash before returning
     user.pop("password_hash", None)
     return user
+
+
+def set_user_onboarding_completed(username: str, completed: bool = True) -> bool:
+    """Update the onboarding_completed flag for a user account."""
+    cleaned = username.strip().lower()
+    val = 1 if completed else 0
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "UPDATE users SET onboarding_completed = ? WHERE username = ?",
+            (val, cleaned),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+# ── User Resume Library ──────────────────────────────────────────────────────
+
+def _resume_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "name": row["name"],
+        "fileName": row["file_name"] or "",
+        "resumeText": row["resume_text"] or "",
+        "resumeSkills": json.loads(row["resume_skills_json"] or "[]"),
+        "isPrimary": bool(row["is_primary"]),
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+def save_user_resume(
+    username: str,
+    name: str,
+    file_name: str,
+    resume_text: str,
+    resume_skills: list[str] | None = None,
+    is_primary: bool = False,
+    resume_id: str | None = None,
+) -> dict[str, Any]:
+    """Insert or update a saved resume in the user_resumes library table."""
+    cleaned_user = username.strip()
+    clean_name = (name or file_name or "Resume").strip()
+    clean_file_name = (file_name or "").strip()
+    skills_json = json.dumps(list(resume_skills or []))
+    now_iso = datetime.now(timezone.utc).isoformat()
+    primary_val = 1 if is_primary else 0
+
+    with get_connection() as conn:
+        if is_primary:
+            conn.execute("UPDATE user_resumes SET is_primary = 0 WHERE username = ?", (cleaned_user,))
+
+        existing = None
+        if resume_id:
+            existing = conn.execute(
+                "SELECT id FROM user_resumes WHERE id = ? AND username = ? LIMIT 1",
+                (resume_id, cleaned_user),
+            ).fetchone()
+
+        if existing is not None:
+            conn.execute(
+                """
+                UPDATE user_resumes
+                SET name = ?, file_name = ?, resume_text = ?, resume_skills_json = ?,
+                    is_primary = ?, updated_at = ?
+                WHERE id = ? AND username = ?
+                """,
+                (clean_name, clean_file_name, resume_text, skills_json, primary_val, now_iso, resume_id, cleaned_user),
+            )
+            target_id = resume_id
+        else:
+            target_id = resume_id or f"res_{uuid.uuid4().hex[:12]}"
+            conn.execute(
+                """
+                INSERT INTO user_resumes (
+                    id, username, name, file_name, resume_text, resume_skills_json,
+                    is_primary, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (target_id, cleaned_user, clean_name, clean_file_name, resume_text, skills_json, primary_val, now_iso, now_iso),
+            )
+        conn.commit()
+        row = conn.execute("SELECT * FROM user_resumes WHERE id = ? AND username = ?", (target_id, cleaned_user)).fetchone()
+        return _resume_row_to_dict(row)
+
+
+def list_user_resumes(username: str) -> list[dict[str, Any]]:
+    """List saved resumes for a user, auto-seeding from user_profiles if empty."""
+    cleaned_user = username.strip()
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM user_resumes WHERE username = ? ORDER BY is_primary DESC, updated_at DESC",
+            (cleaned_user,),
+        ).fetchall()
+        if rows:
+            return [_resume_row_to_dict(r) for r in rows]
+
+        prof = conn.execute(
+            "SELECT resume_file_name, resume_text, resume_skills_json FROM user_profiles WHERE username = ? LIMIT 1",
+            (cleaned_user,),
+        ).fetchone()
+        if prof and ((prof["resume_text"] or "").strip() or (prof["resume_file_name"] or "").strip()):
+            file_name = prof["resume_file_name"] or "resume.txt"
+            display_name = Path(file_name).stem.replace("_", " ").replace("-", " ").strip() or file_name
+            skills = json.loads(prof["resume_skills_json"] or "[]")
+            seeded = save_user_resume(
+                username=cleaned_user,
+                name=display_name,
+                file_name=file_name,
+                resume_text=prof["resume_text"] or "",
+                resume_skills=skills,
+                is_primary=True,
+            )
+            return [seeded]
+        return []
+
+
+def get_user_resume(username: str, resume_id: str) -> dict[str, Any] | None:
+    """Fetch a single saved resume owned by username."""
+    cleaned_user = username.strip()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM user_resumes WHERE id = ? AND username = ? LIMIT 1",
+            (resume_id, cleaned_user),
+        ).fetchone()
+        return _resume_row_to_dict(row) if row else None
+
+
+def delete_user_resume(username: str, resume_id: str) -> bool:
+    """Delete a saved resume owned by username."""
+    cleaned_user = username.strip()
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "DELETE FROM user_resumes WHERE id = ? AND username = ?",
+            (resume_id, cleaned_user),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def preload_hot_data_into_cache() -> dict[str, Any]:
+    """Warm SQLite mmap/page cache and pre-populate RAM query cache with hot data."""
+    from cache import cache
+
+    stats = get_db_stats()
+    companies = get_available_companies()
+    cache.set("stats:db", stats, ttl=60)
+    cache.set("companies:list", companies, ttl=60)
+
+    default_jobs_params = {
+        "q": "",
+        "companies": [],
+        "date_posted": "all",
+        "work_setup": [],
+        "job_type": [],
+        "experience_level": [],
+        "min_exp": None,
+        "max_exp": None,
+        "include_unmentioned_exp": True,
+        "min_salary": 0.0,
+        "max_salary": None,
+        "currency": "USD",
+        "include_unmentioned_salary": True,
+        "is_student": False,
+        "graduation_years": [],
+        "degrees": [],
+        "strict_student_matching": False,
+        "locations": [],
+        "remote_eligible": None,
+        "remote_only": False,
+        "skills": [],
+        "sort_by": "relevant",
+        "page": 1,
+        "limit": 10,
+        "match_resume": False,
+        "resume_skills": [],
+    }
+    jobs, total_matching = search_jobs_from_db(limit=10, offset=0)
+    total_pages = max(1, (total_matching + 10 - 1) // 10)
+    has_next = total_pages > 1
+    first_page = {
+        "data": jobs,
+        "pagination": {
+            "page": 1,
+            "limit": 10,
+            "totalMatching": total_matching,
+            "totalPages": total_pages,
+            "hasNextPage": has_next,
+            "hasPrevPage": False,
+            "nextCursor": jobs[-1]["id"] if jobs and has_next else None,
+            "hasMore": has_next,
+            "duplicatesMergedCount": 0,
+        },
+        "fromCache": False,
+    }
+    cache.set(cache.make_key("jobs", default_jobs_params), first_page, ttl=60)
+    log.info(
+        "Preloaded hot data into RAM cache: %d active jobs, %d companies, %d first-page listings",
+        stats.get("activeJobs", 0),
+        len(companies),
+        len(jobs),
+    )
+    return {"stats": stats, "companiesCount": len(companies), "firstPageJobsCount": len(jobs)}
 
 
 # ── Phase 9: User-Isolated Saved Jobs ────────────────────────────────────────

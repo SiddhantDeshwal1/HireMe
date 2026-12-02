@@ -1,7 +1,7 @@
 # HireMe — Project Progress & Milestone Tracking
 
 > **Status:** Active Development  
-> **Last Updated:** 2026-12-01  
+> **Last Updated:** 2026-12-02  
 > **Repository:** `HireMe` — Personalized Multi-Site Job Aggregator with Direct ATS Ingestion & AI Interview Simulator
 
 ---
@@ -114,13 +114,13 @@
 - [x] **Step 9.2**: Implement JWT-based multi-user authentication (`bcrypt` password hashing, token issuance, `users` and `user_saved_jobs` tables).
 - [x] **Step 9.3**: Deploy dual-mode Redis caching and distributed task orchestration.
 - [x] **Step 9.4**: Build real-time notification webhook alert engine (Discord embeds, Telegram markdown, generic JSON).
-- [x] **Step 9.5**: Containerize architecture with multi-stage Dockerfiles and `docker-compose.yml` (FastAPI, Next.js, PostgreSQL 16, Redis 7).
+- [x] **Step 9.5**: Containerize architecture with multi-stage Dockerfiles (`backend/Dockerfile` with 6-language sandbox runtimes `python3`, `nodejs`, `golang`, `default-jdk-headless`, `g++`, and `bubblewrap`; `frontend/Dockerfile` with `NEXT_PUBLIC_BACKEND_URL` build arg) and `docker-compose.yml` (FastAPI, Next.js, Redis 7, `backend_data`, `interview_audio_data` persistent volume, and `redis_data`).
 
 ---
 
 ## Phase 10: HireMe Copilot — API-Based Career & Compensation Agent (Completed)
 - [x] **Step 10.1**: Author HireMe Copilot persona, domain scope boundaries, and epistemic truthfulness system prompt with stateless context injection (`backend/chat_prompts.py`).
-- [x] **Step 10.2**: Implement 3-layer defense-in-depth guardrails with sliding-window IP rate limiting, prompt-injection/jailbreak blocking, outbound PII scrubbing, and `<think>` tag output filtering (`backend/chat_guardrails.py`).
+- [x] **Step 10.2**: Implement 3-layer defense-in-depth guardrails with Redis-backed distributed sliding-window rate limiting (with in-memory fallback), prompt-injection/jailbreak blocking, outbound PII scrubbing, and `<think>` tag output filtering (`backend/chat_guardrails.py`).
 - [x] **Step 10.3**: Build NVIDIA NIM OpenAI-compatible SSE streaming and JSON completion engine with deterministic SQLite `hireme_live_snapshot` grounding (`backend/chat_agent.py`, `backend/models/chat.py`, `/api/v1/chat/*`).
 - [x] **Step 10.4**: Create floating circular HireMe Copilot side-widget, global `ChatContext` with active job & candidate context awareness, and XSS-safe streaming Markdown renderer (`ChatWidget.tsx`, `ChatMarkdown.tsx`, `ChatContext.tsx`).
 - [x] **Step 10.5**: Add automated unit and adversarial security test suite verifying guardrails, PII redaction, rate limits, `<think>` stripping, and SSE streaming (`backend/tests/test_chat_agent.py`).
@@ -156,7 +156,7 @@
 ### AI Interview Phase 3: 0–4 Evaluator, Coaching Reports, API & UI (Completed)
 - [x] **Step I3.1**: Implement 0–4 anchored rubric evaluator (`backend/interview_evaluator.py`) with category-specific weights (fixed DSA weights, Behavioral, Technical Knowledge, System Design), deterministic code-failure overrides, `< 0.55` transcription confidence masking (`not_scorable` + renormalization), and second-pass arbitration triggers.
 - [x] **Step I3.2**: Build coaching report & replay engine (`backend/interview_report.py`) generating anchored readiness bands (`Needs foundations`, `Developing`, `Interview-capable`, `Strong for expected level`), verbatim evidence, 7-day practice plans, resume suggestions, post-interview LeetCode links, anti-hiring-probability guardrails, and non-mutating Attempt 1 vs Attempt 2 replay deltas.
-- [x] **Step I3.3**: Expose account-scoped `/api/v1/interviews` REST & SSE router (`backend/interview_api.py`), mounted in `backend/main.py` with `.env.example` and `backend/requirements.txt` updates.
+- [x] **Step I3.3**: Expose account-scoped `/api/v1/interviews` REST & SSE router (`backend/interview_api.py`), including server-tracked progressive hints (`POST /api/v1/interviews/{session_id}/hint`), mounted in `backend/main.py` with `.env.example` and `backend/requirements.txt` updates.
 - [x] **Step I3.4**: Build Next.js App Router interview experiences: Interview Hub (`/interviews`), Setup Wizard (`/interviews/new`), Live Room (`/interviews/[id]` with `PrepWindowPanel` & `InterviewCodingWorkspace`), and Coaching Report & Replay (`/interviews/[id]/report`), plus entry links from `Navbar`, `JobDetailPanel`, and `/history`.
 - [x] **Step I3.5**: Implement interview API clients (`frontend/src/lib/interviewApi.ts`, `frontend/src/lib/interviews.ts`) and strict TypeScript contracts (`frontend/src/types/interview.ts`).
 - [x] **Step I3.6**: Add comprehensive backend test suites (`test_interview_db.py`, `test_interview_module.py`, `test_interview_orchestrator.py`, `test_interview_evaluator.py`, `test_interview_evaluation_report.py`, `test_interview_code_runner.py`, `test_interview_benchmark.py`, `test_interview_api.py`, `test_interview_speech.py`, `test_interview_research.py`, `test_interview_calibration.py`, `test_interview_phases_4_to_7.py`).
@@ -164,12 +164,12 @@
 ---
 
 ### AI Interview Phase 4: Streaming WebSocket ASR/TTS Speech Gateway (Completed)
-- [x] **Step I4.1**: Implement `backend/interview_speech.py` and `POST /api/v1/interviews/{session_id}/speech-token` + bidirectional `WS /api/v1/interviews/{session_id}/live` (and `/speech/ws`) with single-use 60s ephemeral tokens, `mic_consent` gating, and backend proxy fallback.
+- [x] **Step I4.1**: Implement `backend/interview_speech.py` and `POST /api/v1/interviews/{session_id}/speech-token` + bidirectional `WS /api/v1/interviews/{session_id}/live` (and `/speech/ws`) with strict single-use 60s `spt_` token validation, `mic_consent` enforcement, and backend proxy fallback.
 - [x] **Step I4.2**: Implement `SpeechSessionCoordinator` with immediate `barge_in` TTS cancellation (`tts.stop`), `0.75–1.5x` speed clamping, `1x` free replay per turn, `< 0.55` low-ASR non-penalizing clarification & unscored fluency, and clean `speech_fallback` transitions preserving transcript segments.
-- [x] **Step I4.3**: Wire consent-gated Fernet-encrypted audio storage (`POST /audio`, `GET /audio/{asset_id}`, `INTERVIEW_ENCRYPTION_KEY` isolated from `JWT_SECRET`) with immediate deletion on `PATCH /consent` revocation or `DELETE ?scope=audio` and automated expiry cleanup (`purge_expired_interview_assets_and_evidence()` in `backend/worker.py`).
+- [x] **Step I4.3**: Wire consent-gated Fernet-encrypted audio storage (`POST /audio`, `GET /audio/{asset_id}`, `INTERVIEW_ENCRYPTION_KEY` isolated from `JWT_SECRET`, persisted across container restarts via `docker-compose.yml` `interview_audio_data` volume) with immediate deletion on `PATCH /consent` revocation or `DELETE ?scope=audio` and automated expiry cleanup (`purge_expired_interview_assets_and_evidence()` in `backend/worker.py`).
 
 ### AI Interview Phase 5: External Company Interview Web/Reddit Adapters (Completed)
-- [x] **Step I5.1**: Implement compliant `BraveSearchDiscoveryAdapter`, `EmployerCareersAdapter` (`curl_cffi` `chrome120` + SSRF checks), OAuth `LicensedRedditAdapter` (`REDDIT_CLIENT_ID`/`SECRET`/`USER_AGENT`, `no_model_training`), and link-only `MediumLinkDiscoveryAdapter` / `LeetCodeLinkDiscoveryAdapter` (`backend/interview_research.py`).
+- [x] **Step I5.1**: Implement compliant `BraveSearchDiscoveryAdapter`, `EmployerCareersAdapter` (`curl_cffi` `chrome120` + SSRF checks), OAuth `LicensedRedditAdapter` (`REDDIT_CLIENT_ID`/`SECRET`/`USER_AGENT`, `no_model_training`), and link-only `MediumLinkDiscoveryAdapter` / LeetCode-only company/role question discovery (`LeetCodeLinkDiscoveryAdapter` — non-DSA rounds surface verified LeetCode `#` numbers + links rather than asking fake DSA quizzes) (`backend/interview_research.py`).
 - [x] **Step I5.2**: Integrate 8-pattern query generation, 12–18m -> 36m date window expansion, weighted credibility scoring (`High`/`Medium`/`Low`/`Generated`), generalized pattern extraction (`normalize_research_evidence()`), and 24h research bundle caching.
 - [x] **Step I5.3**: Enforce `date_kind`, `confidence_label`, and `retention_expiry` governance with `GET /sources`, immediate excerpt scrubbing (`POST /sources/{source_id}/remove`), and active-only report rendering.
 
@@ -179,4 +179,4 @@
 
 ### AI Interview Phase 7: Calibration, Evaluator Drift & Telemetry UI (Completed)
 - [x] **Step I7.1**: Add `interview_human_reviews` and `interview_analytics_preferences` tables (`backend/interview_calibration.py`) plus admin-only endpoints (`POST .../human-review`, `GET /api/v1/interviews/calibration`) computing MAE, within-0.5 agreement, Pearson r, readiness-band agreement, version/question-type drift breakdowns, and `<20` / `MAE > 0.5` alerts in `/interviews/calibration`.
-- [x] **Step I7.2**: Expose longitudinal candidate analytics (`GET /api/v1/interviews/analytics`, `POST .../analytics/opt-out`) with skill trajectories, 7-day priority competencies, replay improvement deltas, and consented aggregate cohorts enforcing `SAMPLE_SIZE_THRESHOLD = 20` (`INSUFFICIENT_SAMPLE_DISCLAIMER`).
+- [x] **Step I7.2**: Expose longitudinal candidate analytics (`GET /api/v1/interviews/analytics`, `POST .../analytics/opt-out`) with skill trajectories, 7-day priority competencies, replay improvement deltas, and consented aggregate cohorts enforcing `<20` cohort suppression (`SAMPLE_SIZE_THRESHOLD = 20`, `INSUFFICIENT_SAMPLE_DISCLAIMER`).

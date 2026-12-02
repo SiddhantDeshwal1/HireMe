@@ -49,8 +49,8 @@ HireMe solves job-search fatigue and aggregator spam by crawling career portals 
 - **Sub-100ms Query Performance**: SQLite in WAL (Write-Ahead Logging) mode with an indexed job store and in-memory TTL query caching.
 - **Resume Skill Extraction & ATS Matching**: Server-side PDF parser (`pypdf`) paired with keyword and skill extraction to score postings based on candidate background.
 - **Autonomous Scraper Daemon**: Background worker running 5-minute crawl cycles across registered company adapters.
-- **HireMe Copilot (AI Career & Compensation Side-Assistant)**: Floating circular side-widget powered by NVIDIA NIM (`meta/llama-3.3-70b-instruct`) with SSE token streaming, stateless SQLite live-snapshot grounding (zero RAG overhead), active job & candidate context injection, and 3-layer guardrails with PII scrubbing.
-- **AI Interview Simulator (Phases 1–7)**: Role- and resume-calibrated mock interviews across 8 modes (`full_mock`, `technical_screening`, `dsa`, `system_design`, `behavioral`, `hiring_manager`, `hr_screening`, `sales_case`), server-authoritative state machine, isolated 6-language DSA sandbox (`bwrap`/`podman`/`docker`/`restricted`), 0–4 anchored rubric grading with deterministic overrides, coaching reports & non-mutating question replay, streaming WebSocket ASR/TTS speech gateway (`WS /live`) with barge-in & Fernet-encrypted optional audio retention, compliant external company research adapters + 2-minute progressive non-mutating prep, longitudinal skill analytics (`>= 20` cohort safeguard), and an admin Human-AI calibration workbench (`/interviews/calibration`).
+- **HireMe Copilot (AI Career & Compensation Side-Assistant)**: Floating circular side-widget powered by NVIDIA NIM (`meta/llama-3.3-70b-instruct`) with SSE token streaming, stateless SQLite live-snapshot grounding (zero RAG overhead), active job & candidate context injection, and 3-layer guardrails with PII scrubbing and Redis-backed distributed rate limiting (with in-memory fallback).
+- **AI Interview Simulator (Phases 1–7)**: Role- and resume-calibrated mock interviews across 8 modes (`full_mock`, `technical_screening`, `dsa`, `system_design`, `behavioral`, `hiring_manager`, `hr_screening`, `sales_case`), server-authoritative state machine with server-tracked progressive hints (`POST /hint`), isolated 6-language DSA sandbox (`bwrap`/`podman`/`docker`/`restricted`), 0–4 anchored rubric grading with deterministic overrides, coaching reports & non-mutating question replay, streaming WebSocket ASR/TTS speech gateway (`WS /live`) enforcing single-use `spt_` tokens and `mic_consent` with barge-in & Fernet-encrypted optional audio retention, compliant external company research adapters + LeetCode-only company/role question discovery (non-DSA rounds surface verified LeetCode `#` + links rather than asking fake DSA quizzes) + 2-minute progressive non-mutating prep, longitudinal skill analytics (`<20` cohort suppression with `INSUFFICIENT_SAMPLE_DISCLAIMER`), and an admin Human-AI calibration workbench (`/interviews/calibration`).
 - **Modern Responsive UI**: Built with Next.js 16 (App Router), Tailwind CSS v4, Framer Motion, and Base UI components.
 
 ---
@@ -137,16 +137,16 @@ HireMe/
 │   ├── chat_prompts.py             # HireMe Copilot persona & epistemic truthfulness prompt
 │   ├── chat_guardrails.py          # 3-layer guardrails, PII scrubber, <think> filter & rate limiter
 │   ├── interview_api.py            # Account-scoped /api/v1/interviews REST, SSE & WS /live router
-│   ├── interview_db.py             # 14 core SQLite WAL interview tables & scoped deletion
+│   ├── interview_db.py             # 16 SQLite WAL interview tables (14 core + 2 calibration) & scoped deletion
 │   ├── interview_store.py          # Dual-mode Redis / in-memory session store, tokens & SSE pub/sub
 │   ├── interview_orchestrator.py   # Server-authoritative FSM, follow-up caps, hints & timers
 │   ├── interview_context.py        # Confirmed-facts context builder & PII/EEO scrubber
 │   ├── interview_prompts.py        # Versioned prompts, 4 personas & secret separation
 │   ├── nvidia_adapter.py           # Multi-task NVIDIA NIM adapter, circuit breaker & audit log
-│   ├── interview_speech.py         # Ephemeral 60s speech tokens, WS barge-in & Fernet audio storage
-│   ├── interview_research.py       # Brave/Employer/OAuth Reddit/Link adapters, scoring & purge
+│   ├── interview_speech.py         # Ephemeral 60s spt_ speech tokens, consent checks, WS barge-in & Fernet audio storage
+│   ├── interview_research.py       # Brave/Employer/OAuth Reddit/LeetCode-only link adapters, scoring & purge
 │   ├── interview_prep_worker.py    # 5-stage 2-min progressive prep & non-mutation checkpoint
-│   ├── interview_calibration.py    # Human-AI MAE/Pearson calibration & longitudinal analytics
+│   ├── interview_calibration.py    # Human-AI MAE/Pearson calibration & longitudinal analytics (<20 cohort suppression)
 │   ├── interview_fallbacks.py      # <100ms deterministic 8-mode interview plan generator
 │   ├── interview_evaluator.py      # 0-4 rubric scorer, deterministic overrides & 2nd-pass validation
 │   ├── interview_report.py         # Coaching report synthesizer, 7-day plan & replay deltas
@@ -164,7 +164,9 @@ HireMe/
 │   │   ├── uber_scraper.py         # Uber Careers adapter
 │   │   └── rubrik_scraper.py       # Rubrik Careers adapter
 │   ├── tests/                      # Automated pytest suite (scrapers, auth, chat & interview suite)
-│   ├── media/logos/                # Company SVG/PNG assets
+│   ├── media/
+│   │   ├── logos/                  # Company SVG/PNG assets
+│   │   └── interview_audio/        # Consent-gated Fernet-encrypted (.enc) audio storage
 │   └── sites/                      # Monitored URLs (links.txt, new_links.txt)
 │
 ├── frontend/                       # Next.js 16 Web Application
@@ -172,7 +174,7 @@ HireMe/
 │   │   ├── app/                    # App Router pages (explore, admin, history, career, resumes, interviews, interviews/calibration)
 │   │   ├── components/             # Reusable UI, dialogs, chat/ & interview/ workspace components
 │   │   ├── context/                # Preferences, Auth & ChatContext
-│   │   ├── lib/                    # API clients (api.ts, interviewApi.ts, interviews.ts), logo & match scoring
+│   │   ├── lib/                    # API clients (api.ts, interviewApi.ts, interviewSpeech.ts, interviews.ts), logo & match scoring
 │   │   └── types/                  # Strict TypeScript data contracts (job.ts, interview.ts)
 │   ├── public/                     # Static assets & SVG icons
 │   ├── package.json                # Frontend dependencies & scripts
@@ -299,9 +301,10 @@ The AI Interview Simulator runs end-to-end inside HireMe with strict account iso
 ### Setup & User Flow
 1. **Launch Setup**: Visit `/interviews/new` directly, from the **Interviews** hub (`/interviews`), from any job detail pane (`/jobs/[id]`), or from an application row in `/history`.
 2. **Calibrate Session**: Choose a target job (or custom role/company), optional reviewed resume version, duration (`15`, `30`, `45`, or `60` minutes), difficulty (`realistic`, `easy`, `stretch`), input mode (`text`, `voice`, `mixed`), programming language, interviewer persona (`supportive`, `neutral`, `concise_senior`, `pressure`), and explicit mic/recording/retention consent.
-3. **Live Interview Room (`/interviews/[id]`)**: Progresses through the 2-minute non-blocking background prep window (`PrepWindowPanel` streaming 5 stages without mutating already-asked questions), structured conversational turns with a server-enforced `<=2` follow-up cap, progressive hints (Levels `1 -> 2 -> 3`), optional live WebSocket ASR/TTS (`WS /live`) with immediate `barge_in` and safe `speech_fallback`, and an integrated coding workspace (`InterviewCodingWorkspace`) backed by 26 HireMe-owned DSA problems (`backend/interview_dsa_catalog.py`).
-4. **Coaching Report, Sources & Question Replay (`/interviews/[id]/report`)**: Produces 0–4 anchored rubric scores, readiness bands (`Needs foundations`, `Developing`, `Interview-capable`, `Strong for expected level` — never hiring probabilities), deterministic test overrides when code tests fail, a 7-day practice plan, post-evaluation LeetCode links, normalized external source attribution with one-click removal/scrubbing, scoped deletion (`audio` / `transcripts` / `all`), and non-mutating Question Replay deltas.
-5. **Longitudinal Analytics & Admin Calibration (`/interviews` & `/interviews/calibration`)**: Tracks account-scoped skill trajectories and cohort opt-out on `/interviews` (enforcing `SAMPLE_SIZE_THRESHOLD = 20` with `INSUFFICIENT_SAMPLE_DISCLAIMER`), while `/interviews/calibration` provides admins with 0–4 human review scoring, MAE/Pearson drift metrics, and version breakdowns.
+3. **Live Interview Room (`/interviews/[id]`)**: Progresses through the 2-minute non-blocking background prep window (`PrepWindowPanel` streaming 5 stages without mutating already-asked questions), structured conversational turns with a server-enforced `<=2` follow-up cap, server-tracked monotonic progressive hints via `POST /api/v1/interviews/{session_id}/hint` (Levels `1 -> 2 -> 3`), optional live WebSocket ASR/TTS (`WS /live`) enforcing single-use `spt_` tokens and `mic_consent` with immediate `barge_in` and safe `speech_fallback`, and an integrated coding workspace (`InterviewCodingWorkspace`) backed by 26 HireMe-owned DSA problems (`backend/interview_dsa_catalog.py`).
+4. **Coaching Report, Sources & Question Replay (`/interviews/[id]/report`)**: Produces 0–4 anchored rubric scores, readiness bands (`Needs foundations`, `Developing`, `Interview-capable`, `Strong for expected level` — never hiring probabilities), deterministic test overrides when code tests fail, a 7-day practice plan, LeetCode-only company/role question discovery (non-DSA rounds surface verified LeetCode `#` numbers and links rather than asking fake DSA quizzes), normalized external source attribution with one-click removal/scrubbing, scoped deletion (`audio` / `transcripts` / `all`), and non-mutating Question Replay deltas.
+5. **Longitudinal Analytics & Admin Calibration (`/interviews` & `/interviews/calibration`)**: Tracks account-scoped skill trajectories and cohort opt-out on `/interviews` (suppressing comparative cohort statistics when sample size `< 20` via `SAMPLE_SIZE_THRESHOLD = 20` and `INSUFFICIENT_SAMPLE_DISCLAIMER`), while `/interviews/calibration` provides admins with 0–4 human review scoring, MAE/Pearson drift metrics, and version breakdowns.
+6. **Production Docker Compose (`docker-compose.yml`)**: Runs FastAPI (with `python`, `nodejs`, `golang`, `default-jdk-headless`, `g++`, and `bubblewrap` installed for all 6 sandbox languages), Next.js (`NEXT_PUBLIC_BACKEND_URL` passed as a build arg), and Redis 7 (backing distributed Copilot rate limiting and live interview store), persisting SQLite (`backend_data:/app/data`), Fernet-encrypted interview audio (`interview_audio_data:/app/media/interview_audio`), and Redis (`redis_data:/data`).
 
 ### Supported Interview Modes
 | Mode | Identifier | Focus |
@@ -316,7 +319,7 @@ The AI Interview Simulator runs end-to-end inside HireMe with strict account iso
 | Sales / Case Interview | `sales_case` | Non-technical discovery, stakeholder pitch, product sense, and structured case framing |
 
 ### Isolated DSA Code Sandbox Configuration (`CODE_RUNNER_BACKEND`)
-`backend/code_runner.py` supports 6 languages (`python`, `javascript`, `typescript`, `go`, `java`, `cpp`) with a `3.0s` execution timeout (`20.0s` compile timeout), `256 MB` memory cap, and `64 KB` output truncation:
+`backend/code_runner.py` supports 6 languages (`python`, `javascript`, `typescript`, `go`, `java`, `cpp`) with a `3.0s` execution timeout (`45.0s` compile timeout), `256 MB` memory cap, and `64 KB` output truncation:
 - `CODE_RUNNER_BACKEND=auto` *(default)*: Auto-detects the strongest available sandbox in priority order: `bwrap` -> `podman` -> `docker` -> `restricted`.
 - `bwrap`: Uses Linux `bubblewrap` (`--unshare-net`, `--unshare-pid`, `--die-with-parent`, read-only OS binds, `--tmpfs /tmp`, `--clearenv`) + `RLIMIT_*` caps.
 - `podman` / `docker`: Runs ephemeral containers with `--network=none`, `--memory=256m`, `--cpus=1`, `--pids-limit=64`, and `--read-only`.

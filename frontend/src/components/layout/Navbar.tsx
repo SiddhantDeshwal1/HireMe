@@ -14,11 +14,10 @@ export function Navbar() {
   const navLinks = [
     { name: 'Jobs', href: '/explore' },
     { name: 'Saved jobs', href: '/saved-roles' },
-    { name: 'Resumes', href: '/resumes' },
+    { name: 'Resume Studio', href: '/resumes' },
     { name: 'Applications', href: '/history' },
     { name: 'Interviews', href: '/interviews' },
     { name: 'Alerts', href: '/alerts' },
-    { name: 'Career profile', href: '/career' },
     ...(currentUser?.role === 'admin' ? [{ name: 'Admin', href: '/admin' }] : []),
   ];
   const isActive = (href: string) =>

@@ -150,10 +150,17 @@ def init_interview_tables(conn: Optional[sqlite3.Connection] = None) -> None:
                 source_ids_json TEXT NOT NULL DEFAULT '[]',
                 source_confidence TEXT NOT NULL DEFAULT 'Generated',
                 catalog_problem_id TEXT,
-                answer_key_visibility TEXT NOT NULL DEFAULT 'hidden'
+                answer_key_visibility TEXT NOT NULL DEFAULT 'hidden',
+                hints_json TEXT NOT NULL DEFAULT '[]'
             );
         """)
         db.execute("CREATE INDEX IF NOT EXISTS idx_interview_questions_session ON interview_questions(session_id, order_index);")
+        q_cols = {
+            row["name"] if isinstance(row, sqlite3.Row) else row[1]
+            for row in db.execute("PRAGMA table_info(interview_questions)").fetchall()
+        }
+        if "hints_json" not in q_cols:
+            db.execute("ALTER TABLE interview_questions ADD COLUMN hints_json TEXT NOT NULL DEFAULT '[]'")
 
         # 4. Source Evidence table
         db.execute("""
@@ -435,6 +442,7 @@ def _format_question(row: Optional[sqlite3.Row], include_evaluator_only: bool = 
     d["follow_up_rules"] = _loads(d.pop("follow_up_rules_json", None), [])
     d["score_weights"] = _loads(d.pop("score_weights_json", None), {})
     d["source_ids"] = _loads(d.pop("source_ids_json", None), [])
+    d["hints"] = _loads(d.pop("hints_json", None), [])
 
     expected = _loads(d.pop("expected_answer_elements_json", None), [])
     common = _loads(d.pop("common_errors_json", None), [])
@@ -881,8 +889,8 @@ def save_questions(
                     common_errors_json, follow_up_rules_json, maximum_follow_ups,
                     time_limit_seconds, score_weights_json, weights_locked_at,
                     source_ids_json, source_confidence, catalog_problem_id,
-                    answer_key_visibility
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    answer_key_visibility, hints_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 qid,
                 session_id,
@@ -906,9 +914,91 @@ def save_questions(
                 q.get("source_confidence", "Generated"),
                 q.get("catalog_problem_id"),
                 q.get("answer_key_visibility", "hidden"),
+                _dumps_list(q.get("hints", [])),
             ))
 
     return get_questions(session_id, username, include_evaluator_only=True, conn=conn)
+
+
+def save_question(
+    session_id: str,
+    username: str,
+    question: Dict[str, Any],
+    conn: Optional[sqlite3.Connection] = None,
+) -> Optional[Dict[str, Any]]:
+    """Persist a single question card (including hints) and return it."""
+    qid = question.get("id") or f"q_{uuid.uuid4().hex[:10]}"
+    payload = dict(question)
+    payload["id"] = qid
+    save_questions(session_id, username, [payload], conn=conn)
+    return get_question(qid, session_id, username, include_evaluator_only=True, conn=conn)
+
+
+def save_plan_questions(
+    session_id: str,
+    username: str,
+    questions: List[Dict[str, Any]],
+    conn: Optional[sqlite3.Connection] = None,
+) -> List[Dict[str, Any]]:
+    """Save plan question cards for a session (alias for save_questions)."""
+    return save_questions(session_id, username, questions, conn=conn)
+
+
+def get_question(
+    question_id: str,
+    session_id: str,
+    username: str,
+    include_evaluator_only: bool = False,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Optional[Dict[str, Any]]:
+    """Retrieve a single question card scoped by session and username."""
+    init_interview_tables(conn)
+    db = conn or get_connection()
+    row = db.execute(
+        "SELECT * FROM interview_questions WHERE id = ? AND session_id = ? AND username = ?",
+        (question_id, session_id, username),
+    ).fetchone()
+    return _format_question(row, include_evaluator_only=include_evaluator_only)
+
+
+def get_user_attempted_catalog_ids(
+    username: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> set[str]:
+    """Return catalog problem IDs previously assigned or run by this user."""
+    init_interview_tables(conn)
+    db = conn or get_connection()
+    q_rows = db.execute(
+        """
+        SELECT DISTINCT catalog_problem_id
+        FROM interview_questions
+        WHERE username = ?
+          AND catalog_problem_id IS NOT NULL
+          AND TRIM(catalog_problem_id) != ''
+        """,
+        (username,),
+    ).fetchall()
+    ids = {
+        str(r["catalog_problem_id"]).strip()
+        for r in q_rows
+        if r["catalog_problem_id"]
+    }
+    run_rows = db.execute(
+        """
+        SELECT DISTINCT problem_id
+        FROM interview_code_runs
+        WHERE username = ?
+          AND problem_id IS NOT NULL
+          AND TRIM(problem_id) != ''
+        """,
+        (username,),
+    ).fetchall()
+    ids.update(
+        str(r["problem_id"]).strip()
+        for r in run_rows
+        if r["problem_id"]
+    )
+    return ids
 
 
 def get_questions(

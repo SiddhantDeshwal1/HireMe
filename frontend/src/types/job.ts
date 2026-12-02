@@ -141,6 +141,7 @@ export interface UserProfileDashboard {
   lastName: string;
   email: string;
   phone: string;
+  telegramChatId?: string;
   location: string;
   citizenship: string;
   workAuthorization: string;

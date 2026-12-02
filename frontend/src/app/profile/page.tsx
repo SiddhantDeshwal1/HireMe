@@ -21,6 +21,7 @@ import {
   Trash2,
   FolderGit2,
   Award,
+  Send,
 } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { BestProject, UserProfileDashboard } from '@/types/job';
@@ -33,7 +34,7 @@ import { toast } from 'sonner';
 
 const EMPTY_PROFILE: UserProfileDashboard = {
   id: '', username: '', firstName: '', lastName: '', email: '', phone: '',
-  location: '', citizenship: '', workAuthorization: '', currentTitle: '',
+  telegramChatId: '', location: '', citizenship: '', workAuthorization: '', currentTitle: '',
   yearsOfExperience: 0, linkedinUrl: '', githubUrl: '', portfolioUrl: '',
   leetcodeUrl: '', codeforcesUrl: '', bestProjects: [], resumeFileName: '',
   resumeText: '', resumeSkills: [],
@@ -80,7 +81,7 @@ function ProfileEditor({ username }: { username: string }) {
     let isMounted = true;
     fetchUserProfile(username).then(data => {
       if (!isMounted) return;
-      const loaded = { ...EMPTY_PROFILE, ...data, username };
+      const loaded = { ...EMPTY_PROFILE, ...data, telegramChatId: data.telegramChatId ?? '', username };
       setProfile(loaded);
       setSavedSnapshot(JSON.stringify(loaded));
       setLoadError('');
@@ -124,8 +125,9 @@ function ProfileEditor({ username }: { username: string }) {
     setIsSaving(true);
     try {
       const updated = await updateUserProfile(profile, profile.username);
-      setProfile(updated);
-      setSavedSnapshot(JSON.stringify(updated));
+      const normalized = { ...EMPTY_PROFILE, ...updated, telegramChatId: updated.telegramChatId ?? '', username: profile.username };
+      setProfile(normalized);
+      setSavedSnapshot(JSON.stringify(normalized));
       toast.success('Profile saved');
     } catch (err) {
       setSaveError('Your changes were not saved. Please try again.');
@@ -384,7 +386,22 @@ function ProfileEditor({ username }: { username: string }) {
                 />
               </div>
 
-              <div className="sm:col-span-2 space-y-1.5">
+              <div className="space-y-1.5">
+                <label htmlFor="profile-telegramChatId" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-1.5">
+                  <Send className="w-4 h-4 text-muted-foreground" />
+                  Telegram Chat ID
+                </label>
+                <input
+                  id="profile-telegramChatId" name="telegramChatId"
+                  type="text"
+                  value={profile.telegramChatId || ''}
+                  onChange={(e) => handleFieldChange('telegramChatId', e.target.value)}
+                  placeholder="e.g. 123456789"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                />
+              </div>
+
+              <div className="space-y-1.5">
                 <label htmlFor="profile-location" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-1.5">
                   <MapPin className="w-4 h-4 text-muted-foreground" />
                   Location (City, State / Country)

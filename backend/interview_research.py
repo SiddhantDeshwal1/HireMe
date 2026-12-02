@@ -54,6 +54,10 @@ from curl_cffi import requests as curl_requests
 from cache import cache
 from database import get_connection
 import interview_db
+try:
+    from interview_dsa_catalog import DSA_CATALOG_PROBLEMS
+except ImportError:
+    from backend.interview_dsa_catalog import DSA_CATALOG_PROBLEMS
 from nvidia_adapter import NvidiaAdapter, is_nvidia_adapter_configured
 from research import safe_source_url
 
@@ -86,6 +90,7 @@ CREDIBILITY_WEIGHTS: Dict[str, float] = {
 
 SOURCE_RELIABILITY_SCORES: Dict[str, float] = {
     "employer_careers": 1.0,
+    "leetcode_problem_link": 0.8,
     "licensed_reddit": 0.7,
     "leetcode_discuss_link": 0.7,
     "medium_link": 0.5,
@@ -96,11 +101,31 @@ SOURCE_RELIABILITY_SCORES: Dict[str, float] = {
 _SOURCE_PRIORITY: Dict[str, int] = {
     "employer_careers": 5,
     "licensed_reddit": 4,
+    "leetcode_problem_link": 3,
     "leetcode_discuss_link": 3,
     "medium_link": 2,
     "web": 1,
     "generated": 0,
 }
+
+_LEETCODE_PROBLEM_URL_RE = re.compile(
+    r"^https://(?:www\.)?leetcode\.com/problems/([a-z0-9]+(?:-[a-z0-9]+)*)(?:/.*)?$",
+    re.I,
+)
+_LEETCODE_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_LEETCODE_INLINE_URL_RE = re.compile(
+    r"https://(?:www\.)?leetcode\.com/problems/([a-z0-9]+(?:-[a-z0-9]+)*)(?:/[^\s)\"'>]*)?",
+    re.I,
+)
+_RESERVED_LC_PROBLEM_SLUGS = frozenset({
+    "all",
+    "algorithms",
+    "database",
+    "shell",
+    "concurrency",
+    "javascript",
+    "pandas",
+})
 
 _TRACKING_QUERY_PARAMS = frozenset({
     "utm_source",
@@ -918,8 +943,9 @@ class MediumLinkDiscoveryAdapter:
 
 class LeetCodeLinkDiscoveryAdapter:
     """
-    Discovers public LeetCode Discuss URLs via Brave Search as links and generalized
-    pattern hints only. NEVER scrapes problem statements, solutions, or premium company tags.
+    Discovers public LeetCode Discuss and LeetCode problem URLs via Brave Search
+    as links and generalized pattern hints only. NEVER scrapes problem statements,
+    solutions, or premium company tags.
     """
 
     def __init__(self, search_provider: SearchProvider) -> None:
@@ -932,12 +958,75 @@ class LeetCodeLinkDiscoveryAdapter:
         path = (parsed.path or "").lower()
         return (host == "leetcode.com" or host.endswith(".leetcode.com")) and path.startswith("/discuss")
 
+    @staticmethod
+    def _is_problem_url(url: str) -> bool:
+        return _normalize_leetcode_problem_url(url) is not None
+
+    async def discover_problems(
+        self,
+        company: str,
+        role: str,
+        freshness: Optional[str] = None,
+        count: int = 8,
+    ) -> List[Dict[str, Any]]:
+        """Discover canonical `https://leetcode.com/problems/<slug>/` links via Brave Search."""
+        c = _sanitize_query_term(company) or "Software"
+        r = _sanitize_query_term(role)
+        queries = [f'site:leetcode.com/problems "{c}" "{r}"'.strip()]
+        if r:
+            queries.append(f'site:leetcode.com/problems "{c}"')
+
+        results: List[Dict[str, Any]] = []
+        seen_slugs: set[str] = set()
+        for idx, query in enumerate(queries):
+            if idx > 0 and len(results) >= 2:
+                break
+            hits = await self.search_provider.search(query, count=count, freshness=freshness)
+            for hit in hits:
+                norm = _normalize_leetcode_problem_url(hit.get("url"))
+                if not norm:
+                    continue
+                slug, canonical_problem_url = norm
+                if slug in seen_slugs:
+                    continue
+                seen_slugs.add(slug)
+
+                raw_title = sanitize_research_text(hit.get("title") or "", max_len=180)
+                raw_desc = sanitize_research_text(hit.get("description") or "", max_len=280)
+                num, clean_title, difficulty = _extract_lc_number_and_title(raw_title, raw_desc, slug)
+                hint_summary = f"LeetCode problem link for {c} {r or 'engineering'}: {clean_title}"[:240]
+                published_at, claimed_at, date_kind = classify_and_parse_dates(hit)
+                results.append(
+                    {
+                        "source_id": f"lcp_{compute_content_hash(clean_title, slug, canonical_problem_url)[:12]}",
+                        "provider": "leetcode_discovery",
+                        "source_type": "leetcode_problem_link",
+                        "url": canonical_problem_url,
+                        "slug": slug,
+                        "problem_number": num,
+                        "difficulty": difficulty,
+                        "title": clean_title,
+                        "author_or_community": "LeetCode Problems (public link)",
+                        "published_at": published_at,
+                        "claimed_interview_at": claimed_at,
+                        "date_kind": date_kind,
+                        "company": company,
+                        "role": role,
+                        "interview_stage": "coding",
+                        "short_excerpt": raw_desc or hint_summary,
+                        "usage_permission": "discovery_only",
+                        "no_model_training": False,
+                    }
+                )
+        return results
+
     async def discover(
         self,
         company: str,
         role: str,
         freshness: Optional[str] = None,
         count: int = 5,
+        include_problems: Optional[bool] = None,
     ) -> List[Dict[str, Any]]:
         query = f'site:leetcode.com/discuss "{_sanitize_query_term(company)}" "{_sanitize_query_term(role)}" interview'
         hits = await self.search_provider.search(query, count=count, freshness=freshness)
@@ -970,6 +1059,21 @@ class LeetCodeLinkDiscoveryAdapter:
                     "no_model_training": False,
                 }
             )
+
+        should_discover_problems = (
+            include_problems
+            if include_problems is not None
+            else bool(os.getenv("BRAVE_SEARCH_API_KEY", "").strip())
+        )
+        if should_discover_problems:
+            prob_items = await self.discover_problems(
+                company=company,
+                role=role,
+                freshness=freshness,
+                count=count,
+            )
+            results.extend(prob_items)
+
         return results
 
 

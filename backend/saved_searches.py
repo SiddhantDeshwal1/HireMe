@@ -20,7 +20,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from auth import require_current_user
-from database import get_connection
+from cache import cache
+from database import get_connection, get_or_create_user_profile, update_user_profile
 
 log = logging.getLogger(__name__)
 
@@ -529,6 +530,27 @@ class AlertDestinationConfirmRequest(BaseModel):
     code: str = Field(min_length=1, max_length=100)
 
 
+class AlertContactSyncRequest(BaseModel):
+    email: str | None = Field(default=None, max_length=254)
+    telegramChatId: str | None = Field(default=None, max_length=32)
+
+
+def _extract_contact_settings(profile: dict[str, Any]) -> dict[str, str]:
+    prefs = profile.get("preferences") or {}
+    email = str(profile.get("email") or "").strip()
+    telegram_chat_id = str(
+        profile.get("telegramChatId")
+        or profile.get("telegram_chat_id")
+        or prefs.get("telegramChatId")
+        or prefs.get("telegram_chat_id")
+        or ""
+    ).strip()
+    return {
+        "email": email,
+        "telegramChatId": telegram_chat_id,
+    }
+
+
 # ── HTTP Endpoints (Saved Searches) ───────────────────────────────────────────
 
 @router.get("/saved-searches")
@@ -634,7 +656,51 @@ async def delete_user_company_watch(
 @router.get("/alert-destinations")
 async def get_user_alert_destinations(current_user: dict = Depends(require_current_user)):
     destinations = list_alert_destinations(current_user["username"])
-    return {"data": destinations, "count": len(destinations)}
+    profile = get_or_create_user_profile(current_user["username"])
+    return {
+        "data": destinations,
+        "count": len(destinations),
+        "settings": _extract_contact_settings(profile),
+    }
+
+
+def _sync_alert_contact_settings(username: str, req: AlertContactSyncRequest) -> dict[str, Any]:
+    profile = get_or_create_user_profile(username)
+    update_data: dict[str, Any] = {}
+
+    if req.email is not None:
+        clean_email = req.email.strip()
+        if clean_email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", clean_email):
+            raise HTTPException(status_code=400, detail="Enter a valid email address")
+        update_data["email"] = clean_email
+
+    if req.telegramChatId is not None:
+        clean_tg = req.telegramChatId.strip()
+        if clean_tg and not re.fullmatch(r"-?[1-9][0-9]{0,19}", clean_tg):
+            raise HTTPException(status_code=400, detail="Enter a numeric Telegram chat ID")
+        update_data["telegramChatId"] = clean_tg
+
+    if update_data:
+        profile = update_user_profile(username, update_data)
+        cache.invalidate_all()
+
+    return {"success": True, "settings": _extract_contact_settings(profile)}
+
+
+@router.post("/alert-destinations/sync-settings")
+async def sync_user_alert_settings(
+    req: AlertContactSyncRequest,
+    current_user: dict = Depends(require_current_user),
+):
+    return _sync_alert_contact_settings(current_user["username"], req)
+
+
+@router.put("/alert-destinations/contact")
+async def update_user_alert_contact(
+    req: AlertContactSyncRequest,
+    current_user: dict = Depends(require_current_user),
+):
+    return _sync_alert_contact_settings(current_user["username"], req)
 
 
 @router.post("/alert-destinations/verification")

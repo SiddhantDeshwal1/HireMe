@@ -34,9 +34,19 @@ test('zero-year and extended experience ceilings survive the URL round trip', ()
   }
 });
 
-test('student, resume, salary, company, skills, work and pagination filters survive reload', () => {
-  const filters = parse('search=engineer&page=3&limit=50&sort_by=salary&date_posted=7d&work_setup=remote,hybrid&job_type=contract&experience_level=senior&min_exp=5&max_exp=10&min_salary=100000&max_salary=200000&is_student=true&student_optional=true&grad_years=2026,2027&degrees=Bachelors,Masters&remote_eligible=true&skills=Go,React&company=Amazon,Google&match_profile=true');
+test('resume, salary, company, skills, work and pagination filters survive reload', () => {
+  const filters = parse('search=engineer&page=3&limit=50&sort_by=salary&date_posted=7d&work_setup=remote,hybrid&job_type=contract&experience_level=senior&min_exp=5&max_exp=10&min_salary=100000&max_salary=200000&remote_eligible=true&skills=Go,React&company=Amazon,Google&match_profile=true');
   assert.deepEqual(buildFiltersFromParams(serializeFilters(filters), ['TypeScript']), filters);
+});
+
+test('legacy student query parameters are ignored and not serialized', () => {
+  const filters = parse('is_student=true&student_optional=true&grad_years=2026,2027&degrees=Bachelors,Masters');
+  assert.equal(filters.isStudent, undefined);
+  const serialized = serializeFilters(filters);
+  assert.equal(serialized.has('is_student'), false);
+  assert.equal(serialized.has('grad_years'), false);
+  assert.equal(serialized.has('degrees'), false);
+  assert.equal(serialized.has('student_optional'), false);
 });
 
 test('legacy query aliases are accepted and normalized', () => {

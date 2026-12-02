@@ -24,7 +24,13 @@ import {
   DSAProblem,
   DSATestCase,
 } from '@/types/interview';
-import { runCodeExecution } from '@/lib/interviewApi';
+import {
+  asNumber,
+  asOptionalString,
+  isRecord,
+  requestQuestionHint,
+  runCodeExecution,
+} from '@/lib/interviewApi';
 
 interface InterviewCodingWorkspaceProps {
   interviewId: string;
@@ -37,8 +43,11 @@ interface InterviewCodingWorkspaceProps {
     approachNotes: string;
     executionResult: CodeExecutionResult;
   }) => void;
-  onRequestHint?: () => void;
+  onRequestHint?: () => void | Promise<void>;
   currentHintLevel?: number;
+  revealedHints?: string[];
+  isRequestingHint?: boolean;
+  hintError?: string | null;
   className?: string;
 }
 
@@ -94,12 +103,12 @@ const DEFAULT_PROBLEM: DSAProblem = {
     'Target 0 with zero values: [0, 0, 3, 4], target = 0 -> [1, 2]',
   ],
   starter_code: {
-    python: `class Solution:\n    def twoSum(self, numbers: list[int], target: int) -> list[int]:\n        # Implement O(n) two-pointer solution\n        left, right = 0, len(numbers) - 1\n        while left < right:\n            total = numbers[left] + numbers[right]\n            if total == target:\n                return [left + 1, right + 1]\n            elif total < target:\n                left += 1\n            else:\n                right -= 1\n        return []\n`,
-    javascript: `/**\n * @param {number[]} numbers\n * @param {number} target\n * @return {number[]}\n */\nvar twoSum = function(numbers, target) {\n  let left = 0, right = numbers.length - 1;\n  while (left < right) {\n    const sum = numbers[left] + numbers[right];\n    if (sum === target) return [left + 1, right + 1];\n    if (sum < target) left++;\n    else right--;\n  }\n  return [];\n};\n`,
-    typescript: `function twoSum(numbers: number[], target: number): number[] {\n  let left = 0, right = numbers.length - 1;\n  while (left < right) {\n    const sum = numbers[left] + numbers[right];\n    if (sum === target) return [left + 1, right + 1];\n    if (sum < target) left++;\n    else right--;\n  }\n  return [];\n}\n`,
-    go: `package main\n\nfunc twoSum(numbers []int, target int) []int {\n    left, right := 0, len(numbers)-1\n    for left < right {\n        sum := numbers[left] + numbers[right]\n        if sum == target {\n            return []int{left + 1, right + 1}\n        } else if sum < target {\n            left++\n        } else {\n            right--\n        }\n    }\n    return []int{}\n}\n`,
-    java: `class Solution {\n    public int[] twoSum(int[] numbers, int target) {\n        int left = 0, right = numbers.length - 1;\n        while (left < right) {\n            int sum = numbers[left] + numbers[right];\n            if (sum == target) return new int[]{left + 1, right + 1};\n            if (sum < target) left++;\n            else right--;\n        }\n        return new int[]{};\n    }\n}\n`,
-    cpp: `#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    vector<int> twoSum(vector<int>& numbers, int target) {\n        int left = 0, right = numbers.size() - 1;\n        while (left < right) {\n            int sum = numbers[left] + numbers[right];\n            if (sum == target) return {left + 1, right + 1};\n            if (sum < target) left++;\n            else right--;\n        }\n        return {};\n    }\n};\n`,
+    python: `class Solution:\n    def twoSum(self, numbers: list[int], target: int) -> list[int]:\n        # Write your solution here\n        pass\n`,
+    javascript: `/**\n * @param {number[]} numbers\n * @param {number} target\n * @return {number[]}\n */\nvar twoSum = function(numbers, target) {\n  // Write your solution here\n};\n`,
+    typescript: `function twoSum(numbers: number[], target: number): number[] {\n  // Write your solution here\n  return [];\n}\n`,
+    go: `package main\n\nfunc twoSum(numbers []int, target int) []int {\n    // Write your solution here\n    return []int{}\n}\n`,
+    java: `class Solution {\n    public int[] twoSum(int[] numbers, int target) {\n        // Write your solution here\n        return new int[]{};\n    }\n}\n`,
+    cpp: `#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    vector<int> twoSum(vector<int>& numbers, int target) {\n        // Write your solution here\n        return {};\n    }\n};\n`,
   },
   test_cases: [
     {
@@ -120,18 +129,6 @@ const DEFAULT_PROBLEM: DSAProblem = {
       is_hidden: false,
       description: 'Negative and zero boundary case',
     },
-    {
-      input: 'numbers = [0,0,3,4], target = 0',
-      expected_output: '[1, 2]',
-      is_hidden: true,
-      description: 'Hidden test: duplicate zero values',
-    },
-    {
-      input: 'numbers = [-1000,-500,0,500,1000], target = 0',
-      expected_output: '[2, 4]',
-      is_hidden: true,
-      description: 'Hidden test: symmetrical negative/positive range',
-    },
   ],
 };
 
@@ -150,16 +147,27 @@ export function InterviewCodingWorkspace({
   onSubmitSolution,
   onRequestHint,
   currentHintLevel = 0,
+  revealedHints = [],
+  isRequestingHint = false,
+  hintError = null,
   className = '',
 }: InterviewCodingWorkspaceProps) {
   const activeProblem = problem || DEFAULT_PROBLEM;
   const initialLang: SupportedLanguage = 'python';
 
+  const visibleTestCases = useMemo(
+    () => activeProblem.test_cases.filter((t) => !t.is_hidden),
+    [activeProblem.test_cases]
+  );
+
   const [language, setLanguage] = useState<SupportedLanguage>(initialLang);
   const [code, setCode] = useState<string>(
     activeProblem.starter_code?.[initialLang] || `// Write your solution here\n`
   );
-  const [revealedHintLevel, setRevealedHintLevel] = useState(currentHintLevel);
+  const [localHintLevel, setLocalHintLevel] = useState(currentHintLevel);
+  const [localHints, setLocalHints] = useState<string[]>([]);
+  const [localHintLoading, setLocalHintLoading] = useState(false);
+  const [localHintError, setLocalHintError] = useState<string | null>(null);
   const [timeComplexity, setTimeComplexity] = useState('O(n)');
   const [spaceComplexity, setSpaceComplexity] = useState('O(1)');
   const [approachNotes, setApproachNotes] = useState('');
@@ -168,6 +176,12 @@ export function InterviewCodingWorkspace({
   const [isRunning, setIsRunning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [executionResult, setExecutionResult] = useState<CodeExecutionResult | null>(null);
+
+  const effectiveHintLevel = onRequestHint ? currentHintLevel : localHintLevel;
+  const effectiveHints = onRequestHint ? revealedHints : localHints;
+  const effectiveHintLoading = onRequestHint ? isRequestingHint : localHintLoading;
+  const effectiveHintError = onRequestHint ? hintError : localHintError;
+  const maxHintsCount = Math.max(activeProblem.hints.length, 3);
 
   // Generate unique IDs for form elements
   const langSelectId = useId();
@@ -193,11 +207,37 @@ export function InterviewCodingWorkspace({
     }
   };
 
-  // Reveal next hint
-  const handleRevealHint = () => {
-    const nextLevel = Math.min(activeProblem.hints.length, revealedHintLevel + 1);
-    setRevealedHintLevel(nextLevel);
-    onRequestHint?.();
+  // Reveal next hint via server-authoritative endpoint
+  const handleRevealHint = async () => {
+    if (effectiveHintLoading || effectiveHintLevel >= maxHintsCount) return;
+    if (onRequestHint) {
+      await onRequestHint();
+      return;
+    }
+
+    setLocalHintLoading(true);
+    setLocalHintError(null);
+    try {
+      const rawRes: unknown = await requestQuestionHint(interviewId);
+      const rec = isRecord(rawRes) ? rawRes : {};
+      const nextLevel = asNumber(rec.hint_level, localHintLevel + 1);
+      const hintText = asOptionalString(rec.hint_text) ?? asOptionalString(rec.hint);
+      setLocalHintLevel(nextLevel);
+      if (hintText && hintText.trim()) {
+        setLocalHints((prev) => {
+          const next = [...prev];
+          const idx = Math.max(0, nextLevel - 1);
+          next[idx] = hintText.trim();
+          return next;
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load hint from server.';
+      setLocalHintError(msg);
+      toast.error(msg);
+    } finally {
+      setLocalHintLoading(false);
+    }
   };
 
   // Handle Tab key in editor

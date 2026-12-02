@@ -254,13 +254,13 @@ def _make_preexec_limits(
         as_bytes = mem_bytes
         data_bytes = mem_bytes
     elif language == "javascript":
-        # V8 reserves virtual address space for CodeRange; cap heap via DATA + --max-old-space-size
-        as_bytes = 1024 * 1024 * 1024
-        data_bytes = mem_bytes
+        # V8 reserves a 4GB virtual Pointer Compression Cage + CodeRange; cap heap via --max-old-space-size
+        as_bytes = max(4 * 1024 * 1024 * 1024, mem_bytes * 16)
+        data_bytes = None
     elif language == "typescript":
-        # Node's built-in TS stripper uses Wasm which reserves an 8GB virtual guard region
-        as_bytes = 12 * 1024 * 1024 * 1024
-        data_bytes = mem_bytes
+        # Node's built-in TS stripper uses Wasm which reserves an 8GB+ virtual guard region
+        as_bytes = max(12 * 1024 * 1024 * 1024, mem_bytes * 16)
+        data_bytes = None  # RLIMIT_DATA blocks V8 mmap() allocations on Linux
     elif language == "go":
         as_bytes = 1536 * 1024 * 1024
         data_bytes = mem_bytes

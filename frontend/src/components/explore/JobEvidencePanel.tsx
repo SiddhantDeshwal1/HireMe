@@ -41,7 +41,7 @@ function EvidenceContent({ jobId, signedIn, signIn }: { jobId: string; signedIn:
           <Sparkles className="w-3.5 h-3.5" />
           <span>Ask HireMe</span>
         </Link>
-        <Link href="/career" className="text-sm text-primary underline underline-offset-4">Career profile</Link>
+        <Link href="/resumes" className="text-sm text-primary underline underline-offset-4">Resume Studio</Link>
       </div>
     </div>
     <p className="text-xs leading-relaxed text-muted-foreground">Checks use the listing and your saved information. Unknown details need confirmation with the employer.</p>

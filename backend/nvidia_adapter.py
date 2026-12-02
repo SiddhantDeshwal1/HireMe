@@ -48,6 +48,8 @@ import httpx
 import database
 from database import get_connection
 from interview_prompts import (
+    COMPANY_LEETCODE_PROMPT,
+    COMPANY_LEETCODE_PROMPT_VERSION,
     COMPETENCY_EXTRACTOR_PROMPT,
     COMPETENCY_EXTRACTOR_PROMPT_VERSION,
     EVALUATOR_PROMPT_VERSION,
@@ -1225,6 +1227,7 @@ class NvidiaAdapter:
                 ],
                 "leetcode_practice_links": [
                     {
+                        "problem_number": 1,
                         "problem_title": "Two Sum",
                         "pattern": "Arrays & Hashing",
                         "difficulty": "Easy",
@@ -1295,3 +1298,107 @@ class NvidiaAdapter:
             temperature=0.2,
             fallback_factory=fallback,
         )
+
+    # ── Task 8: Company / Role LeetCode Discovery ────────────────────────────
+
+    async def discover_company_leetcode_questions(
+        self,
+        company_name: str,
+        role_title: str,
+        experience_level: str = "mid",
+        research_snippets: Optional[list[Any]] = None,
+        catalog_items: Optional[list[dict[str, Any]]] = None,
+        session_id: Optional[str] = None,
+        username: str = "anonymous",
+    ) -> list[dict[str, Any]]:
+        """
+        Discover LeetCode-only practice problems for `(company_name, role_title, experience_level)`
+        via NVIDIA NIM with circuit breaker, token budget tracking, and JSON repair.
+        Returns `[]` cleanly when unconfigured or on failure so caller can merge
+        with Brave Search and the verified 26-problem catalog.
+        """
+        if not self.is_configured:
+            return []
+
+        safe_company = (company_name or "Technology Company").strip()[:120]
+        safe_role = (role_title or "Software Engineer").strip()[:120]
+        safe_level = (experience_level or "mid").strip()[:40]
+
+        system_prompt = COMPANY_LEETCODE_PROMPT.format(
+            prompt_version=COMPANY_LEETCODE_PROMPT_VERSION,
+            company=safe_company,
+            role=safe_role,
+            level=safe_level,
+        )
+
+        # Guard against passing raw Reddit prose marked no_model_training
+        formatted_snippets: list[str] = []
+        for sn in (research_snippets or [])[:10]:
+            if isinstance(sn, dict):
+                if sn.get("no_model_training") or sn.get("usage_permission") == "no_model_training":
+                    stage = sn.get("interview_stage") or "technical"
+                    formatted_snippets.append(f"[metadata-only] stage={stage}")
+                    continue
+                title = str(sn.get("title") or "")[:140]
+                excerpt = str(sn.get("short_excerpt") or sn.get("description") or "")[:200]
+                url = str(sn.get("url") or "")[:180]
+                formatted_snippets.append(f"{title} | {excerpt} | {url}".strip(" |"))
+            elif isinstance(sn, str) and sn.strip():
+                formatted_snippets.append(sn.strip()[:220])
+
+        compact_catalog: list[dict[str, Any]] = []
+        for item in (catalog_items or [])[:26]:
+            if isinstance(item, dict):
+                compact_catalog.append(
+                    {
+                        "problem_number": item.get("problem_number"),
+                        "title": item.get("title"),
+                        "slug": item.get("slug"),
+                        "difficulty": item.get("difficulty"),
+                        "topic": item.get("topic"),
+                    }
+                )
+
+        user_prompt = (
+            f"<company_context>\n{json.dumps({'company': safe_company, 'role': safe_role, 'level': safe_level})}\n</company_context>\n"
+            f"<research_snippets>\n{json.dumps(formatted_snippets, indent=2)}\n</research_snippets>\n"
+            f"<verified_catalog>\n{json.dumps(compact_catalog, indent=2)}\n</verified_catalog>"
+        )
+
+        try:
+            raw_result = await self.execute_task(
+                task_name="discover_company_leetcode_questions",
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                model_id=_get_interview_model(),
+                prompt_version=COMPANY_LEETCODE_PROMPT_VERSION,
+                session_id=session_id or "",
+                username=username,
+                temperature=0.2,
+                expected_schema_desc=(
+                    "JSON array of objects with problem_number (int or null), title (str), "
+                    "slug (str), url (https://leetcode.com/problems/<slug>/), difficulty "
+                    "(Easy|Medium|Hard), topic (str), role_relevance (str), source_basis ('llm_knowledge')"
+                ),
+                fallback_factory=lambda: {"items": []},
+            )
+        except Exception as exc:
+            log.warning("discover_company_leetcode_questions failed: %s", exc)
+            return []
+
+        if isinstance(raw_result, list):
+            candidates = raw_result
+        elif isinstance(raw_result, dict):
+            candidates = (
+                raw_result.get("items")
+                or raw_result.get("problems")
+                or raw_result.get("questions")
+                or raw_result.get("leetcode_questions")
+                or []
+            )
+        else:
+            candidates = []
+
+        if not isinstance(candidates, list):
+            return []
+        return [dict(item) for item in candidates if isinstance(item, dict)]

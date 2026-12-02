@@ -20,12 +20,14 @@ from fastapi import HTTPException
 import database
 from cache import cache
 from chat_guardrails import (
-    ThinkBlockStreamFilter,
+    OutputGuardrailStreamFilter,
     contains_prompt_leak,
     detect_prompt_injection,
     prepare_sanitized_history,
     sanitize_candidate_context,
     sanitize_job_context,
+    scan_history_for_injection,
+    scrub_pii,
 )
 from chat_prompts import (
     INJECTION_REFUSAL_MESSAGE,
@@ -254,9 +256,14 @@ async def stream_nvidia_chat(
     """Stream chat completion tokens from NVIDIA NIM as SSE frames."""
     last_msg = _extract_latest_user_message(req.messages)
 
-    # 1. Pre-flight prompt injection screen (zero API tokens spent)
-    if detect_prompt_injection(last_msg):
-        log.info("Blocked prompt injection attempt on stream endpoint (client=%s)", client_id)
+    # 1. Pre-flight prompt injection screen across full message history (zero API tokens spent)
+    history_injected, offending_role = scan_history_for_injection(req.messages)
+    if history_injected or detect_prompt_injection(last_msg):
+        log.info(
+            "Blocked prompt injection attempt on stream endpoint (client=%s, role=%s)",
+            client_id,
+            offending_role or "user",
+        )
         yield _sse_event({"type": "token", "content": INJECTION_REFUSAL_MESSAGE})
         yield _sse_event({"type": "done"})
         return
@@ -297,7 +304,7 @@ async def stream_nvidia_chat(
         "stream": True,
     }
 
-    think_filter = ThinkBlockStreamFilter()
+    output_filter = OutputGuardrailStreamFilter()
     accumulated = ""
 
     try:
@@ -340,7 +347,7 @@ async def stream_nvidia_chat(
                     if not piece:
                         continue
 
-                    safe_chunk = think_filter.feed(piece)
+                    safe_chunk = output_filter.feed(piece)
                     if not safe_chunk:
                         continue
 
@@ -356,7 +363,7 @@ async def stream_nvidia_chat(
 
                     yield _sse_event({"type": "token", "content": safe_chunk})
 
-        tail = think_filter.flush()
+        tail = output_filter.flush()
         if tail:
             accumulated += tail
             if contains_prompt_leak(accumulated):
@@ -388,8 +395,13 @@ async def complete_nvidia_chat(
     last_msg = _extract_latest_user_message(req.messages)
     model = _get_model()
 
-    if detect_prompt_injection(last_msg):
-        log.info("Blocked prompt injection attempt on chat endpoint (client=%s)", client_id)
+    history_injected, offending_role = scan_history_for_injection(req.messages)
+    if history_injected or detect_prompt_injection(last_msg):
+        log.info(
+            "Blocked prompt injection attempt on chat endpoint (client=%s, role=%s)",
+            client_id,
+            offending_role or "user",
+        )
         return {
             "reply": INJECTION_REFUSAL_MESSAGE,
             "model": model,
@@ -451,8 +463,8 @@ async def complete_nvidia_chat(
         msg_obj = choices[0].get("message") or {}
         raw_reply = msg_obj.get("content") or ""
 
-    think_filter = ThinkBlockStreamFilter()
-    clean_reply = (think_filter.feed(raw_reply) + think_filter.flush()).strip()
+    output_filter = OutputGuardrailStreamFilter()
+    clean_reply = scrub_pii((output_filter.feed(raw_reply) + output_filter.flush()).strip())
 
     if contains_prompt_leak(clean_reply):
         log.warning("Substituted fallback for potential prompt leak (client=%s)", client_id)

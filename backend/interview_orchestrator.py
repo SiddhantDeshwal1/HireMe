@@ -521,16 +521,32 @@ class InterviewOrchestrator:
     # Hint Policy (Monotonic Progression: Level 1 -> 2 -> 3)
     # =========================================================================
 
+    _ACTIVE_HINT_STATES = {
+        InterviewState.INTRODUCTION.value,
+        InterviewState.RESUME_DISCUSSION.value,
+        InterviewState.BEHAVIORAL.value,
+        InterviewState.ROLE_TECHNICAL.value,
+        InterviewState.CODING_OR_CASE.value,
+        InterviewState.CANDIDATE_QUESTIONS.value,
+    }
+
     def request_hint(self, session_id: str) -> Tuple[Optional[str], InterviewSession]:
         """
         Requests progressive hint for current question:
           Level 1: Conceptual nudge / direction.
           Level 2: Structural approach / data structure.
           Level 3: Pseudocode / solution & edge cases.
-        Monotonically advances hint_level up to 3.
+        Guards against paused or non-active states and monotonically advances
+        hint_level up to 3 without duplicating hint levels in hints_given.
         """
         with self.store.acquire_session_lock(session_id):
             session = self._require_session(session_id)
+
+            if session.state not in self._ACTIVE_HINT_STATES:
+                raise OrchestratorError(
+                    f"Cannot request a hint while session is in non-active state '{session.state}'."
+                )
+
             current_turn = session.current_turn
             current_q = self._get_active_question(session)
 
@@ -538,10 +554,8 @@ class InterviewOrchestrator:
                 raise OrchestratorError("No active question or turn to request a hint for.")
 
             available_hints = current_q.hints or []
-
-            # Monotonically increment level up to 3
-            next_level = min(current_turn.hint_level + 1, 3)
-            current_turn.hint_level = next_level
+            prev_level = current_turn.hint_level
+            next_level = min(prev_level + 1, 3)
 
             if available_hints and next_level <= len(available_hints):
                 hint_text = available_hints[next_level - 1]
@@ -550,15 +564,29 @@ class InterviewOrchestrator:
             else:
                 hint_text = "Think about the problem's inputs, expected outputs, and any natural invariants."
 
-            self.store.save_session(session)
-            self.store.publish_event(session_id, {
-                "event_type": "hint_revealed",
-                "data": {
-                    "question_id": current_q.id,
-                    "hint_level": next_level,
-                    "hint_text": hint_text,
-                }
-            })
+            notes = dict(current_turn.evaluation_notes or {})
+            hints_given = list(notes.get("hints_given") or [])
+            hint_levels = list(notes.get("hint_levels_given") or [])
+
+            if next_level > prev_level and next_level not in hint_levels:
+                current_turn.hint_level = next_level
+                hint_levels.append(next_level)
+                if hint_text not in hints_given:
+                    hints_given.append(hint_text)
+                notes["hints_given"] = hints_given
+                notes["hint_levels_given"] = hint_levels
+                current_turn.evaluation_notes = notes
+
+                self.store.save_session(session)
+                self.store.publish_event(session_id, {
+                    "event_type": "hint_revealed",
+                    "data": {
+                        "question_id": current_q.id,
+                        "hint_level": next_level,
+                        "hint_text": hint_text,
+                        "hints_given": hints_given,
+                    }
+                })
 
             return hint_text, session
 

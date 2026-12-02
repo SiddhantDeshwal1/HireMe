@@ -1,36 +1,57 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   AlertTriangle,
+  Bot,
   CheckCircle2,
+  ClipboardPaste,
   Columns,
   Download,
   Edit3,
   Eye,
   FileText,
+  FolderOpen,
   Layers,
+  Loader2,
   Sparkles,
+  Trash2,
+  UploadCloud,
 } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { Button } from '@/components/ui/button';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ResumeAnalyzerChat } from '@/components/resumes/ResumeAnalyzerChat';
+import {
+  deleteLibraryResume,
+  downloadResumeVersion,
+  fetchResumeLibrary,
+  pasteLibraryResume,
   prepareResume,
   saveResumeVersion,
-  downloadResumeVersion,
+  uploadLibraryResume,
   type DiagnosticIssue,
   type DiagnosticReports,
+  type LibraryResume,
   type ResumePreparation,
   type ResumeVersion,
 } from '@/lib/resumes';
 
+type StudioTab = 'analyzer' | 'library' | 'tailor';
 type ViewMode = 'diff' | 'preview' | 'editor';
 
 function isDiagnosticReports(
-  diagnostics: DiagnosticReports | DiagnosticIssue[]
+  diagnostics: DiagnosticReports | DiagnosticIssue[],
 ): diagnostics is DiagnosticReports {
   return diagnostics !== null && !Array.isArray(diagnostics) && 'document_readability' in diagnostics;
 }
@@ -100,25 +121,24 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
     }
   }
 
-  const reports: DiagnosticReports | null = result && isDiagnosticReports(result.diagnostics)
-    ? result.diagnostics
-    : null;
+  const reports: DiagnosticReports | null =
+    result && isDiagnosticReports(result.diagnostics) ? result.diagnostics : null;
 
   const coverageMetric = result?.hireme_resume_coverage;
   const coveragePct = coverageMetric
     ? coverageMetric.percentage
     : reports && typeof reports.requirement_coverage.hireme_resume_coverage === 'object'
-    ? reports.requirement_coverage.hireme_resume_coverage.percentage
-    : result
-    ? Math.round(
-        (result.coverage.present.length /
-          (result.coverage.present.length +
-            result.coverage.omitted.length +
-            result.coverage.unconfirmed.length +
-            result.coverage.missing.length || 1)) *
-          100
-      )
-    : 0;
+      ? reports.requirement_coverage.hireme_resume_coverage.percentage
+      : result
+        ? Math.round(
+            (result.coverage.present.length /
+              (result.coverage.present.length +
+                result.coverage.omitted.length +
+                result.coverage.unconfirmed.length +
+                result.coverage.missing.length || 1)) *
+              100,
+          )
+        : 0;
 
   return (
     <div className="space-y-8">
@@ -152,7 +172,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
         )}
         {loading && (
           <p role="status" className="text-sm text-muted-foreground animate-pulse">
-            Comparing your saved resume and confirmed career facts…
+            Comparing your saved resume against the listing requirements…
           </p>
         )}
       </form>
@@ -164,7 +184,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-border pb-3">
               <div>
                 <h2 id="diagnostics-heading" className="text-xl font-semibold tracking-tight">
-                  Diagnostics & Assessment for {result.jobTitle}
+                  Diagnostics &amp; Assessment for {result.jobTitle}
                 </h2>
                 <p className="text-xs text-muted-foreground">
                   Conservative, verifiable analysis across readability, requirement coverage, and writing quality.
@@ -273,7 +293,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                     <strong className="text-foreground">{result.coverage.omitted.length} skills</strong>
                   </div>
                   <div className="flex justify-between py-0.5 border-b border-border/50">
-                    <span className="text-amber-600 dark:text-amber-400 font-medium">Unconfirmed (Cat. 3):</span>
+                    <span className="text-amber-600 dark:text-amber-400 font-medium">Unconfirmed:</span>
                     <strong className="text-foreground">{result.coverage.unconfirmed.length} skills</strong>
                   </div>
                   <div className="flex justify-between py-0.5">
@@ -303,7 +323,9 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                     <h3 className="font-semibold text-sm">3. Writing Quality</h3>
                   </div>
                   <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
-                    {reports?.writing_quality.word_count ?? result.originalResumeText.split(/\s+/).filter(Boolean).length} words
+                    {reports?.writing_quality.word_count ??
+                      result.originalResumeText.split(/\s+/).filter(Boolean).length}{' '}
+                    words
                   </span>
                 </div>
 
@@ -359,7 +381,6 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
               </div>
             </div>
 
-            {/* Flat issues fallback for compatibility */}
             {Array.isArray(result.diagnostics) && result.diagnostics.length > 0 && (
               <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                 {result.diagnostics.map((item) => (
@@ -377,9 +398,21 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {(
                 [
-                  ['present', 'Already in your resume', 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400'],
-                  ['omitted', 'Confirmed experience to add', 'border-blue-500/30 bg-blue-500/5 text-blue-700 dark:text-blue-400'],
-                  ['unconfirmed', 'Confirm in Career Profile', 'border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400'],
+                  [
+                    'present',
+                    'Already in your resume',
+                    'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400',
+                  ],
+                  [
+                    'omitted',
+                    'Confirmed experience to add',
+                    'border-blue-500/30 bg-blue-500/5 text-blue-700 dark:text-blue-400',
+                  ],
+                  [
+                    'unconfirmed',
+                    'Needs confirmation',
+                    'border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400',
+                  ],
                   ['missing', 'No evidence saved yet', 'border-border bg-card text-muted-foreground'],
                 ] as const
               ).map(([key, label, style]) => (
@@ -393,8 +426,8 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
             </div>
             <p className="text-xs text-muted-foreground">
               Missing evidence is not a judgment about your abilities.{' '}
-              <Link href="/career" className="text-primary underline">
-                Add or confirm career facts
+              <Link href="/profile" className="text-primary underline">
+                Update your profile skills and projects
               </Link>{' '}
               to improve the comparison.
             </p>
@@ -455,31 +488,28 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
               </div>
             </div>
 
-            {/* Mode 1: Side-by-Side Diff Additions */}
             {viewMode === 'diff' && (
               <div className="space-y-4">
                 <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-                  Compare your saved baseline resume against confirmed career facts matched to this job. Additions are source-backed from your Career Library.
+                  Compare your saved baseline resume against matched experience highlights for this job.
                 </div>
 
                 <div className="grid gap-4 lg:grid-cols-2">
-                  {/* Left Column: Original Saved Resume */}
                   <div className="flex flex-col rounded-xl border border-border bg-card p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-border pb-2">
                       <h3 className="font-semibold text-sm">Original Saved Resume</h3>
                       <span className="text-xs text-muted-foreground">Baseline Reference</span>
                     </div>
                     <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-muted-foreground max-h-[600px] overflow-y-auto">
-                      {result.originalResumeText || 'No saved resume text available. Upload or paste one in Profile.'}
+                      {result.originalResumeText || 'No saved resume text available. Upload or paste one in My Resumes.'}
                     </pre>
                   </div>
 
-                  {/* Right Column: Additions from Confirmed Facts */}
                   <div className="flex flex-col rounded-xl border border-border bg-card p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-border pb-2">
-                      <h3 className="font-semibold text-sm">Targeted Additions from Career Library</h3>
+                      <h3 className="font-semibold text-sm">Targeted Additions</h3>
                       <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        {result.selectedFacts.length} Confirmed {result.selectedFacts.length === 1 ? 'Fact' : 'Facts'} Matched
+                        {result.selectedFacts.length} Matched {result.selectedFacts.length === 1 ? 'Highlight' : 'Highlights'}
                       </span>
                     </div>
 
@@ -493,7 +523,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                             <div className="flex items-start justify-between gap-2">
                               <h4 className="font-medium text-sm text-foreground">{fact.title}</h4>
                               <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                + Confirmed {fact.kind}
+                                + {fact.kind}
                               </span>
                             </div>
                             <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground/90">
@@ -504,14 +534,13 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                                 Matched skills:{' '}
                                 <strong className="text-foreground">{fact.matchedSkills.join(', ')}</strong>
                               </span>
-                              <span className="font-mono text-[10px]">Fact ID: {fact.factId}</span>
+                              <span className="font-mono text-[10px]">ID: {fact.factId}</span>
                             </div>
                           </article>
                         ))
                       ) : (
                         <p className="p-4 text-center text-xs text-muted-foreground">
-                          No confirmed career facts matched the extracted skills for this job. You can add relevant
-                          experience to your Career Library.
+                          No additional saved highlights matched this listing. Use the Worksheet Editor to refine your draft directly.
                         </p>
                       )}
 
@@ -522,7 +551,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                           onClick={() => setViewMode('editor')}
                           className="w-full text-xs"
                         >
-                          Open in Worksheet Editor to Merge & Refine
+                          Open in Worksheet Editor to Merge &amp; Refine
                         </Button>
                       </div>
                     </div>
@@ -531,32 +560,29 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
               </div>
             )}
 
-            {/* Mode 2: Single-Column Template Preview */}
             {viewMode === 'preview' && (
               <div className="space-y-4">
                 <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground flex items-center justify-between">
                   <span>
-                    Content preview based on your saved resume and confirmed career facts. Review the exported file before submitting.
+                    Content preview based on your saved resume and matched experience. Review the exported file before submitting.
                   </span>
                   <span className="font-medium text-foreground">Single-Column Standard</span>
                 </div>
 
                 <div className="mx-auto max-w-3xl rounded-xl border border-border bg-card p-8 sm:p-12 shadow-sm font-sans space-y-6">
-                  {/* Resume Header */}
                   <div className="border-b border-border pb-4 text-center space-y-1.5">
                     <h3 className="text-2xl font-bold tracking-tight">Candidate Resume</h3>
                     <p className="text-xs text-muted-foreground">
-                      Target Role: <span className="font-semibold text-foreground">{result.jobTitle}</span> · Career facts selected for your review
+                      Target Role: <span className="font-semibold text-foreground">{result.jobTitle}</span>
                     </p>
                     {reports?.document_readability.email_detected && (
                       <p className="text-xs text-primary font-mono">Contact: Email detected in saved text</p>
                     )}
                   </div>
 
-                  {/* Section: Technical Skills Summary */}
                   <div className="space-y-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b border-border/60 pb-1">
-                      Technical Skills & Competencies
+                      Technical Skills &amp; Competencies
                     </h4>
                     <div className="text-xs space-y-1">
                       <p>
@@ -566,7 +592,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                         </span>
                       </p>
                       <p>
-                        <strong className="text-foreground">Confirmed Library Skills (Added): </strong>
+                        <strong className="text-foreground">Additional Matched Skills: </strong>
                         <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                           {result.coverage.omitted.join(', ') || 'None added'}
                         </span>
@@ -574,11 +600,10 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                     </div>
                   </div>
 
-                  {/* Section: Relevant Selected Experience & Projects */}
                   {result.selectedFacts.length > 0 && (
                     <div className="space-y-3">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b border-border/60 pb-1">
-                        Targeted Experience & Confirmed Projects
+                        Targeted Experience &amp; Projects
                       </h4>
                       <div className="space-y-4">
                         {result.selectedFacts.map((fact) => (
@@ -601,10 +626,9 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                     </div>
                   )}
 
-                  {/* Section: Saved Resume Text */}
                   <div className="space-y-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b border-border/60 pb-1">
-                      Resume Text & Experience
+                      Resume Text &amp; Experience
                     </h4>
                     <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-muted-foreground">
                       {result.originalResumeText || 'No baseline resume text saved.'}
@@ -614,7 +638,6 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
               </div>
             )}
 
-            {/* Mode 3: Worksheet Editor */}
             {viewMode === 'editor' && (
               <section className="space-y-4 rounded-xl border border-border bg-card p-5">
                 <div>
@@ -662,22 +685,49 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                   </label>
 
                   <div className="flex flex-wrap items-center gap-3">
-                    <label htmlFor="resume-template" className="text-xs font-medium">Export layout</label>
-                    <select id="resume-template" value={template} onChange={event => { setTemplate(event.target.value as 'classic' | 'compact'); setSavedVersion(null); }} className="min-h-10 rounded-md border border-input bg-background px-3 text-sm">
-                      <option value="classic">Classic</option><option value="compact">Compact</option>
+                    <label htmlFor="resume-template" className="text-xs font-medium">
+                      Export layout
+                    </label>
+                    <select
+                      id="resume-template"
+                      value={template}
+                      onChange={(event) => {
+                        setTemplate(event.target.value as 'classic' | 'compact');
+                        setSavedVersion(null);
+                      }}
+                      className="min-h-10 rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="classic">Classic</option>
+                      <option value="compact">Compact</option>
                     </select>
-                    <Button disabled={!reviewed || !draft.trim() || saving} onClick={() => void saveVersion()} className="gap-2 text-xs">
-                      <Download className="size-3.5" />{saving ? 'Saving…' : 'Save reviewed version'}
+                    <Button
+                      disabled={!reviewed || !draft.trim() || saving}
+                      onClick={() => void saveVersion()}
+                      className="gap-2 text-xs"
+                    >
+                      <Download className="size-3.5" />
+                      {saving ? 'Saving…' : 'Save reviewed version'}
                     </Button>
                   </div>
-                  {savedVersion && <div className="space-y-2 rounded-lg border border-border p-3 text-xs">
-                    <p role="status">Saved version {savedVersion.id}. This text is frozen for your application record.</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" onClick={() => void exportVersion('pdf')}>Download PDF</Button>
-                      <Button variant="outline" onClick={() => void exportVersion('docx')}>Download DOCX</Button>
+                  {savedVersion && (
+                    <div className="space-y-2 rounded-lg border border-border p-3 text-xs">
+                      <p role="status">
+                        Saved version {savedVersion.id}. This text is frozen for your application record.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => void exportVersion('pdf')}>
+                          Download PDF
+                        </Button>
+                        <Button variant="outline" onClick={() => void exportVersion('docx')}>
+                          Download DOCX
+                        </Button>
+                      </div>
+                      <p>
+                        Use this version ID when recording an application:{' '}
+                        <code className="select-all">{savedVersion.id}</code>
+                      </p>
                     </div>
-                    <p>Use this version ID when recording an application: <code className="select-all">{savedVersion.id}</code></p>
-                  </div>}
+                  )}
                 </div>
 
                 <ul className="list-disc space-y-1.5 pl-5 text-[11px] text-muted-foreground pt-3 border-t border-border">
@@ -694,55 +744,609 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
   );
 }
 
-function ResumeContent() {
+function MyResumesManager({
+  resumes,
+  loading,
+  onLibraryUpdated,
+  onAnalyzeResume,
+  onPreviewResume,
+}: {
+  resumes: LibraryResume[];
+  loading: boolean;
+  onLibraryUpdated: () => Promise<void>;
+  onAnalyzeResume: (resume: LibraryResume) => void;
+  onPreviewResume: (resume: LibraryResume) => void;
+}) {
+  const [mode, setMode] = useState<'upload' | 'paste'>('upload');
+  const [pasteName, setPasteName] = useState('');
+  const [pasteText, setPasteText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function handleFileUpload(file: File | null) {
+    if (!file) return;
+    setBusy(true);
+    setError('');
+    setStatusMessage('');
+    try {
+      const saved = await uploadLibraryResume(file);
+      await onLibraryUpdated();
+      setStatusMessage(`Added "${saved.fileName}" (${saved.extractedSkills.length} skills extracted).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not upload that resume.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePasteSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pasteText.trim()) return;
+    setBusy(true);
+    setError('');
+    setStatusMessage('');
+    try {
+      const saved = await pasteLibraryResume({
+        resumeText: pasteText,
+        fileName: pasteName.trim() || 'pasted_resume.txt',
+      });
+      setPasteName('');
+      setPasteText('');
+      await onLibraryUpdated();
+      setStatusMessage(`Saved "${saved.fileName}" (${saved.extractedSkills.length} skills extracted).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not parse and save pasted resume.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete(resume: LibraryResume) {
+    setDeletingId(resume.id);
+    setError('');
+    setStatusMessage('');
+    try {
+      await deleteLibraryResume(resume.id);
+      await onLibraryUpdated();
+      setStatusMessage(`Removed "${resume.fileName}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove that resume.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Add Resume Card */}
+      <section className="rounded-xl border border-border bg-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">Add a resume to your library</h2>
+            <p className="text-xs text-muted-foreground">
+              Upload a PDF or UTF-8 TXT file, or paste your resume text. Resumes added during onboarding or in Settings appear here automatically.
+            </p>
+          </div>
+          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setMode('upload')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                mode === 'upload' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <UploadCloud className="size-3.5" />
+              Upload file
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('paste')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                mode === 'paste' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <ClipboardPaste className="size-3.5" />
+              Paste text
+            </button>
+          </div>
+        </div>
+
+        {mode === 'upload' ? (
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-6 text-center transition-colors hover:border-primary hover:bg-primary/10">
+            <UploadCloud className="size-7 text-primary" />
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">
+                {busy ? 'Extracting text and skills…' : 'Choose a PDF or TXT resume'}
+              </p>
+              <p className="text-xs text-muted-foreground">Selectable PDF or UTF-8 TXT, up to 10 MB</p>
+            </div>
+            <input
+              type="file"
+              accept=".pdf,.txt"
+              disabled={busy}
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                void handleFileUpload(file);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        ) : (
+          <form onSubmit={handlePasteSubmit} className="space-y-3">
+            <div>
+              <label htmlFor="library-paste-name" className="mb-1 block text-xs font-medium">
+                Resume label
+              </label>
+              <input
+                id="library-paste-name"
+                type="text"
+                value={pasteName}
+                onChange={(e) => setPasteName(e.target.value)}
+                placeholder="e.g. Fullstack_Resume_2026.txt"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="library-paste-text" className="mb-1 block text-xs font-medium">
+                Resume text
+              </label>
+              <textarea
+                id="library-paste-text"
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                rows={7}
+                required
+                placeholder="Paste your plain-text or markdown resume here…"
+                className="w-full rounded-md border border-input bg-background p-3 font-mono text-xs"
+              />
+            </div>
+            <Button type="submit" disabled={busy || !pasteText.trim()} className="gap-2">
+              <ClipboardPaste className="size-4" />
+              {busy ? 'Saving…' : 'Save & extract skills'}
+            </Button>
+          </form>
+        )}
+
+        {statusMessage && (
+          <p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+            {statusMessage}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+            {error}
+          </p>
+        )}
+      </section>
+
+      {/* Saved Resumes List */}
+      <section className="space-y-3" aria-labelledby="saved-resumes-heading">
+        <div className="flex items-center justify-between">
+          <h2 id="saved-resumes-heading" className="text-lg font-semibold">
+            Saved resumes ({resumes.length})
+          </h2>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            <span>Loading your resume library…</span>
+          </div>
+        ) : resumes.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">
+            You haven&apos;t uploaded a resume yet. Upload a PDF/TXT or paste your resume above to unlock ResumeLens AI audits and job tailoring.
+          </div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {resumes.map((resume) => (
+              <article
+                key={resume.id}
+                className="flex flex-col justify-between rounded-xl border border-border bg-card p-5 space-y-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <FileText className="size-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-semibold text-foreground">{resume.fileName}</h3>
+                        <p className="text-xs text-muted-foreground">
+                          {resume.extractedSkills.length} extracted skills ·{' '}
+                          {resume.resumeText.split(/\s+/).filter(Boolean).length} words
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {(resume.isPrimary || resume.source === 'onboarding' || resume.source === 'profile') && (
+                        <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                          {resume.source === 'onboarding' ? 'Onboarding' : 'Primary'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {resume.extractedSkills.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {resume.extractedSkills.slice(0, 10).map((skill) => (
+                        <span
+                          key={skill}
+                          className="rounded-md border border-border bg-secondary/50 px-2 py-0.5 text-[11px] font-medium text-foreground"
+                        >
+                          {skill}
+                        </span>
+                      ))}
+                      {resume.extractedSkills.length > 10 && (
+                        <span className="px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                          +{resume.extractedSkills.length - 10} more
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {resume.resumeText && (
+                    <p className="line-clamp-3 rounded-lg bg-muted/40 p-2.5 font-mono text-[11px] text-muted-foreground">
+                      {resume.resumeText}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => onAnalyzeResume(resume)}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Bot className="size-3.5" />
+                      Audit with ResumeLens AI
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onPreviewResume(resume)}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Eye className="size-3.5" />
+                      Preview
+                    </Button>
+                  </div>
+
+                  {resume.id !== 'profile-primary' && resume.id !== 'profile' && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={deletingId === resume.id}
+                      onClick={() => void handleDelete(resume)}
+                      className="gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                      {deletingId === resume.id ? 'Removing…' : 'Delete'}
+                    </Button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ResumeStudioContent() {
   const params = useSearchParams();
   const { currentUser, isHydrated, openAuthModal } = usePreferences();
   const initialJobId = params.get('jobId') || '';
 
+  const [activeTab, setActiveTab] = useState<StudioTab>(initialJobId ? 'tailor' : 'analyzer');
+  const [resumes, setResumes] = useState<LibraryResume[]>([]);
+  const [loadingResumes, setLoadingResumes] = useState(true);
+  const [libraryError, setLibraryError] = useState('');
+  const [preselectedForChat, setPreselectedForChat] = useState<LibraryResume | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<LibraryResume | null>(null);
+
+  useEffect(() => {
+    if (initialJobId) {
+      setActiveTab('tailor');
+    }
+  }, [initialJobId]);
+
+  const loadLibrary = useCallback(async (signal?: AbortSignal) => {
+    if (!currentUser) {
+      setResumes([]);
+      setLoadingResumes(false);
+      return;
+    }
+    setLoadingResumes(true);
+    setLibraryError('');
+    try {
+      const list = await fetchResumeLibrary(signal);
+      if (!signal?.aborted) setResumes(list);
+    } catch (err) {
+      if (!signal?.aborted) {
+        setLibraryError(err instanceof Error ? err.message : 'Could not load your saved resumes.');
+      }
+    } finally {
+      if (!signal?.aborted) setLoadingResumes(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadLibrary(controller.signal);
+    return () => controller.abort();
+  }, [loadLibrary]);
+
+  const primaryResume =
+    resumes.find((r) => r.isPrimary || r.source === 'onboarding' || r.source === 'profile') ?? resumes[0] ?? null;
+
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-      <header className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Resume preparation</h1>
-        <p className="text-sm text-muted-foreground">
-          Bring relevant experience into view without inventing skills or rewriting your history.
-        </p>
+    <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      {/* Page Header */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
+            <Sparkles className="size-4" aria-hidden="true" />
+            <span>Resume Studio</span>
+          </div>
+          <h1 className="text-3xl font-semibold tracking-tight">
+            Audit, manage, and tailor your resumes
+          </h1>
+          <p className="max-w-2xl text-sm text-muted-foreground">
+            Review your startup resume, run interactive gap audits against target roles or job descriptions with ResumeLens AI, and prepare tailored exports.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <Link href="/explore" className="text-primary underline underline-offset-4">
+            Browse jobs
+          </Link>
+          <Link href="/profile" className="text-primary underline underline-offset-4">
+            Account &amp; Settings
+          </Link>
+        </div>
       </header>
 
-      <div className="flex flex-wrap gap-4 text-sm">
-        <Link href="/explore" className="text-primary underline">
-          Browse jobs
-        </Link>
-        <Link href="/profile" className="text-primary underline">
-          Upload a resume
-        </Link>
-        <Link href="/career" className="text-primary underline">
-          Career Profile
-        </Link>
-      </div>
-
       {!isHydrated ? (
-        <p role="status">Loading account…</p>
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading account…
+        </p>
       ) : !currentUser ? (
         <div className="space-y-3 rounded-xl border border-border bg-card p-6">
+          <h2 className="text-lg font-semibold">Sign in to open Resume Studio</h2>
           <p className="text-sm text-muted-foreground">
-            Sign in to prepare content from your private career facts.
+            Access your uploaded resumes, run ResumeLens AI audits, and export job-tailored drafts.
           </p>
           <Button onClick={openAuthModal}>Sign in</Button>
         </div>
       ) : (
-        <ResumeWorkspace
-          key={`${currentUser.username}:${initialJobId}`}
-          initialJobId={initialJobId}
-        />
+        <div className="space-y-6">
+          {/* Active Resume Summary Strip */}
+          <section
+            aria-label="Active resume summary"
+            className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            {loadingResumes ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" />
+                <span>Syncing your resumes…</span>
+              </div>
+            ) : primaryResume ? (
+              <>
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+                    <FileText className="size-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-foreground">
+                        {primaryResume.fileName}
+                      </span>
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                        {resumes.length === 1 ? 'Active Resume' : `${resumes.length} Resumes Saved`}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {primaryResume.extractedSkills.length} extracted skills
+                      {primaryResume.inferredSeniority ? ` · ${primaryResume.inferredSeniority} level` : ''}
+                      {primaryResume.experienceYears !== null && primaryResume.experienceYears !== undefined
+                        ? ` · ${primaryResume.experienceYears}+ yrs exp`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPreviewTarget(primaryResume)}
+                    className="gap-1.5 text-xs"
+                  >
+                    <Eye className="size-3.5" />
+                    Preview
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveTab('library')}
+                    className="gap-1.5 text-xs"
+                  >
+                    <FolderOpen className="size-3.5" />
+                    My Resumes ({resumes.length})
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="flex w-full flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground">
+                  No resume uploaded yet. Add one in My Resumes or directly inside ResumeLens AI.
+                </p>
+                <Button type="button" size="sm" onClick={() => setActiveTab('library')}>
+                  Upload or paste resume
+                </Button>
+              </div>
+            )}
+          </section>
+
+          {libraryError && (
+            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs text-destructive">
+              {libraryError}
+            </p>
+          )}
+
+          {/* Unified Studio Tab Switcher */}
+          <div
+            role="tablist"
+            aria-label="Resume Studio sections"
+            className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-muted/40 p-1.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'analyzer'}
+              onClick={() => setActiveTab('analyzer')}
+              className={`flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+                activeTab === 'analyzer'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Bot className="size-4 text-primary" />
+              <span>ResumeLens AI</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'library'}
+              onClick={() => setActiveTab('library')}
+              className={`flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+                activeTab === 'library'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <FolderOpen className="size-4 text-primary" />
+              <span>My Resumes ({resumes.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'tailor'}
+              onClick={() => setActiveTab('tailor')}
+              className={`flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+                activeTab === 'tailor'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Layers className="size-4 text-primary" />
+              <span>Tailor &amp; Export</span>
+            </button>
+          </div>
+
+          {/* Tab Panels */}
+          {activeTab === 'analyzer' && (
+            <ResumeAnalyzerChat
+              resumes={resumes}
+              loadingResumes={loadingResumes}
+              preselectedResume={preselectedForChat}
+              onClearPreselected={() => setPreselectedForChat(null)}
+              onLibraryUpdated={() => loadLibrary()}
+            />
+          )}
+
+          {activeTab === 'library' && (
+            <MyResumesManager
+              resumes={resumes}
+              loading={loadingResumes}
+              onLibraryUpdated={() => loadLibrary()}
+              onAnalyzeResume={(resume) => {
+                setPreselectedForChat(resume);
+                setActiveTab('analyzer');
+              }}
+              onPreviewResume={(resume) => setPreviewTarget(resume)}
+            />
+          )}
+
+          {activeTab === 'tailor' && (
+            <ResumeWorkspace
+              key={`${currentUser.username}:${initialJobId}`}
+              initialJobId={initialJobId}
+            />
+          )}
+        </div>
       )}
+
+      {/* Resume Preview Dialog */}
+      <Dialog open={Boolean(previewTarget)} onOpenChange={(open) => { if (!open) setPreviewTarget(null); }}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{previewTarget?.fileName ?? 'Resume Preview'}</DialogTitle>
+            <DialogDescription>
+              {previewTarget
+                ? `${previewTarget.extractedSkills.length} extracted skills · ${previewTarget.resumeText.split(/\s+/).filter(Boolean).length} words`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+
+          {previewTarget && (
+            <div className="space-y-4">
+              {previewTarget.extractedSkills.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {previewTarget.extractedSkills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="rounded-md border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium text-foreground"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <pre className="max-h-[55vh] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted/30 p-4 font-sans text-xs leading-relaxed text-foreground">
+                {previewTarget.resumeText || 'No extracted text available for this resume.'}
+              </pre>
+            </div>
+          )}
+
+          <DialogFooter showCloseButton>
+            {previewTarget && (
+              <Button
+                type="button"
+                onClick={() => {
+                  const target = previewTarget;
+                  setPreviewTarget(null);
+                  setPreselectedForChat(target);
+                  setActiveTab('analyzer');
+                }}
+                className="gap-1.5"
+              >
+                <Bot className="size-4" />
+                Audit with ResumeLens AI
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }
 
 export default function ResumesPage() {
   return (
-    <Suspense fallback={<p role="status" className="p-8">Loading resume workspace…</p>}>
-      <ResumeContent />
+    <Suspense fallback={<p role="status" className="p-8">Loading Resume Studio…</p>}>
+      <ResumeStudioContent />
     </Suspense>
   );
 }

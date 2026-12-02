@@ -1,13 +1,33 @@
 #!/usr/bin/env bash
 
 # ==============================================================================
-# HireMe — Unified Development Starter Script
+# HireMe — Unified Starter Script
 # ==============================================================================
 # Sets up Python virtualenv, installs dependencies, launches the FastAPI
-# backend (port 8000), and starts the Next.js frontend (port 3000).
+# backend (port 8000), builds Next.js for instant route switches (or runs
+# `next dev` when --dev is passed), and starts the frontend (port 3000).
 # ==============================================================================
 
 set -eo pipefail
+
+DEV_MODE=0
+for arg in "$@"; do
+    case "$arg" in
+        --dev)
+            DEV_MODE=1
+            ;;
+        --help|-h)
+            echo "Usage: ./start.sh [--dev]"
+            echo "  (default)  Build Next.js production bundle and run 'next start' for instant route transitions"
+            echo "  --dev      Run 'next dev' with HMR for active frontend development"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg (supported: --dev, --help)" >&2
+            exit 1
+            ;;
+    esac
+done
 
 # ANSI Color Codes
 CYAN='\033[0;36m'
@@ -79,7 +99,7 @@ source "$VENV_DIR/bin/activate"
 
 echo -e "${CYAN}📦 Verifying backend Python requirements...${NC}"
 pip install -q -r "$BACKEND_DIR/requirements.txt"
-mkdir -p "$BACKEND_DIR/media/logos" "$BACKEND_DIR/media/interview_audio"
+mkdir -p "$BACKEND_DIR/media/logos" "$BACKEND_DIR/media/interview_audio" "$FRONTEND_DIR/public/logos"
 SANDBOX_INFO="restricted subprocess"
 if command -v bwrap &>/dev/null; then
     SANDBOX_INFO="bubblewrap (bwrap)"
@@ -150,7 +170,11 @@ trap cleanup SIGINT SIGTERM EXIT
 echo -e "\n${CYAN}🚀 Starting FastAPI backend on http://localhost:8000 ...${NC}"
 (
     cd "$BACKEND_DIR"
-    exec uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    if [ "$DEV_MODE" -eq 1 ]; then
+        exec uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    else
+        exec uvicorn main:app --host 0.0.0.0 --port 8000
+    fi
 ) &
 BACKEND_PID=$!
 
@@ -176,12 +200,26 @@ fi
 
 # ── 7. Launch Frontend (Next.js on port 3000) ─────────────────────────────────
 
-echo -e "${CYAN}🚀 Starting Next.js frontend on http://localhost:3000 ...${NC}"
-(
-    cd "$FRONTEND_DIR"
-    exec $PACKAGE_MGR run dev
-) &
-FRONTEND_PID=$!
+if [ "$DEV_MODE" -eq 1 ]; then
+    echo -e "${CYAN}🚀 Starting Next.js frontend in --dev mode (HMR) on http://localhost:3000 ...${NC}"
+    (
+        cd "$FRONTEND_DIR"
+        exec $PACKAGE_MGR run dev
+    ) &
+    FRONTEND_PID=$!
+else
+    echo -e "${CYAN}🏗️  Building Next.js production bundle for instant route transitions...${NC}"
+    (
+        cd "$FRONTEND_DIR"
+        $PACKAGE_MGR run build
+    )
+    echo -e "${CYAN}🚀 Starting Next.js production server on http://localhost:3000 ...${NC}"
+    (
+        cd "$FRONTEND_DIR"
+        exec $PACKAGE_MGR run start
+    ) &
+    FRONTEND_PID=$!
+fi
 
 echo -e "\n${GREEN}${BOLD}==========================================================================="
 echo -e "  HireMe is now running!"

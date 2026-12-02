@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import sqlite3
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
@@ -121,11 +122,29 @@ def _cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
 
 # ── Helper for Starter Code & Links ──────────────────────────────────────────
 
-def _lc_link(slug: str, label: str, difficulty: str) -> List[Dict[str, Any]]:
+def _extract_lc_number(label: str) -> Optional[int]:
+    match = re.search(r"(?:LeetCode\s+|#)(\d+)", label or "")
+    return int(match.group(1)) if match else None
+
+
+def _extract_lc_slug(url: str) -> Optional[str]:
+    match = re.search(r"leetcode\.com/problems/([a-z0-9-]+)", url or "", re.IGNORECASE)
+    return match.group(1).lower() if match else None
+
+
+def _lc_link(
+    slug: str,
+    label: str,
+    difficulty: str,
+    problem_number: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    num = problem_number if problem_number is not None else _extract_lc_number(label)
     return [
         {
             "destination_name": "LeetCode",
             "canonical_url": f"https://leetcode.com/problems/{slug}/",
+            "problem_number": num,
+            "slug": slug,
             "difficulty": difficulty,
             "attribution_label": f"{label} (Post-evaluation practice only)",
             "post_evaluation_only": True,
@@ -2020,11 +2039,28 @@ def get_harness_spec(problem_id: str) -> Optional[Dict[str, Any]]:
     return copy.deepcopy(prob.get("harness_spec"))
 
 
+def _ensure_practice_links_metadata(problem: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensure canonical_practice_links include parsed problem_number and slug."""
+    links = problem.get("canonical_practice_links")
+    if not links and problem.get("problem_id") in _CATALOG_BY_ID:
+        links = copy.deepcopy(_CATALOG_BY_ID[problem["problem_id"]].get("canonical_practice_links", []))
+        problem["canonical_practice_links"] = links
+    if isinstance(links, list):
+        for lnk in links:
+            if not isinstance(lnk, dict):
+                continue
+            if lnk.get("problem_number") is None:
+                lnk["problem_number"] = _extract_lc_number(lnk.get("attribution_label", ""))
+            if not lnk.get("slug") and lnk.get("canonical_url"):
+                lnk["slug"] = _extract_lc_slug(lnk["canonical_url"])
+    return problem
+
+
 def _strip_hidden_and_internal(problem: Dict[str, Any], include_hidden_tests: bool = False) -> Dict[str, Any]:
     out = copy.deepcopy(problem)
     if not include_hidden_tests:
         out["hidden_tests"] = []
-    return out
+    return _ensure_practice_links_metadata(out)
 
 
 def seed_dsa_catalog(conn: Optional[sqlite3.Connection] = None) -> Dict[str, int]:
@@ -2087,11 +2123,28 @@ def _normalize_difficulty_selector(diff: str) -> str:
     return d
 
 
+_ROLE_TOPIC_HINTS: Dict[str, List[str]] = {
+    "backend": ["Linked List/Design", "Heaps/Priority Queue", "Graphs", "Intervals", "Arrays & Hashing"],
+    "systems": ["Linked List/Design", "Graphs", "Heaps/Priority Queue", "Binary Search"],
+    "distributed": ["Linked List/Design", "Graphs", "Heaps/Priority Queue", "Intervals"],
+    "infra": ["Graphs", "Intervals", "Linked List/Design", "Heaps/Priority Queue"],
+    "platform": ["Linked List/Design", "Intervals", "Graphs", "Arrays & Hashing"],
+    "frontend": ["Trees", "Stack", "Sliding Window", "Two Pointers", "Arrays & Hashing"],
+    "ui": ["Trees", "Stack", "Sliding Window", "Arrays & Hashing"],
+    "fullstack": ["Arrays & Hashing", "Trees", "Graphs", "Linked List/Design"],
+    "ml": ["Dynamic Programming", "Graphs", "Heaps/Priority Queue", "Binary Search"],
+    "ai": ["Dynamic Programming", "Graphs", "Trees", "Binary Search"],
+    "data": ["Heaps/Priority Queue", "Arrays & Hashing", "Graphs", "Intervals"],
+}
+
+
 def get_problem_for_interview(
     problem_id_or_difficulty_or_tags: Optional[Union[str, Sequence[str], Dict[str, Any]]] = None,
     *,
     difficulty: Optional[str] = None,
     topic: Optional[str] = None,
+    role_title: Optional[str] = None,
+    competencies: Optional[Sequence[str]] = None,
     role_tags: Optional[Sequence[str]] = None,
     company_pattern_tags: Optional[Sequence[str]] = None,
     exclude_ids: Optional[Iterable[str]] = None,
@@ -2103,19 +2156,42 @@ def get_problem_for_interview(
 
     Accepts a `problem_id`, a difficulty string (`easy`/`medium`/`hard`/
     `realistic`/`stretch`), a topic string, a list of tag strings, or a filter dict.
+    Supports filtering/ranking by `role_title`, `competencies`, `role_tags`,
+    `company_pattern_tags`, and `exclude_ids`.
     Prefers seeded SQLite catalog entries and falls back to the in-memory catalog.
     """
-    excluded = set(exclude_ids or [])
+    excluded = {str(x).strip() for x in (exclude_ids or []) if str(x).strip()}
     target_diff = _normalize_difficulty_selector(difficulty) if difficulty else None
     target_topic = topic.strip().lower() if topic else None
+    effective_role_title = role_title
     tags_set: set[str] = set()
     if role_tags:
-        tags_set.update(t.strip().lower() for t in role_tags)
+        tags_set.update(t.strip().lower() for t in role_tags if str(t).strip())
     if company_pattern_tags:
-        tags_set.update(t.strip().lower() for t in company_pattern_tags)
+        tags_set.update(t.strip().lower() for t in company_pattern_tags if str(t).strip())
+    if competencies:
+        for comp in competencies:
+            c_str = str(comp).strip().lower()
+            if c_str:
+                tags_set.add(c_str)
+                cleaned = re.sub(r"[_/]+", " ", c_str)
+                tags_set.add(cleaned)
+                for tok in re.split(r"[\s,&_-]+", c_str):
+                    if len(tok) >= 2:
+                        tags_set.add(tok)
 
     selector = problem_id_or_difficulty_or_tags
     if isinstance(selector, dict):
+        if selector.get("exclude_ids"):
+            excluded.update(str(x).strip() for x in (selector.get("exclude_ids") or []) if str(x).strip())
+        if selector.get("role_title") and not effective_role_title:
+            effective_role_title = str(selector["role_title"])
+        if selector.get("competencies"):
+            for comp in selector.get("competencies") or []:
+                c_str = str(comp).strip().lower()
+                if c_str:
+                    tags_set.add(c_str)
+                    tags_set.add(re.sub(r"[_/]+", " ", c_str))
         if selector.get("problem_id"):
             selector = selector["problem_id"]
         else:
@@ -2126,40 +2202,55 @@ def get_problem_for_interview(
             for key in ("tags", "role_tags", "company_pattern_tags"):
                 for item in selector.get(key, []) or []:
                     tags_set.add(str(item).strip().lower())
-            if selector.get("exclude_ids"):
-                excluded.update(selector["exclude_ids"])
             selector = None
+
+    role_boost_topics: set[str] = set()
+    if effective_role_title:
+        r_tokens = [tok for tok in re.split(r"[^a-z0-9]+", effective_role_title.lower()) if tok]
+        for tok in r_tokens:
+            if tok in ("junior", "entry", "intern", "grad") and not target_diff:
+                target_diff = "easy"
+            elif tok in ("senior", "staff", "principal", "lead"):
+                tags_set.add(tok)
+            if tok in ("backend", "frontend", "fullstack", "systems", "ml", "ai", "data"):
+                tags_set.add(tok)
+            for hinted_topic in _ROLE_TOPIC_HINTS.get(tok, []):
+                role_boost_topics.add(hinted_topic.lower())
 
     if isinstance(selector, str):
         s_clean = selector.strip()
         s_lower = s_clean.lower()
-        # 1. Exact problem_id match (DB first, then in-memory)
+        # 1. Exact problem_id match (DB first, then in-memory), respecting exclude_ids
         if s_clean in _CATALOG_BY_ID:
-            db_prob = None
-            try:
-                db_prob = interview_db.get_catalog_problem(
-                    s_clean, include_hidden_tests=include_hidden_tests, conn=conn
-                )
-            except Exception:
+            if s_clean not in excluded:
                 db_prob = None
-            if db_prob:
-                if "canonical_practice_links" not in db_prob:
-                    db_prob["canonical_practice_links"] = copy.deepcopy(
-                        _CATALOG_BY_ID[s_clean].get("canonical_practice_links", [])
+                try:
+                    db_prob = interview_db.get_catalog_problem(
+                        s_clean, include_hidden_tests=include_hidden_tests, conn=conn
                     )
-                return db_prob
-            return _strip_hidden_and_internal(_CATALOG_BY_ID[s_clean], include_hidden_tests=include_hidden_tests)
-
-        # 2. Difficulty keyword
-        if s_lower in ("easy", "medium", "hard", "realistic", "stretch"):
-            target_diff = _normalize_difficulty_selector(s_lower)
-        else:
-            # 3. Topic or tag match
-            known_topics = {p["topic"].lower() for p in DSA_CATALOG_PROBLEMS}
-            if s_lower in known_topics:
-                target_topic = s_lower
+                except Exception:
+                    db_prob = None
+                if db_prob:
+                    return _ensure_practice_links_metadata(db_prob)
+                return _strip_hidden_and_internal(_CATALOG_BY_ID[s_clean], include_hidden_tests=include_hidden_tests)
             else:
-                tags_set.add(s_lower)
+                # If requested ID is excluded, fall back to selecting a similar problem
+                base = _CATALOG_BY_ID[s_clean]
+                if not target_topic:
+                    target_topic = base["topic"].lower()
+                if not target_diff:
+                    target_diff = base["difficulty"].lower()
+        else:
+            # 2. Difficulty keyword
+            if s_lower in ("easy", "medium", "hard", "realistic", "stretch"):
+                target_diff = _normalize_difficulty_selector(s_lower)
+            else:
+                # 3. Topic or tag match
+                known_topics = {p["topic"].lower() for p in DSA_CATALOG_PROBLEMS}
+                if s_lower in known_topics:
+                    target_topic = s_lower
+                else:
+                    tags_set.add(s_lower)
     elif isinstance(selector, (list, tuple, set)):
         for item in selector:
             tags_set.add(str(item).strip().lower())
@@ -2178,6 +2269,8 @@ def get_problem_for_interview(
                 score += 1.0
         if target_topic and prob["topic"].lower() == target_topic:
             score += 5.0
+        if role_boost_topics and prob["topic"].lower() in role_boost_topics:
+            score += 1.5
         if tags_set:
             prob_tokens = {
                 prob["topic"].lower(),
@@ -2187,10 +2280,9 @@ def get_problem_for_interview(
             }
             overlap = len(tags_set & prob_tokens)
             score += overlap * 2.5
-            # Partial substring match for flexible tag queries
-            if overlap == 0:
-                blob = " ".join(prob_tokens)
-                score += sum(1.0 for t in tags_set if t in blob)
+            # Partial substring match for flexible tag / competency queries
+            blob = " ".join(prob_tokens)
+            score += sum(0.8 for t in tags_set if t not in prob_tokens and t in blob)
         # Prefer medium difficulty slightly as default realistic pick when no difficulty given
         tie_diff = 0 if prob["difficulty"] == "medium" else 1
         return (-score, tie_diff, prob["problem_id"])

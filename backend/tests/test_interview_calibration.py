@@ -22,8 +22,9 @@ import pytest
 
 from database import create_user, get_connection
 import interview_db
-from applications import INSUFFICIENT_SAMPLE_DISCLAIMER, SAMPLE_SIZE_THRESHOLD
+from applications import SAMPLE_SIZE_THRESHOLD
 import interview_calibration as cal
+from interview_calibration import INSUFFICIENT_SAMPLE_DISCLAIMER
 
 
 def _new_user(prefix: str = "cal_user") -> str:
@@ -266,7 +267,7 @@ def test_calibration_dashboard_exact_math_and_version_drift():
     cand = _new_user("cal_math_cand")
     rev = _new_user("cal_math_rev")
 
-    # Seed 4 pairs with known exact numbers:
+    # 4 base cases with known exact numbers:
     # Pair 1: ai=1.0, human=1.0 -> delta=0.0, within_0.5=True, band match ("Needs foundations")
     # Pair 2: ai=2.0, human=2.5 -> delta=0.5, within_0.5=True, band mismatch ("Developing" vs "Interview-capable")
     # Pair 3: ai=3.0, human=2.2 -> delta=0.8, within_0.5=False, band mismatch ("Interview-capable" vs "Developing")
@@ -294,13 +295,65 @@ def test_calibration_dashboard_exact_math_and_version_drift():
             human_weighted_score=hum_s,
         )
 
-    dash = cal.get_calibration_dashboard()
+    # Below 20 reviews: all aggregate metrics and subgroup MAE/drift alerts must be suppressed
+    dash_small = cal.get_calibration_dashboard()
+    assert dash_small["review_count"] == 4
+    assert dash_small["sample_size_sufficient"] is False
+    assert dash_small["calibration_status"] == "insufficient_sample"
+    assert dash_small["mean_absolute_error"] is None
+    assert dash_small["exact_within_0_5_rate"] is None
+    assert dash_small["within_half_point_rate"] is None
+    assert dash_small["pearson_correlation"] is None
+    assert dash_small["band_agreement_rate"] is None
+    assert dash_small["disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
+    assert "fewer than 20 interview sessions/reviews" in dash_small["disclaimer"]
+    assert {a["code"] for a in dash_small["alerts"]} == {"insufficient_calibration_sample"}
+    for breakdown in (
+        dash_small["by_question_type"],
+        dash_small["by_rubric_version"],
+        dash_small["by_prompt_version"],
+        dash_small["by_evaluator_version"],
+        dash_small["by_version_pair"],
+    ):
+        for stats in breakdown.values():
+            assert stats["sample_size_sufficient"] is False
+            assert stats["calibration_status"] == "insufficient_sample"
+            assert stats["mean_absolute_error"] is None
+            assert stats["exact_within_0_5_rate"] is None
+            assert stats["within_half_point_rate"] is None
+            assert stats["pearson_correlation"] is None
+            assert stats["band_agreement_rate"] is None
 
-    assert dash["review_count"] == 4
+    # Repeat the 4 cases 4 more times -> 20 total reviews (10 dsa, 10 behavioral).
+    # Overall metrics match the exact math, while <20 subgroups remain suppressed.
+    for rep in range(4):
+        for idx, (qtype, rver, pver, ever, ai_s, hum_s) in enumerate(cases):
+            sid, tid, _ = _seed_session_turn_eval(
+                cand,
+                session_id=f"sess_cal_r{rep}_{idx}_{uuid.uuid4().hex[:6]}",
+                question_type=qtype,
+                weighted_score=ai_s,
+                rubric_version=rver,
+                prompt_version=pver,
+                evaluator_version=ever,
+            )
+            cal.record_human_review(
+                session_id=sid,
+                turn_id=tid,
+                reviewer_username=rev,
+                human_weighted_score=hum_s,
+            )
+
+    dash = cal.get_calibration_dashboard()
+    assert dash["review_count"] == 20
+    assert dash["sample_size_sufficient"] is True
+    assert dash["calibration_status"] == "calibrated"
+    assert dash["disclaimer"] is None
     # MAE = (0.0 + 0.5 + 0.8 + 0.2) / 4 = 1.5 / 4 = 0.375
     assert dash["mean_absolute_error"] == pytest.approx(0.375, abs=1e-4)
     # Within 0.5: 3 out of 4 = 0.75 (0.5 exact counts as within 0.5)
     assert dash["exact_within_0_5_rate"] == pytest.approx(0.75, abs=1e-4)
+    assert dash["within_half_point_rate"] == pytest.approx(0.75, abs=1e-4)
     # Band agreement: 2 out of 4 = 0.5
     assert dash["band_agreement_rate"] == pytest.approx(0.5, abs=1e-4)
 
@@ -313,24 +366,55 @@ def test_calibration_dashboard_exact_math_and_version_drift():
     )
     assert dash["pearson_correlation"] == pytest.approx(expected_r, abs=1e-4)
 
-    # Sample < 20 triggers insufficient sample alert & disclaimer
-    assert dash["sample_size_sufficient"] is False
-    assert dash["disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
-    assert any(a["code"] == "insufficient_calibration_sample" for a in dash["alerts"])
+    # Subgroups with 10 reviews (< 20) remain suppressed
+    assert dash["by_question_type"]["dsa"]["review_count"] == 10
+    assert dash["by_question_type"]["dsa"]["mean_absolute_error"] is None
+    assert dash["by_question_type"]["behavioral"]["review_count"] == 10
+    assert dash["by_question_type"]["behavioral"]["mean_absolute_error"] is None
 
-    # Breakdown checks
-    assert dash["by_question_type"]["dsa"]["mean_absolute_error"] == pytest.approx(0.25, abs=1e-4)
-    assert dash["by_question_type"]["behavioral"]["mean_absolute_error"] == pytest.approx(0.5, abs=1e-4)
-    assert "v1.0.0" in dash["by_rubric_version"]
-    assert "v2.0.0" in dash["by_rubric_version"]
-    assert "e1" in dash["by_evaluator_version"]
-    assert "e2" in dash["by_evaluator_version"]
-    assert "v2.0.0|p2|e2" in dash["by_version_pair"]
+    # Add 10 more dsa reviews (5 pairs of (1.0, 1.0) and (2.0, 2.5)) -> dsa hits 20!
+    for rep in range(5):
+        for ai_s, hum_s in ((1.0, 1.0), (2.0, 2.5)):
+            sid, tid, _ = _seed_session_turn_eval(
+                cand,
+                session_id=f"sess_dsa_extra_{rep}_{uuid.uuid4().hex[:6]}",
+                question_type="dsa",
+                weighted_score=ai_s,
+                rubric_version="v1.0.0",
+                prompt_version="p1",
+                evaluator_version="e1",
+            )
+            cal.record_human_review(
+                session_id=sid,
+                turn_id=tid,
+                reviewer_username=rev,
+                human_weighted_score=hum_s,
+            )
+
+    dash_30 = cal.get_calibration_dashboard()
+    assert dash_30["by_question_type"]["dsa"]["review_count"] == 20
+    assert dash_30["by_question_type"]["dsa"]["sample_size_sufficient"] is True
+    assert dash_30["by_question_type"]["dsa"]["mean_absolute_error"] == pytest.approx(0.25, abs=1e-4)
+    assert dash_30["by_question_type"]["behavioral"]["review_count"] == 10
+    assert dash_30["by_question_type"]["behavioral"]["sample_size_sufficient"] is False
+    assert dash_30["by_question_type"]["behavioral"]["mean_absolute_error"] is None
+    assert dash_30["by_rubric_version"]["v1.0.0"]["mean_absolute_error"] == pytest.approx(0.25, abs=1e-4)
+    assert dash_30["by_rubric_version"]["v2.0.0"]["mean_absolute_error"] is None
+    assert dash_30["by_evaluator_version"]["e1"]["mean_absolute_error"] == pytest.approx(0.25, abs=1e-4)
+    assert dash_30["by_evaluator_version"]["e2"]["mean_absolute_error"] is None
+    assert "v2.0.0|p2|e2" in dash_30["by_version_pair"]
+    assert dash_30["by_version_pair"]["v2.0.0|p2|e2"]["mean_absolute_error"] is None
 
     # Filtered dashboard check
     dsa_only = cal.get_calibration_dashboard(question_type="dsa")
-    assert dsa_only["review_count"] == 2
+    assert dsa_only["review_count"] == 20
+    assert dsa_only["sample_size_sufficient"] is True
     assert dsa_only["mean_absolute_error"] == pytest.approx(0.25, abs=1e-4)
+
+    beh_only = cal.get_calibration_dashboard(question_type="behavioral")
+    assert beh_only["review_count"] == 10
+    assert beh_only["sample_size_sufficient"] is False
+    assert beh_only["mean_absolute_error"] is None
 
 
 def test_calibration_alerts_on_mae_above_half_and_clears_when_calibrated():
@@ -367,6 +451,32 @@ def test_calibration_alerts_on_mae_above_half_and_clears_when_calibrated():
     assert healthy_dash["disclaimer"] is None
     assert healthy_dash["mean_absolute_error"] == pytest.approx(0.2, abs=1e-4)
     assert healthy_dash["alerts"] == []
+
+    # Introduce a small (<20) subgroup with large error (delta = 1.5): subgroup MAE & alert must stay suppressed
+    for k in range(3):
+        sid, tid, _ = _seed_session_turn_eval(
+            cand,
+            session_id=f"sess_small_drift_{k}_{uuid.uuid4().hex[:6]}",
+            question_type="technical_qa",
+            weighted_score=3.5,
+            rubric_version="v1.0.0",
+            prompt_version="p_small_bad",
+            evaluator_version="e_small_drifted",
+        )
+        cal.record_human_review(
+            session_id=sid,
+            turn_id=tid,
+            reviewer_username=rev,
+            human_weighted_score=2.0,
+        )
+
+    small_subgroup_dash = cal.get_calibration_dashboard()
+    assert small_subgroup_dash["by_question_type"]["technical_qa"]["mean_absolute_error"] is None
+    assert small_subgroup_dash["by_evaluator_version"]["e_small_drifted"]["mean_absolute_error"] is None
+    assert not any(
+        a.get("question_type") == "technical_qa" or a.get("version_key") == "v1.0.0|p_small_bad|e_small_drifted"
+        for a in small_subgroup_dash["alerts"]
+    )
 
     # Now introduce a drifted evaluator version with large error (delta = 1.5)
     for j in range(25):
@@ -531,14 +641,16 @@ def test_aggregate_outcome_benchmark_opt_out_and_sample_threshold():
     db = get_connection()
     with db:
         db.execute("DELETE FROM interview_sessions")
+        db.execute("DELETE FROM interview_consents")
         db.execute("DELETE FROM interview_analytics_preferences")
 
     cohort_user = _new_user("cohort_u")
     opted_out_user = _new_user("optout_u")
+    unconsented_user = _new_user("noconsent_u")
 
-    # Seed 19 consented completed DSA sessions (< 20 threshold)
+    # Seed 19 explicitly consented completed DSA sessions (< 20 threshold)
     for i in range(19):
-        _seed_session_turn_eval(
+        sid, _, _ = _seed_session_turn_eval(
             cohort_user,
             session_id=f"sess_bench_{i}_{uuid.uuid4().hex[:6]}",
             interview_mode="dsa",
@@ -547,10 +659,26 @@ def test_aggregate_outcome_benchmark_opt_out_and_sample_threshold():
             save_report=True,
             report_score=2.8,
         )
+        interview_db.save_consent(
+            sid,
+            cohort_user,
+            {"mic_consent": False, "recording_consent": False},
+        )
 
-    # Seed 1 opted-out user session (should be excluded!)
-    cal.set_analytics_opt_out(opted_out_user, True)
+    # Seed 1 completed DSA session WITHOUT any consent record -> must be excluded!
     _seed_session_turn_eval(
+        unconsented_user,
+        session_id=f"sess_noconsent_{uuid.uuid4().hex[:6]}",
+        interview_mode="dsa",
+        state="completed",
+        weighted_score=3.9,
+        save_report=True,
+        report_score=3.9,
+    )
+
+    # Seed 1 opted-out user session (even with consent record, opt-out must exclude!)
+    cal.set_analytics_opt_out(opted_out_user, True)
+    opt_sid, _, _ = _seed_session_turn_eval(
         opted_out_user,
         session_id=f"sess_optout_{uuid.uuid4().hex[:6]}",
         interview_mode="dsa",
@@ -559,24 +687,45 @@ def test_aggregate_outcome_benchmark_opt_out_and_sample_threshold():
         save_report=True,
         report_score=4.0,
     )
+    interview_db.save_consent(
+        opt_sid,
+        opted_out_user,
+        {"mic_consent": False, "recording_consent": False},
+    )
 
     bench_19 = cal.get_aggregate_outcome_benchmark(interview_mode="dsa")
-    assert bench_19["total_consented_sessions"] == 19
+    assert bench_19["total_consented_sessions"] is None
+    assert bench_19["sample_size_bucket"] == "<20"
     assert bench_19["excluded_opt_out_users_count"] == 1
     assert bench_19["sample_size_sufficient"] is False
     assert bench_19["comparative_claims_allowed"] is False
     assert bench_19["disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
-    assert bench_19["cohorts"]["dsa"]["sample_size"] == 19
-    assert bench_19["cohorts"]["dsa"]["disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
-    assert bench_19["cohorts"]["dsa"]["comparative_summary"] is None
+    assert "fewer than 20 interview sessions/reviews" in bench_19["disclaimer"]
 
-    # Privacy check: usernames must not appear in serialized benchmark
+    dsa_small = bench_19["cohorts"]["dsa"]
+    assert dsa_small["sample_size"] is None
+    assert dsa_small["count"] is None
+    assert dsa_small["sample_size_bucket"] == "<20"
+    assert dsa_small["sample_size_sufficient"] is False
+    assert dsa_small["comparative_claims_allowed"] is False
+    assert dsa_small["disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
+    assert dsa_small["mean_overall_score"] is None
+    assert dsa_small["median_overall_score"] is None
+    assert dsa_small["p25_score"] is None
+    assert dsa_small["p75_score"] is None
+    assert dsa_small["readiness_band_distribution"] == {}
+    assert dsa_small["comparative_summary"] is None
+
+    # Privacy check: usernames, exact small count (19), and suppressed mean (2.8) must not appear
     serialized = json.dumps(bench_19)
     assert cohort_user not in serialized
     assert opted_out_user not in serialized
+    assert unconsented_user not in serialized
+    assert ": 19" not in serialized
+    assert "2.8" not in serialized
 
     # Add 20th consented session -> threshold met!
-    _seed_session_turn_eval(
+    sid_20, _, _ = _seed_session_turn_eval(
         cohort_user,
         session_id=f"sess_bench_20_{uuid.uuid4().hex[:6]}",
         interview_mode="dsa",
@@ -585,25 +734,64 @@ def test_aggregate_outcome_benchmark_opt_out_and_sample_threshold():
         save_report=True,
         report_score=3.2,
     )
+    interview_db.save_consent(
+        sid_20,
+        cohort_user,
+        {"mic_consent": False, "recording_consent": False},
+    )
 
     bench_20 = cal.get_aggregate_outcome_benchmark(interview_mode="dsa")
     assert bench_20["total_consented_sessions"] == 20
+    assert bench_20["sample_size_bucket"] == ">=20"
     assert bench_20["sample_size_sufficient"] is True
     assert bench_20["comparative_claims_allowed"] is True
     assert bench_20["disclaimer"] is None
+    assert bench_20["cohorts"]["dsa"]["sample_size"] == 20
+    assert bench_20["cohorts"]["dsa"]["count"] == 20
     assert bench_20["cohorts"]["dsa"]["sample_size_sufficient"] is True
     assert bench_20["cohorts"]["dsa"]["disclaimer"] is None
+    assert sum(bench_20["cohorts"]["dsa"]["readiness_band_distribution"].values()) == 20
     assert bench_20["cohorts"]["dsa"]["mean_overall_score"] == pytest.approx(
         (19 * 2.8 + 3.2) / 20.0, abs=1e-4
     )
     assert bench_20["cohorts"]["dsa"]["median_overall_score"] == pytest.approx(2.8, abs=1e-4)
+    assert bench_20["cohorts"]["dsa"]["p25_score"] == pytest.approx(2.8, abs=1e-4)
+    assert bench_20["cohorts"]["dsa"]["p75_score"] == pytest.approx(2.8, abs=1e-4)
+    assert bench_20["cohorts"]["dsa"]["comparative_summary"] is not None
+
+    # Mixed cohorts: add 3 behavioral consented sessions -> behavioral < 20 is suppressed AND
+    # total_consented_sessions is suppressed to prevent subtraction inference
+    for b_idx in range(3):
+        b_sid, _, _ = _seed_session_turn_eval(
+            cohort_user,
+            session_id=f"sess_beh_small_{b_idx}_{uuid.uuid4().hex[:6]}",
+            interview_mode="behavioral",
+            state="completed",
+            weighted_score=3.5,
+            save_report=True,
+            report_score=3.5,
+        )
+        interview_db.save_consent(
+            b_sid,
+            cohort_user,
+            {"mic_consent": False, "recording_consent": False},
+        )
+    bench_mixed = cal.get_aggregate_outcome_benchmark()
+    assert bench_mixed["total_consented_sessions"] is None
+    assert bench_mixed["sample_size_sufficient"] is False
+    assert bench_mixed["cohorts"]["dsa"]["sample_size"] == 20
+    assert bench_mixed["cohorts"]["behavioral"]["sample_size"] is None
+    assert bench_mixed["cohorts"]["behavioral"]["count"] is None
+    assert bench_mixed["cohorts"]["behavioral"]["mean_overall_score"] is None
+    assert bench_mixed["cohorts"]["behavioral"]["readiness_band_distribution"] == {}
 
     # If cohort_user opts out, count drops to 0 and opted_out_user remains excluded
     cal.set_analytics_opt_out(cohort_user, True)
     bench_after_optout = cal.get_aggregate_outcome_benchmark(interview_mode="dsa")
-    assert bench_after_optout["total_consented_sessions"] == 0
+    assert bench_after_optout["total_consented_sessions"] is None
     assert bench_after_optout["sample_size_sufficient"] is False
     assert bench_after_optout["disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
+    assert bench_after_optout["cohorts"] == {}
 
 
 # ── 5. Enhanced Replay Comparison ─────────────────────────────────────────────
@@ -697,16 +885,20 @@ def test_calibration_and_analytics_edge_cases():
     # 1. Empty calibration dashboard
     empty_dash = cal.get_calibration_dashboard()
     assert empty_dash["review_count"] == 0
-    assert empty_dash["mean_absolute_error"] == 0.0
+    assert empty_dash["mean_absolute_error"] is None
+    assert empty_dash["exact_within_0_5_rate"] is None
+    assert empty_dash["within_half_point_rate"] is None
     assert empty_dash["pearson_correlation"] is None
+    assert empty_dash["band_agreement_rate"] is None
     assert empty_dash["sample_size_sufficient"] is False
+    assert empty_dash["calibration_status"] == "insufficient_sample"
     assert empty_dash["disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
     assert any(a["code"] == "insufficient_calibration_sample" for a in empty_dash["alerts"])
 
-    # 2. Constant series Pearson r -> None (no ZeroDivisionError)
+    # 2. Constant series Pearson r -> None (no ZeroDivisionError) at >= 20 threshold
     u = _new_user("edge_cand")
     rev = _new_user("edge_rev")
-    for idx in range(2):
+    for idx in range(SAMPLE_SIZE_THRESHOLD):
         sid, tid, _ = _seed_session_turn_eval(
             u,
             session_id=f"sess_const_{idx}_{uuid.uuid4().hex[:6]}",
@@ -719,7 +911,8 @@ def test_calibration_and_analytics_edge_cases():
             human_weighted_score=3.0,
         )
     const_dash = cal.get_calibration_dashboard()
-    assert const_dash["review_count"] == 2
+    assert const_dash["review_count"] == SAMPLE_SIZE_THRESHOLD
+    assert const_dash["sample_size_sufficient"] is True
     assert const_dash["mean_absolute_error"] == 0.0
     assert const_dash["pearson_correlation"] is None
 

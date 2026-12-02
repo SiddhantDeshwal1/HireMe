@@ -1,14 +1,14 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, MapPin, ChevronDown, X, Bookmark, GraduationCap, Building2, Globe } from 'lucide-react';
-import Link from 'next/link';
+import { Search, MapPin, ChevronDown, X, Building2, Globe, Sparkles } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { JobFilters, WorkSetup, JobType, CompanyOption, SupportedCurrency } from '@/types/job';
 import { fetchCompanies } from '@/lib/api';
 import { CURRENCY_MAP, SUPPORTED_CURRENCIES } from '@/lib/currency';
 import { usePreferences } from '@/context/PreferencesContext';
 import { searchWorldwideLocations } from '@/data/locations';
+import { CompanyLogo } from '@/components/ui/CompanyLogo';
 
 interface SearchSubHeaderProps {
   filters: JobFilters;
@@ -44,13 +44,14 @@ const EXPERIENCE_OPTIONS = [
   { label: 'Senior (5+ yr)', min: 5, max: 15 },
 ];
 
-const DESTINATION_PRESETS = [
+const QUICK_LOCATIONS = [
   'India',
   'United States',
   'United Kingdom',
   'Canada',
   'Germany',
   'Singapore',
+  'Remote',
 ];
 
 
@@ -117,15 +118,15 @@ function CompanyDropdownFilter({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${
+        className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${
           selected.length > 0
-            ? 'border-navy-500 bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
-            : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary/70 bg-background'
+            ? 'border-primary bg-accent text-accent-foreground'
+            : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary bg-background'
         }`}
       >
         <Building2 className="w-3.5 h-3.5 shrink-0" />
         <span>{label}</span>
-        {selected.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-navy-600 shrink-0" />}
+        {selected.length > 0 && <span className="h-1.5 w-1.5 rounded-full bg-primary shrink-0" />}
         <ChevronDown className="w-3.5 h-3.5 shrink-0" />
       </Popover.Trigger>
       <Popover.Portal>
@@ -149,13 +150,14 @@ function CompanyDropdownFilter({
               <p className="text-xs text-muted-foreground px-2 py-2">No companies found</p>
             )}
             {filtered.map(c => (
-              <label key={c.name} className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-secondary/70 cursor-pointer text-sm">
+              <label key={c.name} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-secondary/70 cursor-pointer text-sm">
                 <input
                   type="checkbox"
                   checked={selected.includes(c.name)}
                   onChange={() => toggle(c.name)}
                   className="accent-navy-600"
                 />
+                <CompanyLogo name={c.name} size="xs" />
                 <span className="font-medium text-foreground flex-1 truncate">{c.name}</span>
                 <span className="text-xs text-muted-foreground shrink-0">{c.count}</span>
               </label>
@@ -285,13 +287,38 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
   const minSalary = filters.minSalary ?? 0;
 
   const activeExpOption = EXPERIENCE_OPTIONS.find(o => o.min === minExp && o.max === maxExp);
+  const expIsModified = minExp > 0 || maxExp !== 15;
+  const experienceLabel = activeExpOption && expIsModified
+    ? activeExpOption.label
+    : expIsModified
+      ? `${minExp}–${maxExp} yr`
+      : 'Experience';
+
   const requestedCurrency = filters.selectedCurrency || filters.currency || 'USD';
   const salaryCurrency = SUPPORTED_CURRENCIES.includes(requestedCurrency) ? requestedCurrency : 'USD';
+  const formatCompactSalary = (value: number) =>
+    new Intl.NumberFormat(undefined, { style: 'currency', currency: salaryCurrency, notation: 'compact', maximumFractionDigits: 1 }).format(value);
   const salaryOptions = (CURRENCY_MAP[salaryCurrency] || CURRENCY_MAP.USD).presetFloors.map(value => ({
     value,
-    label: value === 0 ? 'Any salary' : `${new Intl.NumberFormat(undefined, { style: 'currency', currency: salaryCurrency, notation: 'compact', maximumFractionDigits: 1 }).format(value)}+`,
+    label: value === 0 ? 'Any salary' : `${formatCompactSalary(value)}+`,
   }));
   const activeSalaryOption = salaryOptions.find(option => option.value === minSalary);
+  const salaryLabel = activeSalaryOption && minSalary > 0 && !filters.maxSalary
+    ? activeSalaryOption.label
+    : minSalary > 0 && filters.maxSalary
+      ? `${formatCompactSalary(minSalary)}–${formatCompactSalary(filters.maxSalary)}`
+      : minSalary > 0
+        ? `${formatCompactSalary(minSalary)}+`
+        : filters.maxSalary
+          ? `Up to ${formatCompactSalary(filters.maxSalary)}`
+          : 'Salary';
+
+  const canMatchResume = Boolean(currentUser && filters.resumeSkills?.length);
+  const matchResumeTitle = !currentUser
+    ? 'Sign in and add resume skills to your profile to use this filter.'
+    : !filters.resumeSkills?.length
+      ? 'Add resume skills to your profile to use this filter.'
+      : 'Match jobs against your resume skills';
 
   const toggleWorkSetup = (val: WorkSetup) => {
     const updated = activeWorkSetups.includes(val)
@@ -316,22 +343,20 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
     activeWorkSetups.length > 0 ||
     activeJobTypes.length > 0 ||
     (filters.datePosted && filters.datePosted !== 'all') ||
-    filters.isStudent ||
     (filters.skills && filters.skills.length > 0) ||
     activeOrganisations.length > 0 ||
     minSalary > 0 || Boolean(filters.maxSalary) ||
     filters.includeNoSalary === false || filters.includeUnmentionedExp === false ||
     Boolean(filters.remoteEligible) || Boolean(filters.experienceLevels.length) ||
-    Boolean(filters.gradYears?.length || filters.degrees?.length) ||
     (minExp > 0 || maxExp !== 15);
 
   return (
     <div className="border-b border-border bg-background shrink-0">
       {/* Search row */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 space-y-2.5">
+        <div className="flex items-center gap-2">
           {/* Keyword input */}
-          <div className="relative min-w-0 flex-1 basis-[calc(100%-6rem)] sm:basis-0">
+          <div className="relative min-w-0 flex-1">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
               id="job-search"
@@ -346,9 +371,26 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             />
           </div>
 
-          {/* Location input with live matching dropdown */}
-          <div className="relative order-3 w-full sm:order-none sm:w-56" ref={locationContainerRef}>
-            <MapPin className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          {/* Search button */}
+          <button
+            type="button"
+            onClick={handleSearch}
+            className="shrink-0 h-10 px-5 rounded-lg bg-navy-600 hover:bg-navy-700 text-white text-sm font-semibold transition-colors"
+          >
+            Search
+          </button>
+        </div>
+
+        {/* Location filter row (replaces Destinations) */}
+        <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="Location filter">
+          <span className="text-muted-foreground font-medium shrink-0 flex items-center gap-1">
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Location:</span>
+          </span>
+
+          {/* Location combobox with worldwide autocomplete dropdown */}
+          <div className="relative w-full sm:w-64" ref={locationContainerRef}>
+            <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input
               type="text"
               id="job-location"
@@ -358,7 +400,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               aria-controls="job-location-options"
               aria-autocomplete="list"
               aria-activedescendant={isLocationOpen && highlightedIndex >= 0 ? `location-option-${highlightedIndex}` : undefined}
-              placeholder="City or country…"
+              placeholder="City, country, or Remote…"
               value={localLocation}
               onChange={(e) => {
                 setLocalLocation(e.target.value);
@@ -367,17 +409,17 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               }}
               onFocus={() => setIsLocationOpen(true)}
               onKeyDown={handleLocationKeyDown}
-              className="w-full h-10 pl-9 pr-8 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground transition-colors"
+              className="w-full h-8 pl-8 pr-7 text-xs sm:text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground transition-colors"
             />
             {localLocation && (
               <button
                 type="button"
                 onClick={clearLocation}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary/70 transition-colors cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary/70 transition-colors cursor-pointer"
                 title="Clear location"
                 aria-label="Clear location"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3 h-3" />
               </button>
             )}
 
@@ -455,60 +497,37 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             )}
           </div>
 
-          {/* Search button */}
-          <button
-            type="button"
-            onClick={handleSearch}
-            className="shrink-0 h-10 px-5 rounded-lg bg-navy-600 hover:bg-navy-700 text-white text-sm font-semibold transition-colors"
-          >
-            Search
-          </button>
-
-          {/* Saved roles link */}
-          <Link
-            href="/saved-roles"
-            className="hidden md:flex shrink-0 items-center justify-center w-10 h-10 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
-            title="Saved jobs"
-            aria-label="Saved jobs"
-          >
-            <Bookmark className="w-4 h-4" />
-          </Link>
-        </div>
-
-        {/* International Destination Presets */}
-        <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1 text-xs" aria-label="Destination presets">
-          <span className="text-muted-foreground font-medium shrink-0 flex items-center gap-1 mr-1">
-            <Globe className="w-3.5 h-3.5" />
-            <span>Destinations:</span>
-          </span>
-          {DESTINATION_PRESETS.map((country) => {
-            const isSelected = (filters.locations || []).some(
-              (l) => l.toLowerCase() === country.toLowerCase()
-            );
-            return (
-              <button
-                key={country}
-                type="button"
-                onClick={() => {
-                  if (isSelected) {
-                    setLocalLocation('');
-                    onFilterChange({ locations: [], page: 1 });
-                  } else {
-                    setLocalLocation(country);
-                    onFilterChange({ locations: [country], page: 1 });
-                  }
-                }}
-                className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  isSelected
-                    ? 'border-primary bg-primary text-primary-foreground font-semibold shadow-xs'
-                    : 'border-border/80 bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary'
-                }`}
-                aria-pressed={isSelected}
-              >
-                {country}
-              </button>
-            );
-          })}
+          {/* Quick location chips */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" aria-label="Quick locations">
+            {QUICK_LOCATIONS.map((loc) => {
+              const isSelected = (filters.locations || []).some(
+                (l) => l.toLowerCase() === loc.toLowerCase()
+              );
+              return (
+                <button
+                  key={loc}
+                  type="button"
+                  onClick={() => {
+                    if (isSelected) {
+                      setLocalLocation('');
+                      onFilterChange({ locations: [], page: 1 });
+                    } else {
+                      setLocalLocation(loc);
+                      onFilterChange({ locations: [loc], page: 1 });
+                    }
+                  }}
+                  className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSelected
+                      ? 'border-primary bg-primary text-primary-foreground font-semibold shadow-xs'
+                      : 'border-border/80 bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary'
+                  }`}
+                  aria-pressed={isSelected}
+                >
+                  {loc}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -572,63 +591,147 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             ))}
           </DropdownFilter>
 
-          {/* Experience dropdown */}
+          {/* Experience dropdown (presets + custom min/max + unspecified toggle) */}
           <DropdownFilter
-            label={activeExpOption && (minExp > 0 || maxExp !== 15) ? activeExpOption.label : 'Experience'}
-            active={minExp > 0 || maxExp !== 15}
+            label={experienceLabel}
+            active={expIsModified || filters.includeUnmentionedExp === false}
           >
-            {EXPERIENCE_OPTIONS.map((opt) => (
-              <button
-                key={opt.label}
-                type="button"
-                onClick={() => onFilterChange({ minExperience: opt.min, maxExperience: opt.max, experienceRange: [opt.min, opt.max], page: 1 })}
-                className={`w-full text-left px-2.5 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
-                  minExp === opt.min && maxExp === opt.max
-                    ? 'bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
-                    : 'text-foreground hover:bg-secondary/70'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            <div className="w-64 space-y-3 p-1">
+              <div className="space-y-0.5">
+                {EXPERIENCE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => onFilterChange({ minExperience: opt.min, maxExperience: opt.max, experienceRange: [opt.min, opt.max], page: 1 })}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                      minExp === opt.min && maxExp === opt.max
+                        ? 'bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
+                        : 'text-foreground hover:bg-secondary/70'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <fieldset className="space-y-2 border-t border-border pt-3">
+                <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Experience in years</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs text-muted-foreground">Minimum
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={minExp}
+                      onChange={event => {
+                        const nextMin = Math.max(0, Math.min(50, Number(event.target.value) || 0));
+                        onFilterChange({ minExperience: nextMin, experienceRange: [nextMin, maxExp], page: 1 });
+                      }}
+                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                    />
+                  </label>
+                  <label className="text-xs text-muted-foreground">Maximum
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={maxExp}
+                      onChange={event => {
+                        const nextMax = Math.max(0, Math.min(50, Number(event.target.value) || 0));
+                        onFilterChange({ maxExperience: nextMax, experienceRange: [minExp, nextMax], page: 1 });
+                      }}
+                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={filters.includeUnmentionedExp !== false}
+                    onChange={event => onFilterChange({ includeUnmentionedExp: event.target.checked, page: 1 })}
+                  />
+                  Include unspecified experience
+                </label>
+              </fieldset>
+            </div>
           </DropdownFilter>
 
-          {/* Salary dropdown */}
+          {/* Salary dropdown (currency + preset floors + custom min/max + include no salary) */}
           <DropdownFilter
-            label={activeSalaryOption && minSalary > 0 ? activeSalaryOption.label : 'Salary'}
-            active={minSalary > 0}
+            label={salaryLabel}
+            active={minSalary > 0 || Boolean(filters.maxSalary) || filters.includeNoSalary === false}
           >
-            {salaryOptions.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => onFilterChange({ minSalary: opt.value, page: 1 })}
-                className={`w-full text-left px-2.5 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  minSalary === opt.value
-                    ? 'bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
-                    : 'text-foreground hover:bg-secondary/70'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            <div className="w-64 space-y-3 p-1">
+              <label className="block text-xs text-muted-foreground">Currency
+                <select
+                  value={salaryCurrency}
+                  onChange={event => onFilterChange({
+                    currency: event.target.value as SupportedCurrency,
+                    selectedCurrency: event.target.value as SupportedCurrency,
+                    minSalary: 0,
+                    maxSalary: undefined,
+                    page: 1,
+                  })}
+                  className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                >
+                  {SUPPORTED_CURRENCIES.map(currency => <option key={currency} value={currency}>{currency}</option>)}
+                </select>
+              </label>
+              <div className="space-y-0.5 border-t border-border pt-2">
+                {salaryOptions.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onFilterChange({ minSalary: opt.value, page: 1 })}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                      minSalary === opt.value && !filters.maxSalary
+                        ? 'bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
+                        : 'text-foreground hover:bg-secondary/70'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <fieldset className="space-y-2 border-t border-border pt-3">
+                <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Custom annual salary</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs text-muted-foreground">Minimum
+                    <input
+                      type="number"
+                      min={0}
+                      value={minSalary || ''}
+                      onChange={event => onFilterChange({ minSalary: Math.max(0, Number(event.target.value) || 0), page: 1 })}
+                      placeholder="No minimum"
+                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                    />
+                  </label>
+                  <label className="text-xs text-muted-foreground">Maximum
+                    <input
+                      type="number"
+                      min={0}
+                      value={filters.maxSalary || ''}
+                      onChange={event => onFilterChange({ maxSalary: Number(event.target.value) > 0 ? Number(event.target.value) : undefined, page: 1 })}
+                      placeholder="No maximum"
+                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={filters.includeNoSalary !== false}
+                    onChange={event => onFilterChange({
+                      includeNoSalary: event.target.checked,
+                      includePayNotMentioned: event.target.checked,
+                      includeUnmentionedSalary: event.target.checked,
+                      page: 1,
+                    })}
+                  />
+                  Include jobs without a salary
+                </label>
+              </fieldset>
+            </div>
           </DropdownFilter>
-
-          {/* Student Mode toggle */}
-          <button
-            type="button"
-            aria-pressed={Boolean(filters.isStudent)}
-            onClick={() => onFilterChange({ isStudent: !filters.isStudent, page: 1 })}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${
-              filters.isStudent
-                ? 'border-navy-500 bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
-                : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary/70 bg-background'
-            }`}
-          >
-            <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-            <span>Student</span>
-            {filters.isStudent && <span className="w-1.5 h-1.5 rounded-full bg-navy-600 shrink-0" />}
-          </button>
 
           {/* Skills input */}
           <div className="relative">
@@ -640,7 +743,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               onChange={(e) => setSkillsInput(e.target.value)}
               onKeyDown={handleSkillsKeyDown}
               onBlur={handleSkillsCommit}
-              className={`h-[34px] px-3 text-sm rounded-lg border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground transition-colors w-48 ${
+              className={`h-9 px-3 text-sm rounded-lg border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground transition-colors w-44 ${
                 (filters.skills?.length ?? 0) > 0
                   ? 'border-navy-500 bg-navy-50 dark:bg-navy-950/30'
                   : 'border-border'
@@ -654,69 +757,46 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             onChange={(orgs) => onFilterChange({ organisations: orgs, companies: orgs, page: 1 })}
           />
 
-          <DropdownFilter label="More filters" active={Boolean(filters.matchResume || filters.remoteEligible || filters.maxSalary || filters.includeNoSalary === false || filters.includeUnmentionedExp === false || filters.gradYears?.length || filters.degrees?.length)}>
-            <div className="w-64 space-y-4 p-1">
-              <fieldset className="space-y-2">
-                <legend className="mb-2 text-sm font-semibold">Annual salary</legend>
-                <label className="block text-xs text-muted-foreground">Currency
-                  <select value={salaryCurrency} onChange={event => onFilterChange({ currency: event.target.value as SupportedCurrency, selectedCurrency: event.target.value as SupportedCurrency, minSalary: 0, maxSalary: undefined })}
-                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground">
-                    {SUPPORTED_CURRENCIES.map(currency => <option key={currency} value={currency}>{currency}</option>)}
-                  </select>
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="text-xs text-muted-foreground">Minimum
-                    <input type="number" min={0} value={minSalary || ''} onChange={event => onFilterChange({ minSalary: Math.max(0, Number(event.target.value) || 0) })} placeholder="No minimum"
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-                  </label>
-                  <label className="text-xs text-muted-foreground">Maximum
-                    <input type="number" min={0} value={filters.maxSalary || ''} onChange={event => onFilterChange({ maxSalary: Number(event.target.value) > 0 ? Number(event.target.value) : undefined })} placeholder="No maximum"
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-                  </label>
-                </div>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={filters.includeNoSalary !== false} onChange={event => onFilterChange({ includeNoSalary: event.target.checked })} />Include jobs without a salary</label>
-              </fieldset>
-              <fieldset className="space-y-2 border-t border-border pt-3">
-                <legend className="text-sm font-semibold">Experience in years</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="text-xs text-muted-foreground">Minimum
-                    <input type="number" min={0} max={50} value={minExp} onChange={event => onFilterChange({ minExperience: Math.max(0, Math.min(50, Number(event.target.value) || 0)) })}
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-                  </label>
-                  <label className="text-xs text-muted-foreground">Maximum
-                    <input type="number" min={0} max={50} value={maxExp} onChange={event => onFilterChange({ maxExperience: Math.max(0, Math.min(50, Number(event.target.value) || 0)) })}
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-                  </label>
-                </div>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={filters.includeUnmentionedExp !== false} onChange={event => onFilterChange({ includeUnmentionedExp: event.target.checked })} />Include unspecified experience</label>
-              </fieldset>
-              <fieldset className="space-y-2 border-t border-border pt-3">
-                <legend className="text-sm font-semibold">Preferences</legend>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(filters.remoteEligible)} onChange={event => onFilterChange({ remoteEligible: event.target.checked })} />Remote-eligible jobs</label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(filters.matchResume)} disabled={!currentUser || !filters.resumeSkills?.length} onChange={event => onFilterChange({ matchResume: event.target.checked })} />Match resume skills</label>
-                {(!currentUser || !filters.resumeSkills?.length) && <p className="text-xs text-muted-foreground">Add resume skills to your profile to use this filter.</p>}
-              </fieldset>
-              {filters.isStudent && <fieldset className="space-y-2 border-t border-border pt-3">
-                <legend className="text-sm font-semibold">Student criteria</legend>
-                <label className="block text-xs text-muted-foreground">Graduation years, separated by commas
-                  <input type="text" defaultValue={(filters.gradYears || []).join(', ')} onBlur={event => { const years = event.target.value.split(',').map(value => value.trim()).filter(Boolean); if (years.join(',') !== (filters.gradYears || []).join(',')) onFilterChange({ gradYears: years, graduationYears: years }); }} placeholder="2026, 2027…"
-                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-                </label>
-                <label className="block text-xs text-muted-foreground">Degrees, separated by commas
-                  <input type="text" defaultValue={(filters.degrees || []).join(', ')} onBlur={event => { const degrees = event.target.value.split(',').map(value => value.trim()).filter(Boolean); if (degrees.join(',') !== (filters.degrees || []).join(',')) onFilterChange({ degrees }); }} placeholder="Bachelors, Masters…"
-                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-                </label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(filters.studentOptional)} onChange={event => onFilterChange({ studentOptional: event.target.checked, studentCriteriaOptional: event.target.checked })} />Include jobs without student criteria</label>
-              </fieldset>}
-            </div>
-          </DropdownFilter>
+          {/* Remote-eligible toggle */}
+          <button
+            type="button"
+            aria-pressed={Boolean(filters.remoteEligible)}
+            onClick={() => onFilterChange({ remoteEligible: !filters.remoteEligible, page: 1 })}
+            className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              filters.remoteEligible
+                ? 'border-primary bg-accent text-accent-foreground'
+                : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary bg-background'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5 shrink-0" />
+            <span>Remote-eligible</span>
+            {filters.remoteEligible && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />}
+          </button>
+
+          {/* Match resume toggle */}
+          <button
+            type="button"
+            disabled={!canMatchResume}
+            title={matchResumeTitle}
+            aria-pressed={Boolean(filters.matchResume)}
+            onClick={() => onFilterChange({ matchResume: !filters.matchResume, page: 1 })}
+            className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
+              filters.matchResume
+                ? 'border-primary bg-accent text-accent-foreground'
+                : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary bg-background cursor-pointer'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>Match resume</span>
+            {filters.matchResume && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />}
+          </button>
 
           {/* Clear all */}
           {hasFilters && (
             <button
               type="button"
               onClick={onReset}
-              className="hidden md:inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors ml-1"
+              className="hidden md:inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors ml-1 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               <span>Clear all</span>

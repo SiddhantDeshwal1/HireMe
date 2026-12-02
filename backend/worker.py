@@ -15,6 +15,7 @@ import logging
 import os
 from pathlib import Path
 import random
+import threading
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -33,6 +34,7 @@ from database import (
 )
 from cache import cache
 from curl_cffi import requests
+from logo_pipeline import ensure_company_logo, sync_board_logos
 
 log = logging.getLogger(__name__)
 
@@ -162,6 +164,22 @@ def read_links() -> list[str]:
     return [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
 
 
+def _schedule_logo_scrape(company_name: str, domain: str = "", board_url: str = "") -> None:
+    """Trigger company logo scraping without blocking the caller."""
+    try:
+        loop = asyncio.get_running_loop()
+        task = loop.create_task(
+            loop.run_in_executor(None, ensure_company_logo, company_name, domain, board_url)
+        )
+        task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+    except RuntimeError:
+        threading.Thread(
+            target=ensure_company_logo,
+            args=(company_name, domain, board_url),
+            daemon=True,
+        ).start()
+
+
 def add_career_link(url: str) -> dict[str, Any]:
     """
     Add a new career site URL to the pipeline.
@@ -176,6 +194,7 @@ def add_career_link(url: str) -> dict[str, Any]:
     is_known = is_supported_career_url(cleaned)
 
     if is_known:
+        meta: dict[str, Any] = {}
         try:
             from source_registry import infer_board_metadata, upsert_source_board
             meta = infer_board_metadata(cleaned)
@@ -188,6 +207,11 @@ def add_career_link(url: str) -> dict[str, Any]:
             LINKS_FILE.parent.mkdir(parents=True, exist_ok=True)
             with open(LINKS_FILE, "a", encoding="utf-8") as f:
                 f.write(f"\n{cleaned}")
+            _schedule_logo_scrape(
+                meta.get("employer_name") or meta.get("board_identifier") or host,
+                "",
+                cleaned,
+            )
             worker_telemetry.log(
                 "System", "success",
                 f"Added recognized link {cleaned} directly to active scraping rotation."
@@ -211,6 +235,7 @@ def add_career_link(url: str) -> dict[str, Any]:
         NEW_LINKS_FILE.parent.mkdir(parents=True, exist_ok=True)
         with open(NEW_LINKS_FILE, "a", encoding="utf-8") as f:
             f.write(f"\n{cleaned}")
+        _schedule_logo_scrape(host, "", cleaned)
         worker_telemetry.log(
             "System", "info",
             f"Added new site {host} to new_links.txt for adapter configuration."
@@ -339,6 +364,10 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
                 total_new += new_count
                 total_scraped_cycle += len(jobs)
                 worker_telemetry.total_scraped_all_time += len(jobs)
+
+                comp_name = (getattr(jobs[0], "company_name", None) or board.get("employer_name") or site_name or "").strip()
+                comp_domain = (getattr(jobs[0], "company_domain", None) or "").strip()
+                _schedule_logo_scrape(comp_name, comp_domain, url)
 
                 # Dispatch notification alerts for newly discovered roles
                 if new_count > 0:
@@ -513,6 +542,13 @@ async def periodic_worker() -> None:
         import_curated_boards_into_registry()
     except Exception as exc:
         log.warning("Failed to initialize or import curated boards in worker: %s", exc)
+
+    # Kick off non-blocking startup logo sync for configured boards
+    try:
+        logo_task = asyncio.create_task(sync_board_logos())
+        logo_task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+    except Exception as exc:
+        log.warning("Failed to schedule startup logo sync: %s", exc)
 
     # First initial scrape
     worker_telemetry.next_sync = datetime.now(timezone.utc) + timedelta(seconds=_next_poll_seconds())

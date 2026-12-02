@@ -26,7 +26,6 @@ import { searchWorldwideLocations } from '@/data/locations';
 import { searchComprehensiveSkills } from '@/lib/skills';
 import {
   CompanyOption,
-  DegreeType,
   EmploymentType,
   JobFilters,
   JobType,
@@ -39,10 +38,10 @@ import { fetchCompanies } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Checkbox } from '@/components/ui/checkbox';
-import { getCompanyLogo, getCanonicalCompanyName } from '@/lib/companyLogo';
+import { getCanonicalCompanyName } from '@/lib/companyLogo';
+import { CompanyLogo } from '@/components/ui/CompanyLogo';
 import { FilterSection } from './FilterSection';
 import { ExperienceRangeFilter, formatExperienceBadge } from './ExperienceRangeFilter';
-import { StudentFilterSection } from './StudentFilterSection';
 import {
   SUPPORTED_CURRENCIES,
   CURRENCY_MAP,
@@ -189,10 +188,6 @@ export function FilterSidebar({
     () => filters.skills || [],
     [filters.skills]
   );
-  const selectedDegrees = useMemo(
-    () => (filters.degrees as DegreeType[]) || [],
-    [filters.degrees]
-  );
   const selectedEmpTypes = useMemo(
     () => filters.employmentTypes || [],
     [filters.employmentTypes]
@@ -226,15 +221,7 @@ export function FilterSidebar({
 
     if (!isAnyExp) count += 1;
 
-    if (filters.isStudent) {
-      count += 1;
-      if (filters.graduationYears && filters.graduationYears.length > 0) {
-        count += filters.graduationYears.length;
-      }
-    }
-
     if (selectedSkills.length > 0) count += selectedSkills.length;
-    if (selectedDegrees.length > 0) count += selectedDegrees.length;
     if (selectedCompanies.length > 0) count += selectedCompanies.length;
 
     if (filters.minSalary > 0) count += 1;
@@ -252,10 +239,7 @@ export function FilterSidebar({
     selectedEmpTypes,
     filters.jobTypes,
     isAnyExp,
-    filters.isStudent,
-    filters.graduationYears,
     selectedSkills,
-    selectedDegrees,
     selectedCompanies,
     filters.minSalary,
     filters.includeNoSalary,
@@ -746,30 +730,22 @@ export function FilterSidebar({
 
       <Separator className="bg-border/60" />
 
-      {/* 4. EXPERIENCE & EARLY CAREER SECTION */}
+      {/* 4. EXPERIENCE SECTION */}
       <FilterSection
         id="experience"
         title="Experience"
         icon={Layers}
         isOpen={sectionsOpen.experience}
         onOpenChange={(open) => toggleSection('experience', open)}
-        activeBadge={
-          filters.isStudent
-            ? 'Early Career active'
-            : formatExperienceBadge(expMin, expMax)
-        }
+        activeBadge={formatExperienceBadge(expMin, expMax)}
         onClear={
-          isAnyExp && !filters.isStudent
+          isAnyExp
             ? undefined
             : () =>
                 onChange({
                   experienceRange: [0, 15],
                   minExperience: 0,
                   maxExperience: 15,
-                  isStudent: false,
-                  studentCriteriaOptional: false,
-                  graduationYears: [],
-                  degrees: [],
                 })
         }
         clearText="Reset"
@@ -791,40 +767,6 @@ export function FilterSidebar({
               })
             }
           />
-
-          {/* Students & Early Career Sub-Section nested inside Experience */}
-          <div className="pt-2 border-t border-border/40">
-            <StudentFilterSection
-              enabled={Boolean(filters.isStudent)}
-              isOptional={Boolean(filters.studentCriteriaOptional)}
-              graduationBatches={(filters.graduationYears as string[]) || []}
-              degrees={(filters.degrees as string[]) || []}
-              onToggleEnabled={(enabled) => onChange({ isStudent: enabled })}
-              onToggleOptional={(isOpt) => onChange({ studentCriteriaOptional: isOpt })}
-              onToggleBatch={(batch) => {
-                const prev = (filters.graduationYears as string[]) || [];
-                const next = prev.includes(batch)
-                  ? prev.filter((b) => b !== batch)
-                  : [...prev, batch];
-                onChange({ graduationYears: next });
-              }}
-              onToggleDegree={(degree) => {
-                const prev = (filters.degrees as string[]) || [];
-                const next = prev.includes(degree)
-                  ? prev.filter((d) => d !== degree)
-                  : [...prev, degree as DegreeType];
-                onChange({ degrees: next as DegreeType[] });
-              }}
-              onClear={() =>
-                onChange({
-                  isStudent: false,
-                  studentCriteriaOptional: false,
-                  graduationYears: [],
-                  degrees: [],
-                })
-              }
-            />
-          </div>
         </div>
       </FilterSection>
 
@@ -994,7 +936,6 @@ export function FilterSidebar({
           <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
             {filteredCompanyList.map((comp) => {
               const isChecked = selectedCompanies.includes(comp.name);
-              const compLogo = getCompanyLogo(comp.name);
               const canonicalName = getCanonicalCompanyName(comp.name);
               return (
                 <label
@@ -1011,22 +952,7 @@ export function FilterSidebar({
                       checked={isChecked}
                       onCheckedChange={() => toggleCompany(comp.name)}
                     />
-                    <div className="w-5 h-5 rounded-md bg-white p-0.5 shrink-0 flex items-center justify-center border border-border/40 overflow-hidden shadow-2xs">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={compLogo}
-                        alt={canonicalName}
-                        className="w-full h-full object-contain"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (target.src.endsWith('.png')) {
-                            target.src = target.src.replace(/\.png$/, '.svg');
-                          } else {
-                            target.style.display = 'none';
-                          }
-                        }}
-                      />
-                    </div>
+                    <CompanyLogo name={comp.name} size="xs" className="border-border/40 shadow-2xs" />
                     <span className="truncate text-sm">{canonicalName}</span>
                   </div>
                   <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-lg bg-secondary text-muted-foreground shrink-0">

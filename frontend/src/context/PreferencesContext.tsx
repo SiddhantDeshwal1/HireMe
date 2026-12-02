@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import { AuthUser, Currency, UserPreferences, UserProfile } from '@/types/job';
 import { clearAccessToken, restoreSession } from '@/lib/auth';
-import { clearPendingApplication, reportDeadLink } from '@/lib/api';
+import { clearPendingApplication, completeOnboardingApi, reportDeadLink } from '@/lib/api';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   targetRoles: [
@@ -152,7 +152,7 @@ interface PreferencesContextType {
   login: (user: AuthUser) => void;
   logout: () => void;
   updatePreferences: (newPrefs: Partial<UserPreferences>) => void;
-  completeOnboarding: (prefs: UserPreferences) => void;
+  completeOnboarding: (prefs: UserPreferences) => Promise<void>;
   toggleSaveJob: (jobId: string) => boolean;
   isJobSaved: (jobId: string) => boolean;
   reportJobDead: (jobId: string, reason: string, notes?: string) => Promise<boolean>;
@@ -269,13 +269,18 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     saveToStorage(updated);
   };
 
-  const completeOnboarding = (prefs: UserPreferences) => {
-    const updated: UserProfile = {
-      ...cachedProfile,
-      onboardingCompleted: true,
-      preferences: prefs,
-      updatedAt: new Date().toISOString(),
-    };
+  const completeOnboarding = async (prefs: UserPreferences) => {
+    const activeUsername = cachedAuthUser?.username;
+    if (cachedAuthUser) {
+      try {
+        await completeOnboardingApi(prefs);
+      } catch (e) {
+        console.warn('Failed to persist onboarding completion to backend:', e);
+      }
+    }
+    if (activeUsername && cachedAuthUser?.username !== activeUsername) {
+      return;
+    }
     if (cachedAuthUser) {
       cachedAuthUser = { ...cachedAuthUser, onboardingCompleted: true };
       try {
@@ -284,6 +289,12 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
         console.error('Failed to persist auth', e);
       }
     }
+    const updated: UserProfile = {
+      ...cachedProfile,
+      onboardingCompleted: true,
+      preferences: prefs,
+      updatedAt: new Date().toISOString(),
+    };
     saveToStorage(updated);
   };
 

@@ -128,7 +128,7 @@ export type ModelActionType =
 
 export interface DSATestCase {
   input: string;
-  expected_output: string;
+  expected_output?: string;
   is_hidden?: boolean;
   description?: string;
   actual_output?: string;
@@ -159,7 +159,7 @@ export interface TestResultItem {
   test_case_id?: string;
   test_index?: number;
   input: string;
-  expected_output: string;
+  expected_output?: string;
   actual_output: string;
   expected?: string;
   actual?: string;
@@ -350,6 +350,17 @@ export interface SessionEvent {
   data: Record<string, unknown>;
 }
 
+export interface CompanyLeetCodeQuestion {
+  problem_number?: number;
+  title: string;
+  slug: string;
+  url: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard' | string;
+  topic: string;
+  role_relevance?: string;
+  source_basis?: string;
+}
+
 export interface InterviewSession {
   session_id: string;
   id?: string;
@@ -392,7 +403,19 @@ export interface InterviewSession {
   degraded_flags?: string[];
   consent?: ConsentSettings;
   accessibility?: AccessibilitySettings;
+  company_leetcode_questions?: CompanyLeetCodeQuestion[];
+  companyLeetCodeQuestions?: CompanyLeetCodeQuestion[];
   metadata?: Record<string, unknown>;
+}
+
+export type InterviewSessionStatus = InterviewSession;
+
+export interface QuestionHintResponse {
+  hint: string;
+  hint_text: string;
+  hint_level: number;
+  turn?: InterviewTurn | null;
+  session?: InterviewSession;
 }
 
 export interface BackendInterviewSessionResponse {
@@ -423,6 +446,7 @@ export interface BackendInterviewSessionResponse {
   role_title?: string;
   company_name?: string;
   job_title?: string;
+  company_leetcode_questions?: CompanyLeetCodeQuestion[];
 }
 
 // ── Backend Evaluation, Report & History Contracts ───────────────────────────
@@ -473,6 +497,8 @@ export interface InterviewReport {
   transcript: InterviewTurn[];
   code_submissions?: CodeSubmissionItem[];
   action_items: string[];
+  company_leetcode_questions?: CompanyLeetCodeQuestion[];
+  companyLeetCodeQuestions?: CompanyLeetCodeQuestion[];
 }
 
 export interface BackendInterviewReportResponse {
@@ -499,6 +525,7 @@ export interface BackendInterviewReportResponse {
   resume_suggestions?: Array<Record<string, unknown>>;
   leetcode_practice_links?: Array<Record<string, unknown>>;
   leetcode_recommendations?: Array<Record<string, unknown>>;
+  company_leetcode_questions?: Array<Record<string, unknown>>;
   source_summary?: Array<Record<string, unknown>>;
   limitations?: string[];
   limitations_and_disclaimer?: string;
@@ -612,12 +639,15 @@ export interface DSATestResult {
 }
 
 export interface LeetCodeRecommendation {
+  problem_number?: number;
   title: string;
   slug: string;
   url: string;
+  leetcode_url?: string;
   difficulty: 'Easy' | 'Medium' | 'Hard';
   topics: string[];
   whyRecommended: string;
+  source_basis?: string;
 }
 
 export interface PracticePlanDay {
@@ -626,8 +656,13 @@ export interface PracticePlanDay {
   objectives: string[];
   recommendedTasks: string[];
   leetCodeSlug?: string;
+  leetcode_url?: string;
+  problem_number?: number;
+  source_basis?: string;
   reflectionPrompt: string;
 }
+
+export type DayPracticePlan = PracticePlanDay;
 
 export interface ReplayHistoryEntry {
   answer: string;
@@ -664,6 +699,8 @@ export interface UIInterviewReport {
   questions: QuestionReview[];
   dsaOverall?: DSATestResult;
   leetCodeRecommendations: LeetCodeRecommendation[];
+  companyLeetCodeQuestions?: CompanyLeetCodeQuestion[];
+  company_leetcode_questions?: CompanyLeetCodeQuestion[];
   sevenDayPlan: PracticePlanDay[];
   replayDeltas?: AttemptComparisonItem[];
   sourceSummary?: SourceEvidenceItem[];
@@ -694,6 +731,8 @@ export interface UIInterviewSession {
   questionsCount?: number;
   consent?: ConsentSettings;
   accessibility?: AccessibilitySettings;
+  companyLeetCodeQuestions?: CompanyLeetCodeQuestion[];
+  company_leetcode_questions?: CompanyLeetCodeQuestion[];
 }
 
 export interface CreateInterviewInput {
@@ -716,7 +755,7 @@ export interface CreateInterviewInput {
 
 export interface HubStatistics {
   totalInterviews: number;
-  averageReadinessBand: UIReadinessBand;
+  averageReadinessBand: UIReadinessBand | null;
   strongSkills: string[];
   areasToPractice: string[];
 }
@@ -804,19 +843,104 @@ export interface AnalyticsTrajectoryPoint {
   score: number;
   readiness_band?: string;
   role_title?: string;
+  job_title?: string;
   company_name?: string;
   mode?: string;
+  interview_mode?: string;
+}
+
+export interface DimensionAnalyticsItem {
+  dimension: string;
+  dimension_name: string;
+  attempts_count: number;
+  sessions_count: number;
+  first_score: number;
+  latest_score: number;
+  average_score: number;
+  trajectory_delta: number;
+  trend: 'improving' | 'declining' | 'stable' | string;
+}
+
+export interface PriorityCompetencyItem {
+  dimension: string;
+  dimension_name: string;
+  average_score: number | null;
+  latest_score: number | null;
+  trajectory_delta: number;
+  priority: 'High' | 'Medium' | 'Low' | string;
+  recommended_focus: string;
+}
+
+export interface AnalyticsSevenDayPlanDay {
+  day: number;
+  competency: string;
+  theme: string;
+  objective: string;
+  drill: string;
+}
+
+export interface AnalyticsReplayTurnItem {
+  session_id: string;
+  turn_id?: string | null;
+  question_id?: string | null;
+  attempts_count: number;
+  original_score: number;
+  replay_score: number;
+  delta: number;
+}
+
+export interface AnalyticsReplaySummary {
+  replayed_turns_count: number;
+  total_replay_attempts: number;
+  improved_turns_count: number;
+  average_improvement_delta: number;
+  replayed_turns?: AnalyticsReplayTurnItem[];
+}
+
+export interface CohortBenchmarkEntry {
+  cohort: string;
+  sample_size: number;
+  count: number;
+  sample_size_threshold: number;
+  sample_size_sufficient: boolean;
+  comparative_claims_allowed: boolean;
+  disclaimer: string | null;
+  readiness_band_distribution: Record<string, number>;
+  mean_overall_score: number | null;
+  median_overall_score: number | null;
+  p25_score: number | null;
+  p75_score: number | null;
+  comparative_summary: string | null;
+}
+
+export interface CohortBenchmark {
+  cohort_by: string;
+  total_consented_sessions: number;
+  excluded_opt_out_users_count: number;
+  sample_size_threshold: number;
+  sample_size_sufficient: boolean;
+  has_insufficient_sample: boolean;
+  comparative_claims_allowed: boolean;
+  disclaimer: string | null;
+  cohorts: Record<string, CohortBenchmarkEntry>;
 }
 
 export interface CandidateAnalyticsSummary {
   total_sessions: number;
   average_score: number;
-  strong_dimensions: string[];
-  weak_dimensions: string[];
+  overall_trajectory_delta: number;
+  strong_dimensions: DimensionAnalyticsItem[];
+  weak_dimensions: DimensionAnalyticsItem[];
+  dimension_trajectories: DimensionAnalyticsItem[];
+  priority_competencies: PriorityCompetencyItem[];
+  seven_day_priority_plan: AnalyticsSevenDayPlanDay[];
+  replay_summary: AnalyticsReplaySummary;
+  cohort_benchmark: CohortBenchmark | null;
   trajectory: AnalyticsTrajectoryPoint[];
   replays_completed: number;
   avg_replay_delta: number;
   cohort_sample_disclaimer: string;
+  analytics_opt_out?: boolean;
 }
 
 export interface HumanReviewPayload {
@@ -841,11 +965,41 @@ export interface CalibrationDimensionAlignment {
   count: number;
 }
 
+export interface CalibrationBreakdownMetrics {
+  review_count: number;
+  mean_absolute_error: number;
+  exact_within_0_5_rate: number;
+  pearson_correlation: number | null;
+  band_agreement_rate: number | null;
+  sample_size_sufficient?: boolean;
+}
+
+export interface CalibrationDriftAlert {
+  code: string;
+  severity: 'critical' | 'warning' | 'info';
+  message: string;
+  question_type?: string;
+  version_key?: string;
+}
+
 export interface CalibrationSummary {
+  review_count: number;
   total_reviews: number;
   mean_absolute_error: number;
+  exact_within_0_5_rate: number;
   within_half_point_rate: number;
+  pearson_correlation: number | null;
+  band_agreement_rate: number | null;
+  sample_size_sufficient: boolean;
+  sample_size_threshold: number;
+  mae_alert_threshold: number;
+  alerts: CalibrationDriftAlert[];
   dimension_alignment: Record<string, CalibrationDimensionAlignment>;
+  by_question_type: Record<string, CalibrationBreakdownMetrics>;
+  by_rubric_version: Record<string, CalibrationBreakdownMetrics>;
+  by_prompt_version: Record<string, CalibrationBreakdownMetrics>;
+  by_evaluator_version: Record<string, CalibrationBreakdownMetrics>;
+  by_version_pair: Record<string, CalibrationBreakdownMetrics>;
   recent_reviews?: Array<{
     session_id: string;
     turn_id: string;
@@ -856,7 +1010,7 @@ export interface CalibrationSummary {
     reviewed_at: string;
   }>;
   calibration_status?: string;
-  disclaimer?: string;
+  disclaimer?: string | null;
 }
 
 export interface AttemptComparisonItem {

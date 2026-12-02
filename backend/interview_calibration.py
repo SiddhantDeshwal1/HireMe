@@ -31,18 +31,22 @@ try:
     import interview_db
     from interview_evaluator import get_readiness_band
     from interview_report import QuestionReplayManager
-    from applications import SAMPLE_SIZE_THRESHOLD, INSUFFICIENT_SAMPLE_DISCLAIMER
+    from applications import SAMPLE_SIZE_THRESHOLD
 except ImportError:
     from backend.database import get_connection
     from backend import interview_db
     from backend.interview_evaluator import get_readiness_band
     from backend.interview_report import QuestionReplayManager
-    from backend.applications import SAMPLE_SIZE_THRESHOLD, INSUFFICIENT_SAMPLE_DISCLAIMER
+    from backend.applications import SAMPLE_SIZE_THRESHOLD
 
 log = logging.getLogger(__name__)
 
 MAE_ALERT_THRESHOLD = 0.5
 COMPLETED_SESSION_STATES = ("completed", "report_ready")
+INSUFFICIENT_SAMPLE_DISCLAIMER = (
+    f"Sample size is insufficient (fewer than {SAMPLE_SIZE_THRESHOLD} interview sessions/reviews "
+    "in one or more compared groups); differences do not establish causation."
+)
 
 _PRIORITY_ADVICE_MAP: Dict[str, str] = {
     "requirement_clarification": "Confirm constraints, input bounds, and edge cases before proposing a design or solution.",
@@ -415,14 +419,17 @@ def _compute_pearson(xs: List[float], ys: List[float]) -> Optional[float]:
 
 def _compute_calibration_metrics(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     count = len(rows)
-    if count == 0:
+    if count < SAMPLE_SIZE_THRESHOLD:
         return {
-            "review_count": 0,
-            "mean_absolute_error": 0.0,
-            "exact_within_0_5_rate": 0.0,
+            "review_count": count,
+            "mean_absolute_error": None,
+            "exact_within_0_5_rate": None,
+            "within_half_point_rate": None,
             "pearson_correlation": None,
-            "band_agreement_rate": 0.0,
+            "band_agreement_rate": None,
             "sample_size_sufficient": False,
+            "calibration_status": "insufficient_sample",
+            "disclaimer": INSUFFICIENT_SAMPLE_DISCLAIMER,
         }
 
     human_scores = [float(r["human_weighted_score"]) for r in rows]
@@ -440,14 +447,18 @@ def _compute_calibration_metrics(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         if get_readiness_band(h) == get_readiness_band(a)
     )
     band_rate = round(band_matches / count, 4)
+    cal_status = "drift_alert" if mae > MAE_ALERT_THRESHOLD else "calibrated"
 
     return {
         "review_count": count,
         "mean_absolute_error": mae,
         "exact_within_0_5_rate": within_half_rate,
+        "within_half_point_rate": within_half_rate,
         "pearson_correlation": pearson,
         "band_agreement_rate": band_rate,
-        "sample_size_sufficient": count >= SAMPLE_SIZE_THRESHOLD,
+        "sample_size_sufficient": True,
+        "calibration_status": cal_status,
+        "disclaimer": None,
     }
 
 
@@ -532,7 +543,7 @@ def get_calibration_dashboard(
     )
 
     alerts: List[Dict[str, Any]] = []
-    if overall["review_count"] < SAMPLE_SIZE_THRESHOLD:
+    if not overall["sample_size_sufficient"]:
         alerts.append({
             "code": "insufficient_calibration_sample",
             "severity": "warning",
@@ -542,7 +553,11 @@ def get_calibration_dashboard(
             ),
         })
 
-    if overall["review_count"] > 0 and overall["mean_absolute_error"] > MAE_ALERT_THRESHOLD:
+    if (
+        overall["sample_size_sufficient"]
+        and overall["mean_absolute_error"] is not None
+        and overall["mean_absolute_error"] > MAE_ALERT_THRESHOLD
+    ):
         alerts.append({
             "code": "mae_threshold_exceeded",
             "severity": "critical",
@@ -553,7 +568,11 @@ def get_calibration_dashboard(
         })
 
     for qtype, stats in by_question_type.items():
-        if stats["review_count"] > 0 and stats["mean_absolute_error"] > MAE_ALERT_THRESHOLD:
+        if (
+            stats["sample_size_sufficient"]
+            and stats["mean_absolute_error"] is not None
+            and stats["mean_absolute_error"] > MAE_ALERT_THRESHOLD
+        ):
             alerts.append({
                 "code": "question_type_mae_exceeded",
                 "severity": "warning",
@@ -565,7 +584,11 @@ def get_calibration_dashboard(
             })
 
     for ver_key, stats in by_version_pair.items():
-        if stats["review_count"] > 0 and stats["mean_absolute_error"] > MAE_ALERT_THRESHOLD:
+        if (
+            stats["sample_size_sufficient"]
+            and stats["mean_absolute_error"] is not None
+            and stats["mean_absolute_error"] > MAE_ALERT_THRESHOLD
+        ):
             alerts.append({
                 "code": "version_drift_mae_exceeded",
                 "severity": "warning",
@@ -580,7 +603,6 @@ def get_calibration_dashboard(
         **overall,
         "sample_size_threshold": SAMPLE_SIZE_THRESHOLD,
         "mae_alert_threshold": MAE_ALERT_THRESHOLD,
-        "disclaimer": None if overall["sample_size_sufficient"] else INSUFFICIENT_SAMPLE_DISCLAIMER,
         "by_question_type": by_question_type,
         "by_rubric_version": by_rubric_version,
         "by_prompt_version": by_prompt_version,
@@ -937,7 +959,8 @@ def get_aggregate_outcome_benchmark(
     clauses = [
         "s.state IN ('completed', 'report_ready')",
         "COALESCE(pref.analytics_opt_out, 0) = 0",
-        "(c.id IS NULL OR c.revoked_at IS NULL)",
+        "c.id IS NOT NULL",
+        "c.revoked_at IS NULL",
     ]
     params: List[Any] = []
     if interview_mode:
@@ -985,28 +1008,28 @@ def get_aggregate_outcome_benchmark(
         cohort_buckets.setdefault(cohort_key, []).append((score_val, band))
 
     cohorts: Dict[str, Dict[str, Any]] = {}
+    raw_total_consented = 0
     for cohort_key, items in sorted(cohort_buckets.items()):
         sample_size = len(items)
+        raw_total_consented += sample_size
         is_sufficient = sample_size >= SAMPLE_SIZE_THRESHOLD
         scores = sorted(sc for sc, _ in items)
 
-        band_counts: Dict[str, int] = {}
-        for _, band in items:
-            band_counts[band] = band_counts.get(band, 0) + 1
-
-        cohort_entry: Dict[str, Any] = {
-            "cohort": cohort_key,
-            "sample_size": sample_size,
-            "count": sample_size,
-            "sample_size_threshold": SAMPLE_SIZE_THRESHOLD,
-            "sample_size_sufficient": is_sufficient,
-            "comparative_claims_allowed": is_sufficient,
-            "disclaimer": None if is_sufficient else INSUFFICIENT_SAMPLE_DISCLAIMER,
-            "readiness_band_distribution": band_counts,
-        }
-
         if is_sufficient:
-            cohort_entry.update({
+            band_counts: Dict[str, int] = {}
+            for _, band in items:
+                band_counts[band] = band_counts.get(band, 0) + 1
+
+            cohort_entry: Dict[str, Any] = {
+                "cohort": cohort_key,
+                "sample_size": sample_size,
+                "count": sample_size,
+                "sample_size_bucket": f">={SAMPLE_SIZE_THRESHOLD}",
+                "sample_size_threshold": SAMPLE_SIZE_THRESHOLD,
+                "sample_size_sufficient": True,
+                "comparative_claims_allowed": True,
+                "disclaimer": None,
+                "readiness_band_distribution": band_counts,
                 "mean_overall_score": round(sum(scores) / sample_size, 4),
                 "median_overall_score": _percentile(scores, 0.50),
                 "p25_score": _percentile(scores, 0.25),
@@ -1015,28 +1038,37 @@ def get_aggregate_outcome_benchmark(
                     f"Cohort '{cohort_key}' meets the >= {SAMPLE_SIZE_THRESHOLD} sample "
                     f"threshold (n={sample_size}) with mean score {sum(scores) / sample_size:.2f}/4.0."
                 ),
-            })
+            }
         else:
-            cohort_entry.update({
-                "mean_overall_score": round(sum(scores) / sample_size, 4) if sample_size > 0 else None,
+            cohort_entry = {
+                "cohort": cohort_key,
+                "sample_size": None,
+                "count": None,
+                "sample_size_bucket": f"<{SAMPLE_SIZE_THRESHOLD}",
+                "sample_size_threshold": SAMPLE_SIZE_THRESHOLD,
+                "sample_size_sufficient": False,
+                "comparative_claims_allowed": False,
+                "disclaimer": INSUFFICIENT_SAMPLE_DISCLAIMER,
+                "readiness_band_distribution": {},
+                "mean_overall_score": None,
                 "median_overall_score": None,
                 "p25_score": None,
                 "p75_score": None,
                 "comparative_summary": None,
-            })
+            }
 
         cohorts[cohort_key] = cohort_entry
 
-    total_consented_sessions = sum(c["sample_size"] for c in cohorts.values())
     all_sufficient = (
         bool(cohorts)
-        and total_consented_sessions >= SAMPLE_SIZE_THRESHOLD
+        and raw_total_consented >= SAMPLE_SIZE_THRESHOLD
         and all(c["sample_size_sufficient"] for c in cohorts.values())
     )
 
     return {
         "cohort_by": cohort_field,
-        "total_consented_sessions": total_consented_sessions,
+        "total_consented_sessions": raw_total_consented if all_sufficient else None,
+        "sample_size_bucket": f">={SAMPLE_SIZE_THRESHOLD}" if raw_total_consented >= SAMPLE_SIZE_THRESHOLD else f"<{SAMPLE_SIZE_THRESHOLD}",
         "excluded_opt_out_users_count": excluded_opt_out_users,
         "sample_size_threshold": SAMPLE_SIZE_THRESHOLD,
         "sample_size_sufficient": all_sufficient,

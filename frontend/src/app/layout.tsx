@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { Navbar } from '@/components/layout/Navbar';
+import { OnboardingGate } from '@/components/layout/OnboardingGate';
 import { Footer } from '@/components/layout/Footer';
 import { PreferencesProvider } from '@/context/PreferencesContext';
 import { ChatProvider } from '@/context/ChatContext';
@@ -43,6 +44,7 @@ export default function RootLayout({
               <TooltipProvider>
                 <div className="relative flex flex-col min-h-screen">
                   <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-[100] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:shadow-md">Skip to content</a>
+                  <OnboardingGate />
                   <Navbar />
                   <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-h-0 scroll-mt-16">{children}</main>
                   <Footer />

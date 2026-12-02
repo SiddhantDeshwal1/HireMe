@@ -9,10 +9,10 @@ from __future__ import annotations
 import re
 
 try:
-    from chat_guardrails import sanitize_candidate_context, sanitize_job_context
+    from chat_guardrails import sanitize_candidate_context, sanitize_job_context, scrub_pii
     from models.chat import ChatCandidateContext, ChatJobContext
 except ImportError:
-    from backend.chat_guardrails import sanitize_candidate_context, sanitize_job_context
+    from backend.chat_guardrails import sanitize_candidate_context, sanitize_job_context, scrub_pii
     from backend.models.chat import ChatCandidateContext, ChatJobContext
 
 # ── Deterministic Fallback & Refusal Messages ─────────────────────────────────
@@ -156,7 +156,8 @@ def _format_experience(job: ChatJobContext) -> str:
 
 def _sanitize_snapshot_text(snapshot: str) -> str:
     cleaned = _HTML_TAG_RE.sub(" ", snapshot)
-    cleaned = cleaned.replace("<", "(").replace(">", ")").strip()
+    cleaned = cleaned.replace("<", "(").replace(">", ")")
+    cleaned = scrub_pii(cleaned).strip()
     return cleaned[:1500]
 
 

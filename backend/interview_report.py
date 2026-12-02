@@ -25,11 +25,19 @@ try:
         QuestionEvaluationResult,
         get_readiness_band,
     )
+    from backend.interview_dsa_catalog import (
+        DSA_CATALOG_PROBLEMS,
+        recommend_similar_problems,
+    )
 except ImportError:
     from interview_evaluator import (
         FullInterviewEvaluation,
         QuestionEvaluationResult,
         get_readiness_band,
+    )
+    from interview_dsa_catalog import (
+        DSA_CATALOG_PROBLEMS,
+        recommend_similar_problems,
     )
 
 log = logging.getLogger(__name__)
@@ -51,13 +59,14 @@ def sanitize_coaching_text(text: str) -> str:
     return sanitized
 
 
-# ── LeetCode Curated Recommendations Database ─────────────────────────────────
+# ── LeetCode Curated Recommendations Database (Fallback Pool Only) ─────────────
 
-LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
+LEETCODE_DATABASE: dict[str, list[dict[str, Any]]] = {
     "arrays_pointers": [
         {
             "title": "Two Sum",
             "url": "https://leetcode.com/problems/two-sum/",
+            "problem_number": 1,
             "difficulty": "Easy",
             "topic": "Hash Map & Array",
             "reason": "Master standard complement lookup in single-pass O(N) time.",
@@ -65,6 +74,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "3Sum",
             "url": "https://leetcode.com/problems/3sum/",
+            "problem_number": 15,
             "difficulty": "Medium",
             "topic": "Two Pointers & Sorting",
             "reason": "Crucial for duplicate handling and multi-pointer boundary convergence.",
@@ -72,6 +82,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Longest Substring Without Repeating Characters",
             "url": "https://leetcode.com/problems/longest-substring-without-repeating-characters/",
+            "problem_number": 3,
             "difficulty": "Medium",
             "topic": "Sliding Window",
             "reason": "Develop intuitive dynamic sliding window state management.",
@@ -79,6 +90,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Minimum Window Substring",
             "url": "https://leetcode.com/problems/minimum-window-substring/",
+            "problem_number": 76,
             "difficulty": "Hard",
             "topic": "Sliding Window & Hash Map",
             "reason": "Gold standard for edge cases and frequency map window contraction.",
@@ -88,6 +100,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Binary Tree Level Order Traversal",
             "url": "https://leetcode.com/problems/binary-tree-level-order-traversal/",
+            "problem_number": 102,
             "difficulty": "Medium",
             "topic": "Tree BFS",
             "reason": "Foundational queue-based breadth-first tree traversal pattern.",
@@ -95,6 +108,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Number of Islands",
             "url": "https://leetcode.com/problems/number-of-islands/",
+            "problem_number": 200,
             "difficulty": "Medium",
             "topic": "Graph DFS / BFS / Disjoint Set",
             "reason": "Core matrix traversal and connected components identification.",
@@ -102,6 +116,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Course Schedule",
             "url": "https://leetcode.com/problems/course-schedule/",
+            "problem_number": 207,
             "difficulty": "Medium",
             "topic": "Topological Sort & Cycle Detection",
             "reason": "Essential for dependency resolution, DAGs, and Kahn's algorithm.",
@@ -111,6 +126,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Coin Change",
             "url": "https://leetcode.com/problems/coin-change/",
+            "problem_number": 322,
             "difficulty": "Medium",
             "topic": "Dynamic Programming",
             "reason": "Exemplary unbounded knapsack minimum subproblem memoization.",
@@ -118,6 +134,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Longest Increasing Subsequence",
             "url": "https://leetcode.com/problems/longest-increasing-subsequence/",
+            "problem_number": 300,
             "difficulty": "Medium",
             "topic": "DP & Binary Search (Patience Sorting)",
             "reason": "Practice advancing from O(N^2) baseline to O(N log N) optimal design.",
@@ -127,6 +144,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Merge Intervals",
             "url": "https://leetcode.com/problems/merge-intervals/",
+            "problem_number": 56,
             "difficulty": "Medium",
             "topic": "Intervals & Sorting",
             "reason": "Learn sorting by start times and interval overlap merging.",
@@ -134,6 +152,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Top K Frequent Elements",
             "url": "https://leetcode.com/problems/top-k-frequent-elements/",
+            "problem_number": 347,
             "difficulty": "Medium",
             "topic": "Min-Heap / Bucket Sort",
             "reason": "High-frequency interview staple for bounded heap memory vs QuickSelect.",
@@ -143,6 +162,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "LRU Cache",
             "url": "https://leetcode.com/problems/lru-cache/",
+            "problem_number": 146,
             "difficulty": "Medium",
             "topic": "Doubly Linked List + Hash Map",
             "reason": "The quintessential O(1) eviction and memory management problem.",
@@ -150,6 +170,7 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
         {
             "title": "Design Twitter",
             "url": "https://leetcode.com/problems/design-twitter/",
+            "problem_number": 355,
             "difficulty": "Medium",
             "topic": "Object Oriented Design & Merge K Sorted Lists",
             "reason": "Bridges algorithmic heaps with realistic social feed fan-out models.",
@@ -158,63 +179,65 @@ LEETCODE_DATABASE: dict[str, list[dict[str, str]]] = {
 }
 
 
-# ── Company Pattern Knowledge Base ───────────────────────────────────────────
+# ── Offline Baseline Company Pattern Reference ────────────────────────────────
+
+OFFLINE_BASELINE_BADGE = "Offline Baseline Pattern (live web/LLM research unavailable)"
 
 COMPANY_PATTERNS: dict[str, dict[str, Any]] = {
     "google": {
         "company_name": "Google",
-        "confidence_badge": "High Confidence: Verified 2025/2026 Engineering Loop",
-        "loop_structure": "Recruiter Screen -> 1 Technical Phone Screen (45m DSA) -> Virtual Onsite (3x DSA Coding, 1x System Design, 1x Googleyness & Leadership).",
+        "confidence_badge": OFFLINE_BASELINE_BADGE,
+        "loop_structure": "Recruiter Screen -> Technical Screen -> Virtual Onsite (DSA Coding, System Design, Behavioral/Leadership).",
         "key_pillars": [
             "DSA: Clean modular code, optimal Big-O trade-offs, defensive boundary checks",
-            "System Design: Web-scale distributed architectures, fault isolation, RPC protocols",
-            "Googleyness: Intellectual humility, bias for action, psychological safety in teams",
+            "System Design: Distributed architectures, fault isolation, RPC protocols",
+            "Collaboration & Leadership: Intellectual humility, structured reasoning, team impact",
         ],
-        "notes": "Interviewers prioritize clean algorithmic proofs and edge case thoroughness before typing code.",
+        "notes": "Offline baseline reference; interviewers typically emphasize clean algorithmic proofs and edge-case rigor.",
     },
     "meta": {
         "company_name": "Meta",
-        "confidence_badge": "High Confidence: Verified 2025/2026 Engineering Loop",
-        "loop_structure": "Initial Screen (45m, 2 DSA questions) -> Onsite (2x Coding, 1x System Design / Product Architecture, 1x Behavioral).",
+        "confidence_badge": OFFLINE_BASELINE_BADGE,
+        "loop_structure": "Initial Technical Screen -> Onsite (Coding, System Design / Product Architecture, Behavioral).",
         "key_pillars": [
-            "Coding Speed & Fluency: Candidate must solve 2 medium problems within 40 minutes with bug-free code",
+            "Coding Speed & Fluency: Solving problems cleanly with minimal syntax friction",
             "System Design: Pragmatic end-to-end service diagrams, data models, caching, and fan-out",
-            "Behavioral: Resolving ambiguous conflicts, direct ownership, moving fast with high quality",
+            "Behavioral: Resolving ambiguous conflicts, direct ownership, execution velocity",
         ],
-        "notes": "Fast pacing is critical; spend at most 2-3 minutes outlining the approach before writing clean code.",
+        "notes": "Offline baseline reference; concise approach framing before coding helps maintain pacing.",
     },
     "amazon": {
         "company_name": "Amazon",
-        "confidence_badge": "High Confidence: Verified 2025/2026 Engineering Loop",
-        "loop_structure": "Online Assessment (OA) -> Virtual Onsite (4-5 rounds, each dedicated 50% to 1-2 Leadership Principles + 50% Coding/Design, including 1 Bar Raiser).",
+        "confidence_badge": OFFLINE_BASELINE_BADGE,
+        "loop_structure": "Online Assessment -> Virtual Onsite (Leadership Principles + Coding/Design rounds).",
         "key_pillars": [
-            "16 Leadership Principles: Customer Obsession, Ownership, Bias for Action, Dive Deep",
-            "STAR Format: Quantitative metrics mandatory for every Result",
-            "Bar Raiser Round: Independent auditor assessing long-term cultural and technical bar",
+            "Leadership Principles: Customer Obsession, Ownership, Bias for Action, Dive Deep",
+            "STAR Format: Quantitative metrics for every Result",
+            "Technical & Cultural Bar: Independent assessment of long-term engineering judgment",
         ],
-        "notes": "Every single round rigorously assesses Leadership Principles; prepare 6-8 distinct deep STAR stories.",
+        "notes": "Offline baseline reference; prepare distinct STAR stories with measurable outcomes.",
     },
     "stripe": {
         "company_name": "Stripe",
-        "confidence_badge": "High Confidence: Verified 2025/2026 Engineering Loop",
-        "loop_structure": "Screening (45m) -> Virtual Onsite (Bug hunt / Repo debugging, Practical API feature integration, System Design, Behavioral).",
+        "confidence_badge": OFFLINE_BASELINE_BADGE,
+        "loop_structure": "Technical Screen -> Virtual Onsite (Debugging/Integration, Practical Coding, System Design, Behavioral).",
         "key_pillars": [
-            "Practical Software Engineering: Working in a real IDE with documentation, running tests, reading existing repos",
-            "API Architecture: Backward compatibility, idempotency keys, payment consistency guarantees",
+            "Practical Software Engineering: Navigating existing codebases, documentation, and tests",
+            "API Architecture: Backward compatibility, idempotency keys, consistency guarantees",
             "Communication: Clear documentation, empathetic cross-functional collaboration",
         ],
-        "notes": "Avoid purely abstract whiteboard puzzles; focus on clean variable naming, exception handling, and running tests.",
+        "notes": "Offline baseline reference; emphasize clean naming, error handling, and running tests.",
     },
     "general": {
         "company_name": "General Tech Industry Standard",
-        "confidence_badge": "Medium Confidence: Aggregated Employee Reports",
-        "loop_structure": "Recruiter Screen (30m) -> Technical Screen (45-60m) -> Onsite (Coding, Architecture, Behavioral / Culture fit).",
+        "confidence_badge": OFFLINE_BASELINE_BADGE,
+        "loop_structure": "Recruiter Screen -> Technical Screen -> Onsite (Coding, Architecture, Behavioral / Culture fit).",
         "key_pillars": [
             "Problem Clarification: Proactively confirming assumptions and constraints",
             "Algorithmic Correctness: Optimal time/space complexity with verified unit tests",
             "Communication & Reflection: Thinking aloud clearly and taking interviewer feedback constructively",
         ],
-        "notes": "Balanced technical assessment prioritizing core fundamentals, trade-off awareness, and clear communication.",
+        "notes": "Offline baseline reference prioritizing core fundamentals, trade-off awareness, and clear communication.",
     },
 }
 

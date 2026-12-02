@@ -21,6 +21,109 @@ except ImportError:
 
 log = logging.getLogger(__name__)
 
+_EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
+
+_PHONE_RE = re.compile(
+    r"(?<!\d)(?:"
+    r"\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?(?:\d[\s.-]?){7,13}\d"
+    r"|\(\d{2,4}\)[\s.-]?\d{3,5}[\s.-]?\d{3,5}"
+    r"|\d{3}[\s.-]\d{3}[\s.-]\d{4}"
+    r"|\d{5}[\s.-]\d{5}"
+    r")(?!\d)"
+)
+
+_FULL_URL_RE = re.compile(r"https?://[^\s<>\"')\]}|,]+", re.IGNORECASE)
+_DOMAIN_URL_RE = re.compile(
+    r"(?<![@\w.-])(?:www\.)?(?:"
+    r"linkedin\.com/in/[A-Za-z0-9_.-]+/?"
+    r"|github\.com/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?/?"
+    r"|leetcode\.com/(?:u/)?[A-Za-z0-9_.-]+/?"
+    r"|codeforces\.com/profile/[A-Za-z0-9_.-]+/?"
+    r")",
+    re.IGNORECASE,
+)
+_LABELED_PORTFOLIO_RE = re.compile(
+    r"\b(?:portfolio|website|site|blog)\s*:\s*((?:https?://)?[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:/[^\s,|]*)?)",
+    re.IGNORECASE,
+)
+
+_NON_NAME_WORDS = {
+    "resume", "curriculum", "vitae", "cv", "summary", "objective", "profile",
+    "contact", "experience", "work", "education", "skills", "technical",
+    "projects", "personal", "selected", "key", "featured", "academic", "page",
+    "portfolio", "email", "phone", "location", "address", "linkedin", "github",
+    "leetcode", "codeforces", "references", "certifications", "certificates",
+    "awards", "publications", "languages", "interests", "about", "overview",
+    "highlights", "core", "competencies", "achievements",
+    "software", "engineer", "developer", "programmer", "architect", "manager",
+    "director", "lead", "senior", "junior", "staff", "principal", "intern",
+    "internship", "analyst", "scientist", "designer", "consultant",
+    "specialist", "coordinator", "administrator", "full", "stack", "frontend",
+    "backend", "devops", "cloud", "data", "machine", "learning", "deep",
+    "artificial", "intelligence", "web", "mobile", "systems", "platform",
+    "product", "project", "research", "security", "quality", "assurance",
+    "site", "reliability", "retail", "operations", "customer", "accounts",
+    "managed", "built", "python", "java", "javascript", "typescript", "react",
+    "node", "aws", "docker", "kubernetes",
+    "university", "college", "institute", "school", "academy", "bachelor",
+    "master", "doctor", "phd", "degree", "computer", "science", "engineering",
+    "technology", "san", "francisco", "new", "york", "los", "angeles",
+    "united", "states", "kingdom", "india", "canada", "california", "texas",
+    "karnataka", "maharashtra", "bengaluru", "bangalore", "hyderabad",
+    "mumbai", "chennai", "delhi", "london", "seattle", "austin", "boston",
+    "chicago", "toronto", "berlin", "singapore",
+}
+
+_LOCATION_LABEL_RE = re.compile(
+    r"\b(?:location|address|based\s+in|city)\s*:\s*([^|\n•·;]+)",
+    re.IGNORECASE,
+)
+
+_LOCATION_CITY_REGION_RE = re.compile(
+    r"\b([A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+){0,2},\s*"
+    r"(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|"
+    r"MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|"
+    r"VA|WA|WV|WI|WY|DC|UK|US|ON|BC|QC|AB|NSW|VIC|KA|MH|TS|TG|DL|HR|UP|GJ|WB|KL|"
+    r"India|USA|U\.S\.A?\.|United\s+States|U\.K\.|United\s+Kingdom|Canada|"
+    r"Germany|France|Australia|Singapore|Netherlands|Ireland|Japan|Switzerland|"
+    r"Sweden|Spain|Italy|Brazil|UAE|Remote|California|New\s+York|Texas|"
+    r"Washington|Massachusetts|Illinois|Karnataka|Maharashtra|Telangana|"
+    r"Tamil\s+Nadu|Delhi|Haryana|Uttar\s+Pradesh|Gujarat|Kerala|West\s+Bengal))\b"
+)
+
+_JOB_TITLE_RE = re.compile(
+    r"^(?:(?:Senior|Sr\.?|Staff|Principal|Lead|Junior|Jr\.?|Associate|Entry[- ]Level|"
+    r"Founding|Chief|Head\s+of|VP\s+of)\s+)?"
+    r"(?:(?:Full[- ]?Stack|Back[- ]?End|Backend|Front[- ]?End|Frontend|Software|"
+    r"Web|Mobile|iOS|Android|Cloud|DevOps|Site\s+Reliability|Platform|"
+    r"Infrastructure|Systems|Embedded|Firmware|Data|Machine\s+Learning|ML|AI|"
+    r"Deep\s+Learning|NLP|Computer\s+Vision|Security|Application\s+Security|"
+    r"QA|Test|Automation|Product|Technical|Solutions|Research|"
+    r"Distributed\s+Systems|Python|Java|Go|Golang|React|Node\.?js|Rust|C\+\+)\s+)*"
+    r"(?:Software\s+Engineer|Engineer|Developer|Architect|Programmer|"
+    r"Data\s+Scientist|Machine\s+Learning\s+Scientist|Research\s+Scientist|"
+    r"Product\s+Manager|Engineering\s+Manager|Tech\s+Lead|Technical\s+Lead|"
+    r"SRE|DevOps\s+Engineer|Analyst|Consultant|Intern)"
+    r"(?:\s*(?:I{1,3}|IV|V|\d))?$",
+    re.IGNORECASE,
+)
+
+_PROJECT_HEADING_RE = re.compile(
+    r"^\s*(?:#{1,4}\s*)?(?:key\s+|personal\s+|selected\s+|featured\s+|academic\s+|side\s+|notable\s+|major\s+)?projects\s*(?:\([^)]*\))?\s*:?\s*$",
+    re.IGNORECASE,
+)
+
+_SECTION_HEADING_RE = re.compile(
+    r"^\s*(?:#{1,4}\s*)?(?:work\s+experience|professional\s+experience|experience|"
+    r"employment(?:\s+history)?|education|academic\s+background|skills|"
+    r"technical\s+skills|core\s+skills|technologies|certifications|certificates|"
+    r"awards|honors|publications|achievements|languages|interests|hobbies|"
+    r"summary|profile|objective|references|volunteer(?:ing)?)\s*:?\s*$",
+    re.IGNORECASE,
+)
+
+_BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*•◦▪‣]|(?:\d{1,2}[.)]))\s+")
+
 # ── Skill Taxonomies ──────────────────────────────────────────────────────────
 
 LANGUAGES = [
@@ -98,6 +201,316 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> str:
     except Exception as exc:
         log.warning("pypdf extraction failed: %s", exc)
         return ""
+
+
+def _normalize_url(raw: str) -> str:
+    cleaned = raw.strip().rstrip(".,;)|]>")
+    if not cleaned:
+        return ""
+    if not cleaned.lower().startswith(("http://", "https://")):
+        return f"https://{cleaned}"
+    return cleaned
+
+
+def _extract_email(text: str) -> str:
+    match = _EMAIL_RE.search(text)
+    return match.group(0).strip() if match else ""
+
+
+def _extract_phone(text: str) -> str:
+    for match in _PHONE_RE.finditer(text):
+        candidate = match.group(0).strip()
+        digits = re.sub(r"\D", "", candidate)
+        if 10 <= len(digits) <= 15:
+            return candidate
+    return ""
+
+
+def _extract_urls(text: str) -> dict[str, str]:
+    urls: list[str] = []
+    seen: set[str] = set()
+
+    def add_url(raw: str) -> None:
+        norm = _normalize_url(raw)
+        if not norm:
+            return
+        key = norm.lower().rstrip("/")
+        if key not in seen:
+            seen.add(key)
+            urls.append(norm)
+
+    for match in _FULL_URL_RE.finditer(text):
+        add_url(match.group(0))
+    for match in _DOMAIN_URL_RE.finditer(text):
+        add_url(match.group(0))
+    for match in _LABELED_PORTFOLIO_RE.finditer(text):
+        add_url(match.group(1))
+
+    result = {
+        "linkedinUrl": "",
+        "githubUrl": "",
+        "portfolioUrl": "",
+        "leetcodeUrl": "",
+        "codeforcesUrl": "",
+    }
+    portfolio_candidates: list[str] = []
+
+    for url in urls:
+        lower = url.lower()
+        if "linkedin.com/" in lower:
+            if not result["linkedinUrl"]:
+                result["linkedinUrl"] = url
+        elif "github.com/" in lower:
+            # Prefer a profile-level GitHub URL over a specific repository URL if present.
+            path_part = lower.split("github.com/", 1)[1].strip("/")
+            is_profile = "/" not in path_part and bool(path_part)
+            if not result["githubUrl"] or (is_profile and "/" in result["githubUrl"].lower().split("github.com/", 1)[1].strip("/")):
+                result["githubUrl"] = url
+        elif "leetcode.com/" in lower:
+            if not result["leetcodeUrl"]:
+                result["leetcodeUrl"] = url
+        elif "codeforces.com/" in lower:
+            if not result["codeforcesUrl"]:
+                result["codeforcesUrl"] = url
+        else:
+            portfolio_candidates.append(url)
+
+    if portfolio_candidates:
+        result["portfolioUrl"] = portfolio_candidates[0]
+
+    return result
+
+
+def _is_valid_name_segment(segment: str) -> tuple[str, str] | None:
+    cleaned = re.sub(r"^[#*•\-\s]+|[#*•\-\s]+$", "", segment).strip()
+    if not cleaned or any(ch in cleaned for ch in (",", ":", "/", "@", "|")) or any(ch.isdigit() for ch in cleaned):
+        return None
+    words = cleaned.split()
+    if not (2 <= len(words) <= 3):
+        return None
+
+    all_upper = all(w.isupper() and w.isalpha() and len(w) >= 2 for w in words)
+    normalized_words: list[str] = []
+    alpha_words = 0
+
+    for idx, word in enumerate(words):
+        bare = word.rstrip(".")
+        if bare.lower() in _NON_NAME_WORDS:
+            return None
+        if all_upper:
+            normalized_words.append(bare.capitalize())
+            alpha_words += 1
+            continue
+        # Allow middle initial like "M." or "J" between first and last names
+        if idx == 1 and len(words) == 3 and re.fullmatch(r"[A-Z]\.?", word):
+            normalized_words.append(word)
+            continue
+        if not re.fullmatch(r"[A-Z][a-z'’-]{1,24}(?:-[A-Z][a-z'’-]{1,24})?", word):
+            return None
+        normalized_words.append(word)
+        alpha_words += 1
+
+    if alpha_words < 2:
+        return None
+    return normalized_words[0], " ".join(normalized_words[1:])
+
+
+def _extract_name(lines: list[str]) -> tuple[str, str]:
+    top_lines = lines[:10]
+    for line in top_lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if _EMAIL_RE.search(stripped) or _FULL_URL_RE.search(stripped) or _DOMAIN_URL_RE.search(stripped) or _PHONE_RE.search(stripped):
+            continue
+        parsed = _is_valid_name_segment(stripped)
+        if parsed:
+            return parsed
+
+    # Fallback: check the first segment of a pipe/bullet-delimited header line.
+    for line in top_lines[:4]:
+        for sep in ("|", "•", "·"):
+            if sep in line:
+                first_part = line.split(sep, 1)[0].strip()
+                if not (_EMAIL_RE.search(first_part) or _FULL_URL_RE.search(first_part) or _PHONE_RE.search(first_part)):
+                    parsed = _is_valid_name_segment(first_part)
+                    if parsed:
+                        return parsed
+    return "", ""
+
+
+def _extract_location(lines: list[str]) -> str:
+    top_lines = lines[:15]
+    for line in top_lines:
+        label_match = _LOCATION_LABEL_RE.search(line)
+        if label_match:
+            candidate = label_match.group(1).strip().rstrip(".,;")
+            if candidate and not _EMAIL_RE.search(candidate) and not _FULL_URL_RE.search(candidate):
+                return candidate
+
+    bad_city_words = {"engineer", "developer", "university", "college", "inc", "llc", "corp", "ltd", "technologies"}
+    for line in top_lines:
+        segments = re.split(r"[|•·;]", line)
+        for seg in segments:
+            seg_clean = seg.strip()
+            if not seg_clean or _EMAIL_RE.search(seg_clean) or _FULL_URL_RE.search(seg_clean) or _DOMAIN_URL_RE.search(seg_clean):
+                continue
+            match = _LOCATION_CITY_REGION_RE.search(seg_clean)
+            if match:
+                loc = match.group(1).strip()
+                city_part = loc.split(",", 1)[0].lower().split()
+                if not any(w in bad_city_words for w in city_part):
+                    return loc
+    return ""
+
+
+def _extract_current_title(lines: list[str], suggested_roles: list[str]) -> str:
+    in_experience = False
+    candidates: list[str] = []
+    for idx, line in enumerate(lines[:30]):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if re.match(r"^\s*(?:#{1,4}\s*)?(?:work\s+experience|professional\s+experience|experience|employment)\s*:?\s*$", stripped, re.IGNORECASE):
+            in_experience = True
+            continue
+        if _PROJECT_HEADING_RE.match(stripped) or (idx > 8 and not in_experience and _SECTION_HEADING_RE.match(stripped)):
+            if in_experience:
+                break
+            continue
+        if idx >= 10 and not in_experience:
+            continue
+
+        for raw_seg in re.split(r"[|•·]", stripped):
+            seg = raw_seg.strip()
+            if not seg or _EMAIL_RE.search(seg) or _FULL_URL_RE.search(seg) or _DOMAIN_URL_RE.search(seg) or _PHONE_RE.search(seg):
+                continue
+            # Strip trailing company/date context like "Senior Engineer at Acme (2022 - Present)"
+            seg = re.split(r"\s+(?:at|@|with)\s+|\s+[—–-]\s+|\s*\(", seg, maxsplit=1, flags=re.IGNORECASE)[0].strip(" ,:-")
+            if not seg or len(seg) > 65 or len(seg.split()) > 6:
+                continue
+            if _JOB_TITLE_RE.fullmatch(seg):
+                candidates.append(seg)
+        if candidates and (idx < 8 or in_experience):
+            return candidates[0]
+
+    if suggested_roles:
+        return suggested_roles[0]
+    return ""
+
+
+def _extract_best_projects(text: str) -> list[dict[str, Any]]:
+    lines = text.splitlines()
+    start_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if _PROJECT_HEADING_RE.match(line):
+            start_idx = idx + 1
+            break
+    if start_idx is None:
+        return []
+
+    section_lines: list[str] = []
+    for line in lines[start_idx:]:
+        if _SECTION_HEADING_RE.match(line):
+            break
+        section_lines.append(line.rstrip())
+
+    while section_lines and not section_lines[0].strip():
+        section_lines.pop(0)
+    while section_lines and not section_lines[-1].strip():
+        section_lines.pop()
+    if not section_lines:
+        return []
+
+    has_non_bullet_headers = any(
+        line.strip() and not _BULLET_PREFIX_RE.match(line)
+        for line in section_lines
+    )
+
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    saw_blank = False
+    saw_bullet_in_current = False
+
+    for line in section_lines:
+        stripped = line.strip()
+        if not stripped:
+            saw_blank = True
+            continue
+
+        is_bullet = bool(_BULLET_PREFIX_RE.match(line))
+        if has_non_bullet_headers:
+            starts_new = (not is_bullet) and bool(
+                not current or saw_blank or saw_bullet_in_current or "|" in stripped or stripped.startswith("#")
+            )
+        else:
+            starts_new = is_bullet or not current
+
+        if starts_new and current:
+            blocks.append(current)
+            current = [stripped]
+            saw_bullet_in_current = is_bullet
+        else:
+            current.append(stripped)
+            if is_bullet:
+                saw_bullet_in_current = True
+        saw_blank = False
+
+    if current:
+        blocks.append(current)
+
+    projects: list[dict[str, Any]] = []
+    for block in blocks:
+        if len(projects) >= 6:
+            break
+        block_text = "\n".join(block)
+        link = ""
+        url_match = _FULL_URL_RE.search(block_text) or _DOMAIN_URL_RE.search(block_text)
+        if url_match:
+            link = _normalize_url(url_match.group(0))
+
+        first_line = _BULLET_PREFIX_RE.sub("", block[0]).strip()
+        first_line = re.sub(r"^[#*`\s]+|[#*`\s]+$", "", first_line)
+        if url_match:
+            first_line = first_line.replace(url_match.group(0), "").strip()
+        first_line = re.sub(r"\(\s*\)|\[\s*\]", "", first_line).strip(" |-—–:,")
+
+        title = first_line
+        desc_parts: list[str] = []
+
+        for sep in (": ", " — ", " – ", " | "):
+            if sep in first_line:
+                left, right = first_line.split(sep, 1)
+                left_clean = left.strip(" *`")
+                right_clean = right.strip(" *`|-—–")
+                if left_clean and len(left_clean) <= 80:
+                    title = left_clean
+                    if right_clean and len(right_clean) > 20 and not re.fullmatch(r"[\d\s\-–—/Present]+", right_clean, re.IGNORECASE):
+                        desc_parts.append(right_clean)
+                    break
+
+        title = re.sub(r"\s*\((?:19|20)\d{2}\s*[-–—]\s*(?:(?:19|20)\d{2}|Present|Current)\)\s*$", "", title, flags=re.IGNORECASE).strip()
+        title = title.strip("*` ")
+        if not title or len(title) > 120:
+            continue
+
+        for extra_line in block[1:]:
+            cleaned_line = _BULLET_PREFIX_RE.sub("", extra_line).strip()
+            if url_match:
+                cleaned_line = cleaned_line.replace(url_match.group(0), "").strip(" |-—–:,")
+            if cleaned_line:
+                desc_parts.append(cleaned_line)
+
+        description = " ".join(desc_parts).strip()[:600]
+        skills = extract_skills_from_text(block_text)
+        projects.append({
+            "title": title,
+            "description": description,
+            "skills": skills,
+            "link": link,
+        })
+
+    return projects
 
 
 def analyze_resume_text(text: str) -> dict[str, Any]:
@@ -178,6 +591,24 @@ def analyze_resume_text(text: str) -> dict[str, Any]:
     if has_ml:
         suggested_roles.append("Machine Learning Engineer")
 
+    non_empty_lines = [line.strip() for line in text.splitlines() if line.strip()]
+    first_name, last_name = _extract_name(non_empty_lines)
+    urls = _extract_urls(text)
+    extracted_profile = {
+        "firstName": first_name,
+        "lastName": last_name,
+        "email": _extract_email(text),
+        "phone": _extract_phone(text),
+        "location": _extract_location(non_empty_lines),
+        "currentTitle": _extract_current_title(non_empty_lines, suggested_roles),
+        "linkedinUrl": urls["linkedinUrl"],
+        "githubUrl": urls["githubUrl"],
+        "portfolioUrl": urls["portfolioUrl"],
+        "leetcodeUrl": urls["leetcodeUrl"],
+        "codeforcesUrl": urls["codeforcesUrl"],
+        "bestProjects": _extract_best_projects(text),
+    }
+
     return {
         "allSkills": all_skills,
         "languages": found_languages,
@@ -186,4 +617,5 @@ def analyze_resume_text(text: str) -> dict[str, Any]:
         "experienceYears": years,
         "inferredSeniority": inferred_seniority,
         "suggestedRoles": suggested_roles,
+        "extractedProfile": extracted_profile,
     }

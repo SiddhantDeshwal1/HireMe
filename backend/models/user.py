@@ -85,6 +85,7 @@ class UserProfile(BaseModel):
     resume_file_name: str = Field("", alias="resumeFileName")
     resume_text: str = Field("", alias="resumeText")
     resume_skills: list[str] = Field(default_factory=list, alias="resumeSkills")
+    telegram_chat_id: str = Field("", alias="telegramChatId")
     preferences: UserPreferences = Field(default_factory=UserPreferences)
 
     # Student and degree fields
@@ -142,6 +143,10 @@ class ProfileUpdateRequest(BaseModel):
     resume_text: str | None = None
     resumeSkills: list[str] | None = None
     resume_skills: list[str] | None = None
+    telegramChatId: str | None = None
+    telegram_chat_id: str | None = None
+    onboardingCompleted: bool | None = None
+    onboarding_completed: bool | None = None
     preferences: dict[str, Any] | UserPreferences | None = None
 
     # Student and degree fields

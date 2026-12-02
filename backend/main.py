@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, status, UploadFile, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from database import (
     init_db,
@@ -28,6 +28,10 @@ from database import (
     get_available_companies,
     get_or_create_user_profile,
     update_user_profile,
+    list_user_resumes,
+    save_user_resume,
+    set_user_onboarding_completed,
+    preload_hot_data_into_cache,
     extract_skills_from_text,
     record_job_application,
     get_user_job_applications,
@@ -74,6 +78,7 @@ from history_api import router as history_router
 from interview_api import router as interview_router
 from research_api import router as research_router
 from resume_preparation_api import router as resume_preparation_router
+from resume_studio_api import router as resume_studio_router
 from saved_searches import router as saved_searches_router, init_saved_searches_db
 from career import init_career_tables
 from job_history import init_history_db
@@ -107,6 +112,10 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         log.warning("DSA catalog seeding skipped or failed: %s", exc)
     cache.invalidate_all()
+    try:
+        preload_hot_data_into_cache()
+    except Exception as exc:
+        log.warning("Hot cache preload skipped or failed: %s", exc)
     # Launch background worker
     worker_task = asyncio.create_task(periodic_worker())
     yield
@@ -136,6 +145,7 @@ app.include_router(history_router)
 app.include_router(interview_router)
 app.include_router(research_router)
 app.include_router(resume_preparation_router)
+app.include_router(resume_studio_router)
 app.include_router(saved_searches_router)
 
 
@@ -785,6 +795,103 @@ class AddLinkRequest(BaseModel):
     url: str
 
 
+class OnboardingCompleteRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    preferences: dict[str, Any] | None = None
+    profile: dict[str, Any] | None = None
+
+
+_RESUME_AUTOFILL_SCALAR_FIELDS = (
+    "firstName",
+    "lastName",
+    "email",
+    "phone",
+    "location",
+    "currentTitle",
+    "linkedinUrl",
+    "githubUrl",
+    "portfolioUrl",
+    "leetcodeUrl",
+    "codeforcesUrl",
+)
+
+
+def _apply_resume_analysis_to_profile(
+    username: str,
+    stored_file_name: str,
+    response_file_name: str | None,
+    stored_resume_text: str,
+    full_resume_text: str,
+    analysis: dict[str, Any],
+) -> dict[str, Any]:
+    """Update user profile, auto-populate blank fields, and upsert into user_resumes."""
+    current_profile = get_or_create_user_profile(username=username)
+    prefs = dict(current_profile.get("preferences") or {})
+
+    # Auto-update onboarding criteria based on extracted resume skills
+    if analysis["allSkills"]:
+        prefs["primaryTechStack"] = analysis["allSkills"][:8]
+    if analysis["inferredSeniority"]:
+        prefs["experienceLevels"] = [analysis["inferredSeniority"]]
+    if analysis["suggestedRoles"]:
+        prefs["targetRoles"] = analysis["suggestedRoles"]
+
+    update_data: dict[str, Any] = {
+        "resumeFileName": stored_file_name,
+        "resumeText": stored_resume_text,
+        "resumeSkills": analysis["allSkills"],
+        "preferences": prefs,
+    }
+    if analysis["experienceYears"] is not None:
+        update_data["yearsOfExperience"] = analysis["experienceYears"]
+
+    extracted = analysis.get("extractedProfile") or {}
+    for field in _RESUME_AUTOFILL_SCALAR_FIELDS:
+        extracted_val = str(extracted.get(field) or "").strip()
+        existing_val = str(current_profile.get(field) or "").strip()
+        if not existing_val and extracted_val:
+            update_data[field] = extracted_val
+
+    if not current_profile.get("bestProjects") and extracted.get("bestProjects"):
+        update_data["bestProjects"] = extracted["bestProjects"]
+
+    updated_profile = update_user_profile(username=username, data=update_data)
+
+    existing_resumes = list_user_resumes(username)
+    matched_resume = next(
+        (r for r in existing_resumes if stored_file_name and r.get("fileName") == stored_file_name),
+        None,
+    )
+    display_name = (
+        Path(stored_file_name).stem.replace("_", " ").replace("-", " ").strip()
+        or stored_file_name
+        or "Uploaded Resume"
+    )
+    save_user_resume(
+        username=username,
+        name=display_name,
+        file_name=stored_file_name,
+        resume_text=full_resume_text,
+        resume_skills=analysis["allSkills"],
+        is_primary=True,
+        resume_id=matched_resume["id"] if matched_resume else None,
+    )
+
+    cache.invalidate_all()
+    return {
+        "success": True,
+        "fileName": response_file_name,
+        "extractedSkills": analysis["allSkills"],
+        "languages": analysis["languages"],
+        "frameworks": analysis["frameworks"],
+        "experienceYears": analysis["experienceYears"],
+        "inferredSeniority": analysis["inferredSeniority"],
+        "suggestedRoles": analysis["suggestedRoles"],
+        "extractedProfile": extracted,
+        "profile": updated_profile,
+    }
+
+
 @app.get("/api/v1/user/profile")
 async def get_user_profile_endpoint(
     username: str | None = None,
@@ -802,9 +909,87 @@ async def update_user_profile_endpoint(
 ):
     """Update the authenticated account's profile."""
     data = body.model_dump(exclude_unset=True)
+    onboarding_flag = data.pop("onboardingCompleted", None)
+    if onboarding_flag is None:
+        onboarding_flag = data.pop("onboarding_completed", None)
+    else:
+        data.pop("onboarding_completed", None)
     updated = update_user_profile(username=current_user["username"], data=data)
+    if onboarding_flag is True:
+        set_user_onboarding_completed(current_user["username"], True)
     cache.invalidate_all()
     return updated
+
+
+@app.post("/api/v1/user/onboarding/complete")
+async def complete_onboarding_endpoint(
+    body: OnboardingCompleteRequest | None = None,
+    current_user: dict = Depends(require_current_user),
+):
+    """Persist onboarding preferences/profile and mark onboardingCompleted=True."""
+    username = current_user["username"]
+    current_profile = get_or_create_user_profile(username=username)
+    merged_prefs = dict(current_profile.get("preferences") or {})
+    update_data: dict[str, Any] = {}
+
+    raw_body = body.model_dump(exclude_unset=True) if body is not None else {}
+    pref_keys = {
+        "targetRoles", "experienceLevels", "workSetups", "jobTypes",
+        "preferredLocations", "minSalary", "currency", "primaryTechStack",
+        "remoteOnly", "maxPostingAgeDays", "strictMatching", "isStudent",
+        "pursuingDegree", "degreeLevel", "graduationYear",
+    }
+
+    if body and isinstance(body.profile, dict):
+        profile_data = ProfileUpdateRequest(**body.profile).model_dump(exclude_unset=True)
+        profile_data.pop("onboardingCompleted", None)
+        profile_data.pop("onboarding_completed", None)
+        profile_prefs = profile_data.pop("preferences", None)
+        if isinstance(profile_prefs, dict):
+            merged_prefs.update(profile_prefs)
+        update_data.update(profile_data)
+
+    top_prefs = {k: v for k, v in raw_body.items() if k in pref_keys and v is not None}
+    if top_prefs:
+        merged_prefs.update(top_prefs)
+    if body and isinstance(body.preferences, dict):
+        merged_prefs.update(body.preferences)
+
+    if merged_prefs or (body and (body.preferences is not None or top_prefs)):
+        update_data["preferences"] = merged_prefs
+
+    effective_title = str(
+        update_data.get("currentTitle")
+        or update_data.get("current_title")
+        or current_profile.get("currentTitle")
+        or ""
+    ).strip()
+    target_roles = merged_prefs.get("targetRoles") or []
+    if not effective_title and isinstance(target_roles, list) and target_roles and str(target_roles[0]).strip():
+        update_data["currentTitle"] = str(target_roles[0]).strip()
+
+    effective_location = str(
+        update_data.get("location")
+        or current_profile.get("location")
+        or ""
+    ).strip()
+    pref_locs = merged_prefs.get("preferredLocations") or []
+    if not effective_location and isinstance(pref_locs, list) and pref_locs and str(pref_locs[0]).strip():
+        update_data["location"] = str(pref_locs[0]).strip()
+
+    updated_profile = (
+        update_user_profile(username=username, data=update_data)
+        if update_data
+        else current_profile
+    )
+    set_user_onboarding_completed(username, True)
+    cache.invalidate_all()
+    return {
+        "success": True,
+        "onboardingCompleted": True,
+        "profile": updated_profile,
+        "preferences": updated_profile.get("preferences", {}),
+    }
 
 
 def _validate_resume_text(text: str) -> str:
@@ -831,38 +1016,14 @@ async def parse_resume_endpoint(
     """
     text = _validate_resume_text(payload.resumeText)
     analysis = analyze_resume_text(text)
-    current_profile = get_or_create_user_profile(username=current_user["username"])
-    prefs = dict(current_profile.get("preferences") or {})
-
-    # Auto-update onboarding criteria based on extracted resume skills
-    if analysis["allSkills"]:
-        prefs["primaryTechStack"] = analysis["allSkills"][:8]
-    if analysis["inferredSeniority"]:
-        prefs["experienceLevels"] = [analysis["inferredSeniority"]]
-    if analysis["suggestedRoles"]:
-        prefs["targetRoles"] = analysis["suggestedRoles"]
-
-    update_data = {
-        "resumeFileName": payload.fileName or "pasted_resume.txt",
-        "resumeText": text,
-        "resumeSkills": analysis["allSkills"],
-        "preferences": prefs,
-    }
-    if analysis["experienceYears"] is not None:
-        update_data["yearsOfExperience"] = analysis["experienceYears"]
-    updated_profile = update_user_profile(username=current_user["username"], data=update_data)
-    cache.invalidate_all()
-    return {
-        "success": True,
-        "fileName": payload.fileName,
-        "extractedSkills": analysis["allSkills"],
-        "languages": analysis["languages"],
-        "frameworks": analysis["frameworks"],
-        "experienceYears": analysis["experienceYears"],
-        "inferredSeniority": analysis["inferredSeniority"],
-        "suggestedRoles": analysis["suggestedRoles"],
-        "profile": updated_profile,
-    }
+    return _apply_resume_analysis_to_profile(
+        username=current_user["username"],
+        stored_file_name=payload.fileName or "pasted_resume.txt",
+        response_file_name=payload.fileName,
+        stored_resume_text=text,
+        full_resume_text=text,
+        analysis=analysis,
+    )
 
 
 @app.post("/api/v1/resume/upload")
@@ -891,38 +1052,14 @@ async def upload_resume_file(
     text = _validate_resume_text(text)
 
     analysis = analyze_resume_text(text)
-    current_profile = get_or_create_user_profile(username=current_user["username"])
-    prefs = dict(current_profile.get("preferences") or {})
-
-    # Auto-update onboarding preferences from resume
-    if analysis["allSkills"]:
-        prefs["primaryTechStack"] = analysis["allSkills"][:8]
-    if analysis["inferredSeniority"]:
-        prefs["experienceLevels"] = [analysis["inferredSeniority"]]
-    if analysis["suggestedRoles"]:
-        prefs["targetRoles"] = analysis["suggestedRoles"]
-
-    update_data = {
-        "resumeFileName": filename,
-        "resumeText": text[:15000],
-        "resumeSkills": analysis["allSkills"],
-        "preferences": prefs,
-    }
-    if analysis["experienceYears"] is not None:
-        update_data["yearsOfExperience"] = analysis["experienceYears"]
-    updated_profile = update_user_profile(username=current_user["username"], data=update_data)
-    cache.invalidate_all()
-    return {
-        "success": True,
-        "fileName": filename,
-        "extractedSkills": analysis["allSkills"],
-        "languages": analysis["languages"],
-        "frameworks": analysis["frameworks"],
-        "experienceYears": analysis["experienceYears"],
-        "inferredSeniority": analysis["inferredSeniority"],
-        "suggestedRoles": analysis["suggestedRoles"],
-        "profile": updated_profile,
-    }
+    return _apply_resume_analysis_to_profile(
+        username=current_user["username"],
+        stored_file_name=filename,
+        response_file_name=filename,
+        stored_resume_text=text[:15000],
+        full_resume_text=text,
+        analysis=analysis,
+    )
 
 
 # ── Admin Scraper Monitoring & Live Operations (Requirement 1) ────────────────

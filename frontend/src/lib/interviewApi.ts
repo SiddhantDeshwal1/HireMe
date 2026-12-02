@@ -8,6 +8,8 @@
 import { authHeaders, getAccessToken } from '@/lib/auth';
 import type {
   AccessibilitySettings,
+  AnalyticsReplaySummary,
+  AnalyticsSevenDayPlanDay,
   AnalyticsTrajectoryPoint,
   AudioRetentionPolicy,
   AudioUploadResponse,
@@ -16,23 +18,30 @@ import type {
   BackendInterviewHistoryItem,
   BackendInterviewReportResponse,
   BackendPersona,
+  CalibrationBreakdownMetrics,
   CalibrationDimensionAlignment,
+  CalibrationDriftAlert,
   CalibrationSummary,
   CandidateAnalyticsSummary,
   CodeExecutionResult,
   CodeRunPayload,
   CodeRunRequest,
   CodeRunResult,
+  CohortBenchmark,
+  CohortBenchmarkEntry,
+  CompanyLeetCodeQuestion,
   ConsentResponse,
   ConsentSettings,
   CreateInterviewPayload,
   CreateInterviewRequest,
   DeleteInterviewScope,
+  DimensionAnalyticsItem,
   DSAProblem,
   DSAProblemExample,
   DSATestCase,
   HumanReviewPayload,
   HumanReviewResponse,
+  InterviewDifficulty,
   InterviewDuration,
   InterviewEvaluation,
   InterviewHistoryItem,
@@ -48,7 +57,9 @@ import type {
   InterviewTurn,
   InterviewType,
   PrepEvent,
+  PriorityCompetencyItem,
   ProgrammingLanguage,
+  QuestionHintResponse,
   ReadinessBand,
   ReplayTurnPayload,
   ReplayTurnRequest,
@@ -63,7 +74,6 @@ import type {
   UIInterviewInputMode,
   UIInterviewerTone,
   UIReadinessBand,
-  InterviewDifficulty,
 } from '@/types/interview';
 
 export const BACKEND_URL =
@@ -395,15 +405,17 @@ function normalizeDSAProblem(raw: unknown): DSAProblem | null {
     explanation: asOptionalString(ex.explanation),
   }));
 
-  const testCases: DSATestCase[] = asRecordArray(raw.test_cases ?? raw.hidden_tests).map((tc) => ({
-    input: asString(tc.input),
-    expected_output: asString(tc.expected_output ?? tc.output),
-    is_hidden: asBoolean(tc.is_hidden, false),
-    description: asOptionalString(tc.description),
-    actual_output: asOptionalString(tc.actual_output),
-    passed: typeof tc.passed === 'boolean' ? tc.passed : undefined,
-    runtime_ms: asOptionalNumber(tc.runtime_ms),
-  }));
+  const testCases: DSATestCase[] = asRecordArray(raw.test_cases)
+    .filter((tc) => !asBoolean(tc.is_hidden, false))
+    .map((tc) => ({
+      input: asString(tc.input),
+      expected_output: asOptionalString(tc.expected_output ?? tc.output),
+      is_hidden: false,
+      description: asOptionalString(tc.description),
+      actual_output: asOptionalString(tc.actual_output),
+      passed: typeof tc.passed === 'boolean' ? tc.passed : undefined,
+      runtime_ms: asOptionalNumber(tc.runtime_ms),
+    }));
 
   const starterCodeRecord: Record<string, string> = {};
   if (isRecord(raw.starter_code)) {
@@ -560,6 +572,38 @@ function buildPlanFromQuestions(
   };
 }
 
+export function normalizeCompanyLeetCodeQuestions(
+  raw: unknown
+): CompanyLeetCodeQuestion[] {
+  return asRecordArray(raw).map((item) => {
+    const title = asString(item.title, 'Practice Problem');
+    const url = asString(
+      item.url ?? item.leetcode_url,
+      'https://leetcode.com/problemset/'
+    );
+    const rawSlug = asOptionalString(item.slug);
+    const slug =
+      rawSlug ??
+      (url.match(/problems\/([^/]+)/)?.[1] ||
+        title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+    const rawDiff = asString(item.difficulty, 'Medium');
+    const difficulty =
+      rawDiff === 'Easy' || rawDiff === 'Medium' || rawDiff === 'Hard'
+        ? rawDiff
+        : 'Medium';
+    return {
+      problem_number: asOptionalNumber(item.problem_number),
+      title,
+      slug,
+      url,
+      difficulty,
+      topic: asString(item.topic, 'Algorithms'),
+      role_relevance: asOptionalString(item.role_relevance),
+      source_basis: asOptionalString(item.source_basis),
+    };
+  });
+}
+
 export function normalizeInterviewSession(rawInput: unknown): InterviewSession {
   const wrapper = isRecord(rawInput) ? rawInput : {};
   const sessionObj = isRecord(wrapper.session) ? wrapper.session : wrapper;
@@ -650,6 +694,14 @@ export function normalizeInterviewSession(rawInput: unknown): InterviewSession {
       ? sessionObj.updated_at
       : parseTimestampIso(sessionObj.updated_at, createdIso);
 
+  const companyLeetCode = normalizeCompanyLeetCodeQuestions(
+    sessionObj.company_leetcode_questions ??
+      wrapper.company_leetcode_questions ??
+      (isRecord(sessionObj.metadata)
+        ? sessionObj.metadata.company_leetcode_questions
+        : undefined)
+  );
+
   return {
     session_id: sessionId,
     id: sessionId,
@@ -715,6 +767,8 @@ export function normalizeInterviewSession(rawInput: unknown): InterviewSession {
     accessibility: isRecord(sessionObj.accessibility_options ?? sessionObj.accessibility)
       ? ((sessionObj.accessibility_options ?? sessionObj.accessibility) as AccessibilitySettings)
       : undefined,
+    company_leetcode_questions: companyLeetCode.length > 0 ? companyLeetCode : undefined,
+    companyLeetCodeQuestions: companyLeetCode.length > 0 ? companyLeetCode : undefined,
     metadata: isRecord(sessionObj.metadata) ? sessionObj.metadata : undefined,
   };
 }
@@ -730,9 +784,11 @@ export function normalizeCodeRunResult(
   const hiddenPassed = asNumber(raw.hidden_passed, 0);
   const hiddenTotal = asNumber(raw.hidden_total, 0);
 
-  const rawResults = asRecordArray(raw.results ?? raw.test_results);
+  const rawResults = asRecordArray(raw.results ?? raw.test_results).filter(
+    (item) => !asBoolean(item.is_hidden, false)
+  );
   let normalizedResults: TestResultItem[] = rawResults.map((item, idx) => {
-    const expectedOutput = asString(item.expected_output ?? item.expected);
+    const expectedOutput = asOptionalString(item.expected_output ?? item.expected);
     const actualOutput = asString(item.actual_output ?? item.actual);
     return {
       test_case_id: asOptionalString(item.test_case_id),
@@ -743,7 +799,7 @@ export function normalizeCodeRunResult(
       expected: expectedOutput,
       actual: actualOutput,
       passed: asBoolean(item.passed, false),
-      is_hidden: asBoolean(item.is_hidden, false),
+      is_hidden: false,
       execution_time_ms: asOptionalNumber(item.execution_time_ms ?? item.runtime_ms),
       runtime_ms: asOptionalNumber(item.runtime_ms ?? item.execution_time_ms),
       error_message: asOptionalString(item.error_message ?? item.error),
@@ -762,28 +818,25 @@ export function normalizeCodeRunResult(
       : normalizedResults.filter((r) => r.passed).length);
 
   // If backend CodeRunResponse only returns aggregate counts, synthesize display rows
-  // from submittedTestCases so the workspace test-case panel stays informative.
+  // ONLY for visible/custom test cases. Hidden tests are never synthesized client-side
+  // and are reported solely via `hidden_passed` / `hidden_total` counts.
   if (normalizedResults.length === 0 && submittedTestCases && submittedTestCases.length > 0) {
-    const casesToDisplay = raw.is_submission
-      ? submittedTestCases
-      : submittedTestCases.filter((tc) => !tc.is_hidden);
-    let visibleIdx = 0;
-    let hiddenIdx = 0;
-    normalizedResults = casesToDisplay.map((tc, idx) => {
-      const isHidden = Boolean(tc.is_hidden);
-      const passedCase = isHidden ? hiddenIdx++ < hiddenPassed : visibleIdx++ < visiblePassed;
+    const visibleCases = submittedTestCases.filter((tc) => !tc.is_hidden);
+    normalizedResults = visibleCases.map((tc, idx) => {
+      const passedCase = idx < visiblePassed;
+      const expectedOut = tc.expected_output ?? '';
       const actualVal = passedCase
-        ? tc.expected_output
+        ? expectedOut
         : asString(raw.error_summary ?? raw.compile_output, 'Output mismatch');
       return {
         test_index: idx + 1,
         input: tc.input,
-        expected_output: tc.expected_output,
+        expected_output: expectedOut,
         actual_output: actualVal,
-        expected: tc.expected_output,
+        expected: expectedOut,
         actual: actualVal,
         passed: compileOk && passedCase,
-        is_hidden: isHidden,
+        is_hidden: false,
       };
     });
   }
@@ -899,17 +952,24 @@ function buildCodeRunRequest(
   payload: CodeRunPayload,
   isSubmission: boolean
 ): CodeRunRequest {
-  const customTests: Array<Record<string, unknown>> | null = payload.custom_tests
-    ? payload.custom_tests
-    : payload.custom_input
-      ? [{ input: payload.custom_input, expected_output: '', is_hidden: false }]
-      : payload.test_cases
-        ? payload.test_cases.map((tc) => ({
-            input: tc.input,
-            expected_output: tc.expected_output,
-            is_hidden: Boolean(tc.is_hidden),
-          }))
-        : null;
+  let customTests: Array<Record<string, unknown>> | null = null;
+  if (payload.custom_tests) {
+    const visibleCustom = payload.custom_tests.filter(
+      (tc) => !asBoolean(tc.is_hidden, false)
+    );
+    customTests = visibleCustom.length > 0 ? visibleCustom : null;
+  } else if (payload.custom_input) {
+    customTests = [{ input: payload.custom_input, expected_output: '', is_hidden: false }];
+  } else if (payload.test_cases) {
+    const visibleTests = payload.test_cases
+      .filter((tc) => !tc.is_hidden)
+      .map((tc) => ({
+        input: tc.input,
+        expected_output: tc.expected_output ?? '',
+        is_hidden: false,
+      }));
+    customTests = visibleTests.length > 0 ? visibleTests : null;
+  }
 
   return {
     problem_id: payload.problem_id ?? payload.question_id ?? DEFAULT_DSA_PROBLEM.id ?? 'dsa_twosum2',
@@ -1313,6 +1373,38 @@ export async function requestClarification(
 }
 
 /**
+ * Requests the next monotonic progressive hint (`POST /api/v1/interviews/{id}/hint`).
+ */
+export async function requestQuestionHint(
+  sessionId: string
+): Promise<QuestionHintResponse> {
+  const response = await fetch(
+    `${INTERVIEW_BASE}/${encodeURIComponent(sessionId)}/hint`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(),
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+  if (!response.ok) {
+    throw await handleApiError(response, 'Failed to request question hint');
+  }
+  const raw = (await response.json()) as unknown;
+  const rec = isRecord(raw) ? raw : {};
+  const hint = asString(rec.hint ?? rec.hint_text);
+  const hintText = asString(rec.hint_text ?? rec.hint, hint);
+  return {
+    hint,
+    hint_text: hintText,
+    hint_level: asNumber(rec.hint_level, 1),
+    turn: rec.turn ? normalizeInterviewTurn(rec.turn) : null,
+    session: isRecord(rec.session) ? normalizeInterviewSession(rec.session) : undefined,
+  };
+}
+
+/**
  * Runs code in the sandbox without permanent submission (`POST /api/v1/interviews/{id}/code-runs`).
  */
 export async function runCode(
@@ -1484,6 +1576,10 @@ export async function fetchInterviewReport(
     (day) => asString(day.theme ?? day.focus_area ?? day.objective)
   ).filter(Boolean);
 
+  const companyLeetCode = normalizeCompanyLeetCodeQuestions(
+    raw.company_leetcode_questions
+  );
+
   return {
     session_id: asString(raw.session_id, sessionId),
     id: asOptionalString(raw.id),
@@ -1497,6 +1593,8 @@ export async function fetchInterviewReport(
     evaluation,
     transcript: [],
     action_items: actionItems,
+    company_leetcode_questions: companyLeetCode.length > 0 ? companyLeetCode : undefined,
+    companyLeetCodeQuestions: companyLeetCode.length > 0 ? companyLeetCode : undefined,
   };
 }
 
@@ -1786,6 +1884,166 @@ export async function removeInterviewSource(
   };
 }
 
+function normalizeDimensionAnalyticsList(raw: unknown): DimensionAnalyticsItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item): DimensionAnalyticsItem | null => {
+      if (typeof item === 'string') {
+        return {
+          dimension: item,
+          dimension_name: item
+            .replace(/_/g, ' ')
+            .replace(/\b\w/g, (c) => c.toUpperCase()),
+          attempts_count: 0,
+          sessions_count: 0,
+          first_score: 0,
+          latest_score: 0,
+          average_score: 0,
+          trajectory_delta: 0,
+          trend: 'stable',
+        };
+      }
+      if (!isRecord(item)) return null;
+      const dim = asString(item.dimension);
+      const dimName = asString(
+        item.dimension_name,
+        dim.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      );
+      const rawTrend = asString(item.trend, 'stable');
+      const trend =
+        rawTrend === 'improving' || rawTrend === 'declining' || rawTrend === 'stable'
+          ? rawTrend
+          : 'stable';
+      return {
+        dimension: dim,
+        dimension_name: dimName,
+        attempts_count: asNumber(item.attempts_count, 0),
+        sessions_count: asNumber(item.sessions_count, 0),
+        first_score: asNumber(item.first_score, 0),
+        latest_score: asNumber(item.latest_score, 0),
+        average_score: asNumber(item.average_score, 0),
+        trajectory_delta: asNumber(item.trajectory_delta, 0),
+        trend,
+      };
+    })
+    .filter((item): item is DimensionAnalyticsItem => item !== null);
+}
+
+function normalizeCohortBenchmark(raw: unknown): CohortBenchmark | null {
+  if (!isRecord(raw)) return null;
+  const cohorts: Record<string, CohortBenchmarkEntry> = {};
+  if (isRecord(raw.cohorts)) {
+    for (const [key, val] of Object.entries(raw.cohorts)) {
+      if (!isRecord(val)) continue;
+      const sampleSize = asNumber(val.sample_size ?? val.count, 0);
+      const threshold = asNumber(val.sample_size_threshold, 20);
+      const sufficient =
+        typeof val.sample_size_sufficient === 'boolean'
+          ? val.sample_size_sufficient
+          : sampleSize >= threshold;
+      const dist: Record<string, number> = {};
+      if (isRecord(val.readiness_band_distribution)) {
+        for (const [bKey, bVal] of Object.entries(val.readiness_band_distribution)) {
+          if (typeof bVal === 'number' && Number.isFinite(bVal)) {
+            dist[bKey] = bVal;
+          }
+        }
+      }
+      cohorts[key] = {
+        cohort: asString(val.cohort, key),
+        sample_size: sampleSize,
+        count: asNumber(val.count ?? val.sample_size, sampleSize),
+        sample_size_threshold: threshold,
+        sample_size_sufficient: sufficient,
+        comparative_claims_allowed:
+          typeof val.comparative_claims_allowed === 'boolean'
+            ? val.comparative_claims_allowed
+            : sufficient,
+        disclaimer:
+          val.disclaimer === null ? null : asOptionalString(val.disclaimer) ?? null,
+        readiness_band_distribution: dist,
+        mean_overall_score:
+          val.mean_overall_score === null
+            ? null
+            : asOptionalNumber(val.mean_overall_score) ?? null,
+        median_overall_score:
+          sufficient && val.median_overall_score !== null
+            ? asOptionalNumber(val.median_overall_score) ?? null
+            : null,
+        p25_score:
+          sufficient && val.p25_score !== null
+            ? asOptionalNumber(val.p25_score) ?? null
+            : null,
+        p75_score:
+          sufficient && val.p75_score !== null
+            ? asOptionalNumber(val.p75_score) ?? null
+            : null,
+        comparative_summary:
+          sufficient && val.comparative_summary !== null
+            ? asOptionalString(val.comparative_summary) ?? null
+            : null,
+      };
+    }
+  }
+
+  const totalConsented = asNumber(raw.total_consented_sessions, 0);
+  const threshold = asNumber(raw.sample_size_threshold, 20);
+  const sufficient =
+    typeof raw.sample_size_sufficient === 'boolean'
+      ? raw.sample_size_sufficient
+      : totalConsented >= threshold;
+
+  return {
+    cohort_by: asString(raw.cohort_by, 'interview_mode'),
+    total_consented_sessions: totalConsented,
+    excluded_opt_out_users_count: asNumber(raw.excluded_opt_out_users_count, 0),
+    sample_size_threshold: threshold,
+    sample_size_sufficient: sufficient,
+    has_insufficient_sample:
+      typeof raw.has_insufficient_sample === 'boolean'
+        ? raw.has_insufficient_sample
+        : !sufficient,
+    comparative_claims_allowed:
+      typeof raw.comparative_claims_allowed === 'boolean'
+        ? raw.comparative_claims_allowed
+        : sufficient,
+    disclaimer:
+      raw.disclaimer === null ? null : asOptionalString(raw.disclaimer) ?? null,
+    cohorts,
+  };
+}
+
+function normalizeCalibrationBreakdownMap(
+  raw: unknown
+): Record<string, CalibrationBreakdownMetrics> {
+  if (!isRecord(raw)) return {};
+  const result: Record<string, CalibrationBreakdownMetrics> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!isRecord(val)) continue;
+    result[key] = {
+      review_count: asNumber(val.review_count ?? val.count, 0),
+      mean_absolute_error: asNumber(val.mean_absolute_error ?? val.mae, 0),
+      exact_within_0_5_rate: asNumber(
+        val.exact_within_0_5_rate ?? val.within_half_point_rate,
+        0
+      ),
+      pearson_correlation:
+        val.pearson_correlation === null
+          ? null
+          : asOptionalNumber(val.pearson_correlation) ?? null,
+      band_agreement_rate:
+        val.band_agreement_rate === null
+          ? null
+          : asOptionalNumber(val.band_agreement_rate) ?? null,
+      sample_size_sufficient:
+        typeof val.sample_size_sufficient === 'boolean'
+          ? val.sample_size_sufficient
+          : undefined,
+    };
+  }
+  return result;
+}
+
 /**
  * Fetches longitudinal candidate analytics across completed interview sessions
  * (`GET /api/v1/interviews/analytics`).
@@ -1800,30 +2058,121 @@ export async function fetchCandidateAnalytics(): Promise<CandidateAnalyticsSumma
   }
   const raw = (await response.json()) as unknown;
   const rec = isRecord(raw) ? raw : {};
-  const trajectory: AnalyticsTrajectoryPoint[] = asRecordArray(rec.trajectory).map(
-    (point) => ({
-      session_id: asString(point.session_id),
-      date: asString(point.date ?? point.created_at),
-      score: asNumber(point.score ?? point.overall_score, 0),
-      readiness_band: asOptionalString(point.readiness_band),
-      role_title: asOptionalString(point.role_title),
-      company_name: asOptionalString(point.company_name),
-      mode: asOptionalString(point.mode),
-    })
+
+  const rawTrajectory = Array.isArray(rec.trajectory)
+    ? rec.trajectory
+    : Array.isArray(rec.session_timeline)
+      ? rec.session_timeline
+      : [];
+
+  const trajectory: AnalyticsTrajectoryPoint[] = asRecordArray(rawTrajectory).map(
+    (point) => {
+      const jobTitle = asOptionalString(point.job_title ?? point.role_title);
+      const interviewMode = asOptionalString(point.interview_mode ?? point.mode);
+      return {
+        session_id: asString(point.session_id),
+        date: asString(point.date ?? point.created_at),
+        score: asNumber(point.score ?? point.overall_score, 0),
+        readiness_band: asOptionalString(point.readiness_band),
+        role_title: jobTitle,
+        job_title: jobTitle,
+        company_name: asOptionalString(point.company_name),
+        mode: interviewMode,
+        interview_mode: interviewMode,
+      };
+    }
   );
 
+  const rawReplaySummary = isRecord(rec.replay_summary) ? rec.replay_summary : {};
+  const replaySummary: AnalyticsReplaySummary = {
+    replayed_turns_count: asNumber(
+      rawReplaySummary.replayed_turns_count ?? rec.replays_completed,
+      0
+    ),
+    total_replay_attempts: asNumber(rawReplaySummary.total_replay_attempts, 0),
+    improved_turns_count: asNumber(rawReplaySummary.improved_turns_count, 0),
+    average_improvement_delta: asNumber(
+      rawReplaySummary.average_improvement_delta ?? rec.avg_replay_delta,
+      0
+    ),
+    replayed_turns: Array.isArray(rawReplaySummary.replayed_turns)
+      ? asRecordArray(rawReplaySummary.replayed_turns).map((rt) => ({
+          session_id: asString(rt.session_id),
+          turn_id: asOptionalString(rt.turn_id) ?? null,
+          question_id: asOptionalString(rt.question_id) ?? null,
+          attempts_count: asNumber(rt.attempts_count, 0),
+          original_score: asNumber(rt.original_score, 0),
+          replay_score: asNumber(rt.replay_score, 0),
+          delta: asNumber(rt.delta, 0),
+        }))
+      : undefined,
+  };
+
+  const priorityCompetencies: PriorityCompetencyItem[] = asRecordArray(
+    rec.priority_competencies
+  ).map((item) => ({
+    dimension: asString(item.dimension),
+    dimension_name: asString(
+      item.dimension_name,
+      asString(item.dimension)
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase())
+    ),
+    average_score:
+      item.average_score === null ? null : asOptionalNumber(item.average_score) ?? null,
+    latest_score:
+      item.latest_score === null ? null : asOptionalNumber(item.latest_score) ?? null,
+    trajectory_delta: asNumber(item.trajectory_delta, 0),
+    priority: asString(item.priority, 'Medium'),
+    recommended_focus: asString(item.recommended_focus),
+  }));
+
+  const sevenDayPriorityPlan: AnalyticsSevenDayPlanDay[] = asRecordArray(
+    rec.seven_day_priority_plan
+  ).map((dayItem, idx) => ({
+    day: asNumber(dayItem.day, idx + 1),
+    competency: asString(dayItem.competency),
+    theme: asString(dayItem.theme, `Day ${idx + 1}`),
+    objective: asString(dayItem.objective),
+    drill: asString(dayItem.drill),
+  }));
+
+  const cohortBenchmark = normalizeCohortBenchmark(
+    rec.cohort_benchmark ?? rec.aggregate_benchmark
+  );
+
+  const computedFallbackDelta =
+    trajectory.length >= 2
+      ? Number(
+          (trajectory[trajectory.length - 1].score - trajectory[0].score).toFixed(4)
+        )
+      : 0;
+
   return {
-    total_sessions: asNumber(rec.total_sessions, 0),
+    total_sessions: asNumber(rec.total_sessions ?? rec.completed_sessions_count, 0),
     average_score: asNumber(rec.average_score, 0),
-    strong_dimensions: asStringArray(rec.strong_dimensions),
-    weak_dimensions: asStringArray(rec.weak_dimensions),
+    overall_trajectory_delta: asNumber(
+      rec.overall_trajectory_delta,
+      computedFallbackDelta
+    ),
+    strong_dimensions: normalizeDimensionAnalyticsList(rec.strong_dimensions),
+    weak_dimensions: normalizeDimensionAnalyticsList(rec.weak_dimensions),
+    dimension_trajectories: normalizeDimensionAnalyticsList(
+      rec.dimension_trajectories
+    ),
+    priority_competencies: priorityCompetencies,
+    seven_day_priority_plan: sevenDayPriorityPlan,
+    replay_summary: replaySummary,
+    cohort_benchmark: cohortBenchmark,
     trajectory,
-    replays_completed: asNumber(rec.replays_completed, 0),
-    avg_replay_delta: asNumber(rec.avg_replay_delta, 0),
+    replays_completed: replaySummary.replayed_turns_count,
+    avg_replay_delta: replaySummary.average_improvement_delta,
     cohort_sample_disclaimer: asString(
-      rec.cohort_sample_disclaimer,
+      rec.cohort_sample_disclaimer ?? cohortBenchmark?.disclaimer,
       'Cohort benchmarks are suppressed or generalized when sample size is small.'
     ),
+    analytics_opt_out:
+      typeof rec.analytics_opt_out === 'boolean' ? rec.analytics_opt_out : undefined,
   };
 }
 
@@ -1867,14 +2216,64 @@ export async function fetchCalibrationDashboard(): Promise<CalibrationSummary> {
       }))
     : undefined;
 
+  const reviewCount = asNumber(rec.review_count ?? rec.total_reviews, 0);
+  const sampleSizeThreshold = asNumber(rec.sample_size_threshold, 20);
+  const exactWithinRate = asNumber(
+    rec.exact_within_0_5_rate ?? rec.within_half_point_rate,
+    0
+  );
+
+  const alerts: CalibrationDriftAlert[] = asRecordArray(rec.alerts).map((item) => {
+    const rawSeverity = asString(item.severity, 'warning').toLowerCase();
+    const severity: 'critical' | 'warning' | 'info' =
+      rawSeverity === 'critical'
+        ? 'critical'
+        : rawSeverity === 'info'
+          ? 'info'
+          : 'warning';
+    return {
+      code: asString(item.code, 'calibration_alert'),
+      severity,
+      message: asString(item.message, 'Calibration alert triggered.'),
+      question_type: asOptionalString(item.question_type),
+      version_key: asOptionalString(item.version_key),
+    };
+  });
+
   return {
-    total_reviews: asNumber(rec.total_reviews, 0),
+    review_count: reviewCount,
+    total_reviews: asNumber(rec.total_reviews ?? rec.review_count, reviewCount),
     mean_absolute_error: asNumber(rec.mean_absolute_error, 0),
-    within_half_point_rate: asNumber(rec.within_half_point_rate, 0),
+    exact_within_0_5_rate: exactWithinRate,
+    within_half_point_rate: asNumber(
+      rec.within_half_point_rate ?? rec.exact_within_0_5_rate,
+      exactWithinRate
+    ),
+    pearson_correlation:
+      rec.pearson_correlation === null
+        ? null
+        : asOptionalNumber(rec.pearson_correlation) ?? null,
+    band_agreement_rate:
+      rec.band_agreement_rate === null
+        ? null
+        : asOptionalNumber(rec.band_agreement_rate) ?? null,
+    sample_size_sufficient:
+      typeof rec.sample_size_sufficient === 'boolean'
+        ? rec.sample_size_sufficient
+        : reviewCount >= sampleSizeThreshold,
+    sample_size_threshold: sampleSizeThreshold,
+    mae_alert_threshold: asNumber(rec.mae_alert_threshold, 0.5),
+    alerts,
     dimension_alignment: dimensionAlignment,
+    by_question_type: normalizeCalibrationBreakdownMap(rec.by_question_type),
+    by_rubric_version: normalizeCalibrationBreakdownMap(rec.by_rubric_version),
+    by_prompt_version: normalizeCalibrationBreakdownMap(rec.by_prompt_version),
+    by_evaluator_version: normalizeCalibrationBreakdownMap(rec.by_evaluator_version),
+    by_version_pair: normalizeCalibrationBreakdownMap(rec.by_version_pair),
     recent_reviews: recentReviews,
     calibration_status: asOptionalString(rec.calibration_status),
-    disclaimer: asOptionalString(rec.disclaimer),
+    disclaimer:
+      rec.disclaimer === null ? null : asOptionalString(rec.disclaimer) ?? null,
   };
 }
 
@@ -2047,7 +2446,6 @@ export const DEFAULT_DSA_PROBLEM: DSAProblem = {
   hints: [
     'Since the input array is already sorted in ascending order, can you utilize a two-pointer approach from opposite ends?',
     'Set a pointer left at index 0 and right at index n-1. If numbers[left] + numbers[right] > target, moving the right pointer inward decreases the sum. If the sum is less, moving the left pointer inward increases the sum.',
-    'Solution sketch (Python):\n\ndef twoSum(numbers: list[int], target: int) -> list[int]:\n    l, r = 0, len(numbers) - 1\n    while l < r:\n        curr = numbers[l] + numbers[r]\n        if curr == target:\n            return [l + 1, r + 1]\n        elif curr < target:\n            l += 1\n        else:\n            r -= 1\n    return []',
   ],
   edge_cases: [
     'Negative values: numbers = [-5, -3, 0, 2], target = -3 -> [2, 3]',
@@ -2080,24 +2478,6 @@ export const DEFAULT_DSA_PROBLEM: DSAProblem = {
       expected_output: '[1, 2]',
       is_hidden: false,
       description: 'Negative and zero boundary case',
-    },
-    {
-      input: 'numbers = [0,0,3,4], target = 0',
-      expected_output: '[1, 2]',
-      is_hidden: true,
-      description: 'Hidden test 1: duplicate zeros matching target 0',
-    },
-    {
-      input: 'numbers = [-1000,-500,0,500,1000], target = 0',
-      expected_output: '[2, 4]',
-      is_hidden: true,
-      description: 'Hidden test 2: symmetric negative and positive cancellation',
-    },
-    {
-      input: 'numbers = [1,2,3,4,4,9,56,90], target = 8',
-      expected_output: '[4, 5]',
-      is_hidden: true,
-      description: 'Hidden test 3: adjacent duplicate values in larger array',
     },
   ],
 };

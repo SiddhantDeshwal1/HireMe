@@ -6,7 +6,7 @@
  */
 
 import { RAW_MOCK_JOBS } from '@/data/mockJobs';
-import { authHeaders } from '@/lib/auth';
+import { authHeaders, getAccessToken } from '@/lib/auth';
 import { calculateMatchScore } from '@/lib/matchScore';
 import {
   AdminScraperStatus,
@@ -634,6 +634,32 @@ export async function updateUserProfile(
   });
   clientCache.clear();
   return result;
+}
+
+export async function completeOnboardingApi(
+  preferences: UserPreferences,
+): Promise<{ success?: boolean; onboardingCompleted?: boolean; preferences?: UserPreferences }> {
+  const token = getAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/user/onboarding/complete`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ ...preferences, preferences }),
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch {
+    throw new Error('Could not reach the service. Check your connection and try again.');
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(typeof body?.detail === 'string' ? body.detail : 'Could not save onboarding preferences.');
+  }
+  clientCache.clear();
+  return response.json();
 }
 
 export async function parseResumeText(
