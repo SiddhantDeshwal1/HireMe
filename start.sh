@@ -99,7 +99,7 @@ source "$VENV_DIR/bin/activate"
 
 echo -e "${CYAN}📦 Verifying backend Python requirements...${NC}"
 pip install -q -r "$BACKEND_DIR/requirements.txt"
-mkdir -p "$BACKEND_DIR/media/logos" "$BACKEND_DIR/media/interview_audio" "$FRONTEND_DIR/public/logos"
+mkdir -p "$ROOT_DIR/db" "$BACKEND_DIR/media/logos" "$BACKEND_DIR/media/interview_audio" "$FRONTEND_DIR/public/logos"
 SANDBOX_INFO="restricted subprocess"
 if command -v bwrap &>/dev/null; then
     SANDBOX_INFO="bubblewrap (bwrap)"
@@ -171,9 +171,9 @@ echo -e "\n${CYAN}🚀 Starting FastAPI backend on http://localhost:8000 ...${NC
 (
     cd "$BACKEND_DIR"
     if [ "$DEV_MODE" -eq 1 ]; then
-        exec uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     else
-        exec uvicorn main:app --host 0.0.0.0 --port 8000
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000
     fi
 ) &
 BACKEND_PID=$!
@@ -204,7 +204,7 @@ if [ "$DEV_MODE" -eq 1 ]; then
     echo -e "${CYAN}🚀 Starting Next.js frontend in --dev mode (HMR) on http://localhost:3000 ...${NC}"
     (
         cd "$FRONTEND_DIR"
-        exec $PACKAGE_MGR run dev
+        PORT=3000 exec $PACKAGE_MGR run dev
     ) &
     FRONTEND_PID=$!
 else
@@ -216,7 +216,7 @@ else
     echo -e "${CYAN}🚀 Starting Next.js production server on http://localhost:3000 ...${NC}"
     (
         cd "$FRONTEND_DIR"
-        exec $PACKAGE_MGR run start
+        PORT=3000 exec $PACKAGE_MGR run start
     ) &
     FRONTEND_PID=$!
 fi

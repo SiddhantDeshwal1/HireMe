@@ -53,8 +53,6 @@ HireMe is a job aggregator with direct employer adapters and curated ATS boards.
 ```
 HireMe/
 ├── .env.example                    # Full environment variable template (auth, NIM, sandbox, speech, Reddit)
-├── RULES.md                        # Project engineering rules and doc standards
-├── PROGRESS.md                     # Roadmap, phase tracking & milestones
 ├── README.md                       # Repository overview and setup guide
 ├── start.sh                        # Unified dev starter script
 │
@@ -100,9 +98,9 @@ HireMe/
 │       └── types/                  # job.ts, interview.ts (strict TypeScript contracts)
 │
 ├── backend/                        # FastAPI REST API & Ingestion Engine
-│   ├── main.py                     # API router mounts (career, history, interview, research, resume_preparation, resume_studio, saved_searches) & /logos static mount
+│   ├── app/main.py                 # API router mounts (career, history, interview, research, resume_preparation, resume_studio, saved_searches) & /logos static mount
 │   ├── auth.py                     # JWT token issuance, bcrypt hashing & auth dependencies
-│   ├── bootstrap_admin.py          # Explicit CLI admin bootstrap (HIREME_BOOTSTRAP_ADMIN_*)
+│   ├── scripts/bootstrap_admin.py  # Explicit CLI admin bootstrap (HIREME_BOOTSTRAP_ADMIN_*)
 │   ├── database.py                 # SQLite WAL schema, indexing & dedup
 │   ├── applications.py             # Account-scoped application tracking helpers
 │   ├── career.py                   # Account-owned confirmed career facts store
@@ -111,7 +109,7 @@ HireMe/
 │   ├── job_history.py              # Job observation & history event persistence
 │   ├── job_categorizer.py          # Deterministic role/domain categorization
 │   ├── skill_extractor.py          # Normalized skill extraction from job descriptions
-│   ├── enrich_db_skills.py         # Backfill skill extraction script
+│   ├── scripts/enrich_db_skills.py # Backfill skill extraction script
 │   ├── matching_engine.py          # Candidate-to-job match score computation
 │   ├── source_registry.py          # Curated source board registry & crawl intervals
 │   ├── logo_pipeline.py            # ATS & brand logo fetcher/cacher (/logos)
@@ -198,6 +196,8 @@ HireMe/
 ├── docker-compose.yml              # FastAPI, Next.js, persisted SQLite & interview audio, Redis 7
 │
 └── docs/                           # Documentation, diagrams & visual assets
+    ├── RULES.md                    # Project engineering rules and doc standards
+    ├── PROGRESS.md                 # Roadmap, phase tracking & milestones
     ├── ARCHITECTURE.md             # In-depth architectural specification
     ├── ARCHITECTURE_DIAGRAM.md     # Clean Mermaid system architecture diagrams
     ├── ARCHITECTURE.puml           # PlantUML system architecture diagram
@@ -455,7 +455,7 @@ Supports `python`, `javascript`, `typescript`, `go`, `java`, and `cpp` across 4 
 
 # Or manual:
 # Backend:
-cd backend && uvicorn main:app --reload --host 0.0.0.0 --port 8000
+cd backend && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 # Frontend:
 cd frontend && pnpm dev
@@ -509,7 +509,7 @@ Production startup requires a unique `JWT_SECRET` of at least 32 characters. Loc
 development generates a process-local secret if none is configured. No administrator
 is seeded with public credentials. An administrator can be created explicitly with
 `HIREME_BOOTSTRAP_ADMIN_USERNAME` and `HIREME_BOOTSTRAP_ADMIN_PASSWORD` (at least 16
-characters) by running `python backend/bootstrap_admin.py` with those values in the
+characters) by running `python backend/scripts/bootstrap_admin.py` with those values in the
 environment. Plaintext legacy password storage is rejected.
 
 The resume flow stores reviewed, account-owned versions. Each can be exported as

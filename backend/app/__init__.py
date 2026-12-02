@@ -1,0 +1,1 @@
+"""HireMe backend application package."""

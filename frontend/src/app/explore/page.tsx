@@ -9,7 +9,7 @@ import {
   PaginationDetails,
 } from '@/types/job';
 import { fetchJobs, fetchJobById, fetchUserProfile } from '@/lib/api';
-import { LoadingFeedSkeleton } from '@/components/dashboard/LoadingFeedSkeleton';
+import { LoadingFeedSkeleton } from '@/components/explore/LoadingFeedSkeleton';
 import { toast } from 'sonner';
 import { SearchSubHeader } from '@/components/explore/SearchSubHeader';
 import { PromoBanner } from '@/components/explore/PromoBanner';
@@ -221,7 +221,7 @@ function ExploreContent() {
 
         {/* Right: Job detail */}
         <div className="flex flex-col min-w-0 h-full min-h-0 overflow-hidden">
-          <JobDetailPanel key={selectedJobId} job={selectedJob?.id === selectedJobId ? selectedJob : null} isLoading={isDetailLoading || Boolean(selectedJobId && selectedJob?.id !== selectedJobId && !detailError)} error={detailError} hasResume={hasResume} onSelectJob={selectJob} />
+          <JobDetailPanel key={selectedJobId} job={selectedJob?.id === selectedJobId ? selectedJob : null} isLoading={isDetailLoading || Boolean(selectedJobId && selectedJob?.id !== selectedJobId && !detailError)} error={detailError} onSelectJob={selectJob} />
         </div>
       </div>
 

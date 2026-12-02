@@ -467,7 +467,6 @@ function relativeTime(dateStr?: string | null): { display: string; relative: str
 interface JobDetailPanelProps {
   job: JobPosting | null;
   isLoading: boolean;
-  hasResume?: boolean;
   error?: string | null;
   standalone?: boolean;
   onSelectJob?: (id: string) => void;

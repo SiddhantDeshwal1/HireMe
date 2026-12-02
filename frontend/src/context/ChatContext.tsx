@@ -152,7 +152,7 @@ function formatFriendlyChatError(code: string, message: string): string {
   if (code === 'missing_api_key') {
     return (
       message ||
-      'AI Career Copilot is not configured yet. Add NVIDIA_API_KEY to backend/.env and restart the backend server to enable live responses.'
+      'AI Career Copilot is not configured yet. Add NVIDIA_API_KEY to .env and restart the backend server to enable live responses.'
     );
   }
   if (code === 'rate_limited') {

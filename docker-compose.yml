@@ -52,7 +52,7 @@ services:
       - AI_WEB_DAILY_LIMIT=${AI_WEB_DAILY_LIMIT:-5}
       - AI_TAILOR_DAILY_LIMIT=${AI_TAILOR_DAILY_LIMIT:-3}
     volumes:
-      - backend_data:/app/data
+      - ./db:/app/data
       - interview_audio_data:/app/media/interview_audio
     depends_on:
       redis:
@@ -99,6 +99,5 @@ networks:
     driver: bridge
 
 volumes:
-  backend_data:
   interview_audio_data:
   redis_data:

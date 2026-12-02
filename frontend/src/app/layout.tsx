@@ -9,7 +9,7 @@ import { ChatProvider } from '@/context/ChatContext';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { LoginModal } from '@/components/auth/LoginModal';
-import { AppliedConfirmModal } from '@/components/dashboard/AppliedConfirmModal';
+import { AppliedConfirmModal } from '@/components/layout/AppliedConfirmModal';
 import { ChatWidget } from '@/components/chat/ChatWidget';
 
 export const metadata: Metadata = {

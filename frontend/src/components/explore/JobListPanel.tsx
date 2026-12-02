@@ -6,7 +6,7 @@ import { JobPosting, JobFilters, PaginationDetails } from '@/types/job';
 import { JobListCard } from './JobListCard';
 import { useListScroll } from './useListScroll';
 import { usePreferences } from '@/context/PreferencesContext';
-import { LoadingFeedSkeleton } from '@/components/dashboard/LoadingFeedSkeleton';
+import { LoadingFeedSkeleton } from '@/components/explore/LoadingFeedSkeleton';
 
 interface JobListPanelProps {
   jobs: JobPosting[];

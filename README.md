@@ -111,8 +111,8 @@ Detailed technical design, architecture diagrams, rules, and tracking are docume
 - [System Architecture](docs/ARCHITECTURE.md)
 - [System Architecture Diagram (Mermaid)](docs/ARCHITECTURE_DIAGRAM.md)
 - [PlantUML Architecture Diagram](docs/ARCHITECTURE.puml)
-- [Engineering Rules & Conventions](RULES.md)
-- [Project Progress & Roadmap](PROGRESS.md)
+- [Engineering Rules & Conventions](docs/RULES.md)
+- [Project Progress & Roadmap](docs/PROGRESS.md)
 - [Archived Backend Requirements](docs/history/backend_requirements_v1.md)
 
 ---
@@ -121,13 +121,11 @@ Detailed technical design, architecture diagrams, rules, and tracking are docume
 
 ```
 HireMe/
-├── RULES.md                        # Project engineering standards & doc conventions
-├── PROGRESS.md                     # Roadmap, phase progress & milestone tracking
 ├── README.md                       # Project overview & documentation
 ├── start.sh                        # Unified development starter script
 │
 ├── backend/                        # FastAPI REST API & Ingestion Pipeline
-│   ├── main.py                     # API router, CORS & endpoint definitions
+│   ├── app/main.py                 # API router, CORS & endpoint definitions
 │   ├── database.py                 # SQLite schema, indexing & deduplication
 │   ├── worker.py                   # Periodic background scraper daemon
 │   ├── filters.py                  # Cursor-based pagination & query filtering
@@ -181,6 +179,8 @@ HireMe/
 │   └── tsconfig.json               # TypeScript configuration
 │
 ├── docs/                           # Project Documentation & Assets
+│   ├── RULES.md                    # Project engineering standards & doc conventions
+│   ├── PROGRESS.md                 # Roadmap, phase progress & milestone tracking
 │   ├── ARCHITECTURE.md             # In-depth architectural specification
 │   ├── ARCHITECTURE_DIAGRAM.md     # Clean Mermaid system architecture diagrams
 │   ├── ARCHITECTURE.puml           # PlantUML system architecture diagram
@@ -235,7 +235,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 # Start the API server with live reloading
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 #### 2. Frontend (Next.js)
