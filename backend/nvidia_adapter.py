@@ -77,8 +77,10 @@ log = logging.getLogger(__name__)
 # ── Configuration Constants & Defaults ───────────────────────────────────────
 
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_INTERVIEW_MODEL = "meta/llama-3.3-70b-instruct"
-DEFAULT_EVALUATION_MODEL = "meta/llama-3.3-70b-instruct"
+LOCKED_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+LOCKED_REASONING_EFFORT = "medium"
+DEFAULT_INTERVIEW_MODEL = LOCKED_NVIDIA_MODEL
+DEFAULT_EVALUATION_MODEL = LOCKED_NVIDIA_MODEL
 DEFAULT_EMBEDDING_MODEL = "nvidia/nv-embedqa-e5-v5"
 DEFAULT_RERANK_MODEL = "nvidia/nv-rerankqa-mistral-4b-v3"
 DEFAULT_SESSION_TOKEN_BUDGET = 120000
@@ -113,15 +115,11 @@ def _get_base_url() -> str:
 
 
 def _get_interview_model() -> str:
-    return (
-        os.getenv("NVIDIA_INTERVIEW_MODEL", "").strip()
-        or os.getenv("NVIDIA_MODEL", "").strip()
-        or DEFAULT_INTERVIEW_MODEL
-    )
+    return LOCKED_NVIDIA_MODEL
 
 
 def _get_evaluation_model() -> str:
-    return os.getenv("NVIDIA_EVALUATION_MODEL", "").strip() or DEFAULT_EVALUATION_MODEL
+    return LOCKED_NVIDIA_MODEL
 
 
 def _get_embedding_model() -> str:
@@ -160,6 +158,15 @@ class ModelCapabilities:
 
 
 MODEL_CAPABILITIES: dict[str, ModelCapabilities] = {
+    "nvidia/nemotron-3-ultra-550b-a55b": ModelCapabilities(
+        model_id="nvidia/nemotron-3-ultra-550b-a55b",
+        supports_streaming=True,
+        supports_tools=True,
+        supports_json_schema=False,
+        context_window=131072,
+        maximum_output_tokens=4096,
+        request_timeout=90.0,
+    ),
     "meta/llama-3.3-70b-instruct": ModelCapabilities(
         model_id="meta/llama-3.3-70b-instruct",
         supports_streaming=True,
@@ -631,6 +638,8 @@ class NvidiaAdapter:
         - Audit logging to interview_model_calls
         """
         start_time = time.monotonic()
+        # Hard-locked: only Nemotron 3 Ultra 550B may be accessed.
+        model_id = LOCKED_NVIDIA_MODEL
         caps = get_model_capabilities(model_id)
         effective_max_tokens = max_tokens or caps.maximum_output_tokens
         budget_limit = _get_max_session_token_budget()
@@ -683,11 +692,12 @@ class NvidiaAdapter:
 
         # 3. Prepare Request Payload & Idempotency Key
         payload = {
-            "model": model_id,
+            "model": LOCKED_NVIDIA_MODEL,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
+            "reasoning_effort": LOCKED_REASONING_EFFORT,
             "temperature": temperature,
             "max_tokens": effective_max_tokens,
         }
@@ -724,7 +734,7 @@ class NvidiaAdapter:
                     if session_id:
                         await self._tracker.record_tokens(session_id, prompt_tokens, completion_tokens)
 
-                    raw_completion = data["choices"][0]["message"]["content"]
+                    raw_completion = (data["choices"][0]["message"].get("content") or "")
                     await self._cb.record_success()
                     break
 
@@ -785,7 +795,7 @@ class NvidiaAdapter:
             log.warning("Task %s produced invalid JSON; attempting single repair call", task_name)
             repair_attempted = True
             repair_payload = {
-                "model": model_id,
+                "model": LOCKED_NVIDIA_MODEL,
                 "messages": [
                     {
                         "role": "system",
@@ -796,6 +806,7 @@ class NvidiaAdapter:
                         "content": f"Schema requirement: {expected_schema_desc or 'Valid JSON'}\n\nMalformed text:\n{raw_completion[:3000]}",
                     },
                 ],
+                "reasoning_effort": LOCKED_REASONING_EFFORT,
                 "temperature": 0.0,
                 "max_tokens": effective_max_tokens,
             }
@@ -810,7 +821,7 @@ class NvidiaAdapter:
                     completion_tokens += rep_c
                     if session_id:
                         await self._tracker.record_tokens(session_id, rep_p, rep_c)
-                    repaired_raw = repair_data["choices"][0]["message"]["content"]
+                    repaired_raw = (repair_data["choices"][0]["message"].get("content") or "")
                     parsed_json = extract_json_payload(repaired_raw)
             except Exception as repair_exc:
                 log.warning("Repair call for %s failed: %s", task_name, repair_exc)
@@ -1103,7 +1114,7 @@ class NvidiaAdapter:
             session_id=session_id,
             username=username,
             temperature=0.3,
-            max_tokens=512,
+            max_tokens=1536,
             fallback_factory=fallback,
         )
 

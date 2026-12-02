@@ -916,7 +916,7 @@ export async function fetchChatStatus(): Promise<ChatStatusResponse> {
   return {
     configured: false,
     provider: 'nvidia-nim',
-    model: 'meta/llama-3.3-70b-instruct',
+    model: 'nvidia/nemotron-3-ultra-550b-a55b',
     streamingSupported: true,
   };
 }

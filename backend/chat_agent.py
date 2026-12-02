@@ -2,7 +2,7 @@
 HireMe NVIDIA NIM Streaming & Completion Agent
 ==============================================
 Provides low-latency SSE streaming and synchronous completions backed by
-NVIDIA NIM (`meta/llama-3.3-70b-instruct`), deterministic SQLite company
+NVIDIA NIM (`nvidia/nemotron-3-ultra-550b-a55b`), deterministic SQLite company
 compensation snapshots, and layered input/output guardrails.
 """
 from __future__ import annotations
@@ -47,8 +47,10 @@ from models.chat import (
 log = logging.getLogger(__name__)
 
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_NVIDIA_MODEL = "meta/llama-3.3-70b-instruct"
-DEFAULT_NVIDIA_MAX_TOKENS = 1024
+LOCKED_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+LOCKED_REASONING_EFFORT = "medium"
+DEFAULT_NVIDIA_MODEL = LOCKED_NVIDIA_MODEL
+DEFAULT_NVIDIA_MAX_TOKENS = 2048
 DEFAULT_NVIDIA_TEMPERATURE = 0.35
 
 _PLACEHOLDER_KEYS = frozenset({
@@ -74,8 +76,13 @@ def _get_base_url() -> str:
 
 
 def _get_model() -> str:
-    raw = os.getenv("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL).strip()
-    return raw or DEFAULT_NVIDIA_MODEL
+    # Hard-locked: only Nemotron 3 Ultra 550B may be accessed.
+    return LOCKED_NVIDIA_MODEL
+
+
+def _get_reasoning_effort() -> str:
+    # Hard-locked: medium reasoning effort.
+    return LOCKED_REASONING_EFFORT
 
 
 def _get_max_tokens() -> int:
@@ -298,6 +305,7 @@ async def stream_nvidia_chat(
     body = {
         "model": model,
         "messages": [{"role": "system", "content": sys_prompt}, *history],
+        "reasoning_effort": _get_reasoning_effort(),
         "temperature": temp,
         "top_p": 0.9,
         "max_tokens": max_tokens,
@@ -447,6 +455,7 @@ async def complete_nvidia_chat(
     body = {
         "model": model,
         "messages": [{"role": "system", "content": sys_prompt}, *history],
+        "reasoning_effort": _get_reasoning_effort(),
         "temperature": temp,
         "top_p": 0.9,
         "max_tokens": max_tokens,

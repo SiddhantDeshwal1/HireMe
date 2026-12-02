@@ -37,7 +37,6 @@ import { getCanonicalCompanyName } from '@/lib/companyLogo';
 import { formatExperienceRange, formatWorkArrangement, formatEmploymentType, formatDegreeRequirements } from '@/lib/experience';
 import { formatSalary } from '@/lib/currency';
 import { CompanyLogo } from '@/components/ui/CompanyLogo';
-import { JobEvidencePanel } from '@/components/explore/JobEvidencePanel';
 import { AskHireMeDrawer } from '@/components/explore/AskHireMePanel';
 
 // ── ATS Taxonomy & Extraction (Requirement 7) ─────────────────
@@ -678,31 +677,6 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
           {job.isDead && <p role="status" className="mb-4 rounded-lg border border-border bg-secondary p-3 text-sm text-muted-foreground">This listing is no longer available. You can keep it saved for reference or browse other jobs.</p>}
           {/* Row 2: Job Title */}
           <Title className="text-2xl font-semibold text-foreground leading-tight tracking-tight mb-4">{job.title}</Title>
-          {!isSampleData && <JobEvidencePanel jobId={job.id} />}
-
-          {/* Decision sequence step: Prepare application */}
-          {!isSampleData && !job.isDead && (
-            <div className="mb-4 rounded-xl border border-primary/25 bg-primary/5 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center justify-center px-2 py-0.5 text-xs font-semibold rounded bg-primary/10 text-primary">
-                    Decision Step
-                  </span>
-                  <h3 className="text-sm font-semibold text-foreground">Prepare Application</h3>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Complete the decision sequence (Overview &rarr; Eligibility &rarr; Requirements &rarr; History) and draft a targeted resume.
-                </p>
-              </div>
-              <Link
-                href={`/resumes?jobId=${encodeURIComponent(job.id)}`}
-                className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity shadow-sm"
-              >
-                <FileSearch className="w-4 h-4" />
-                <span>Prepare Application</span>
-              </Link>
-            </div>
-          )}
 
           {/* Row 3: Tags */}
           <div className="flex flex-wrap gap-2 mb-4">

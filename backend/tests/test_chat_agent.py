@@ -176,7 +176,7 @@ def test_chat_status_configured_with_valid_key_and_custom_model(
     data = resp.json()
     assert data["configured"] is True
     assert data["provider"] == "nvidia-nim"
-    assert data["model"] == "nvidia/llama-3.3-nemotron-super-49b-v1"
+    assert data["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
 
 
 def test_chat_endpoints_handle_missing_api_key_gracefully(
@@ -577,7 +577,8 @@ def test_post_chat_sends_bearer_auth_to_nvidia_nim_and_returns_clean_reply(
     assert outbound.headers["Authorization"] == "Bearer nvapi-live-mock-1234567890"
 
     sent_payload = json.loads(outbound.content.decode("utf-8"))
-    assert sent_payload["model"] == "meta/llama-3.3-70b-instruct"
+    assert sent_payload["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert sent_payload["reasoning_effort"] == "medium"
     assert sent_payload["stream"] is False
     assert sent_payload["messages"][0]["role"] == "system"
     assert "123-45-6789" not in sent_payload["messages"][1]["content"]
@@ -658,6 +659,8 @@ def test_post_chat_stream_transforms_nvidia_sse_chunks_into_hireme_token_events(
     assert str(outbound.url) == "https://integrate.api.nvidia.com/v1/chat/completions"
     assert outbound.headers["Authorization"] == "Bearer nvapi-live-mock-1234567890"
     sent_payload = json.loads(outbound.content.decode("utf-8"))
+    assert sent_payload["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert sent_payload["reasoning_effort"] == "medium"
     assert sent_payload["stream"] is True
 
     # Verify clean HireMe SSE token events followed by {"type": "done"}

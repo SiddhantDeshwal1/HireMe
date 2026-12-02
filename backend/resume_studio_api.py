@@ -768,6 +768,7 @@ async def _call_nvidia_resumelens(
     payload = {
         "model": model,
         "messages": [{"role": "system", "content": system_prompt}, *history],
+        "reasoning_effort": chat_agent._get_reasoning_effort(),
         "temperature": temperature,
         "top_p": 0.9,
         "max_tokens": max_tokens,

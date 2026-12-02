@@ -1,12 +1,11 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, MapPin, ChevronDown, X, Building2, Globe, Sparkles } from 'lucide-react';
+import { Search, MapPin, ChevronDown, X, Building2, Globe, Plus } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { JobFilters, WorkSetup, JobType, CompanyOption, SupportedCurrency } from '@/types/job';
 import { fetchCompanies } from '@/lib/api';
 import { CURRENCY_MAP, SUPPORTED_CURRENCIES } from '@/lib/currency';
-import { usePreferences } from '@/context/PreferencesContext';
 import { searchWorldwideLocations } from '@/data/locations';
 import { CompanyLogo } from '@/components/ui/CompanyLogo';
 
@@ -42,16 +41,6 @@ const EXPERIENCE_OPTIONS = [
   { label: 'Junior (1-3 yr)', min: 1, max: 3 },
   { label: 'Mid (3-5 yr)', min: 3, max: 5 },
   { label: 'Senior (5+ yr)', min: 5, max: 15 },
-];
-
-const QUICK_LOCATIONS = [
-  'India',
-  'United States',
-  'United Kingdom',
-  'Canada',
-  'Germany',
-  'Singapore',
-  'Remote',
 ];
 
 
@@ -180,9 +169,8 @@ function CompanyDropdownFilter({
 }
 
 export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubHeaderProps) {
-  const { currentUser } = usePreferences();
   const [localSearch, setLocalSearch] = useState(filters.searchQuery || '');
-  const [localLocation, setLocalLocation] = useState((filters.locations || []).join('; '));
+  const [locationSearch, setLocationSearch] = useState('');
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [skillsInput, setSkillsInput] = useState((filters.skills || []).join(', '));
   const [isLocationOpen, setIsLocationOpen] = useState(false);
@@ -190,7 +178,6 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
   const locationContainerRef = useRef<HTMLDivElement>(null);
 
   const prevSearchRef = useRef(filters.searchQuery || '');
-  const prevLocRef = useRef((filters.locations || []).join('; '));
 
   useEffect(() => {
     const nextSearch = filters.searchQuery || '';
@@ -199,14 +186,6 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
       setLocalSearch(nextSearch);
     }
   }, [filters.searchQuery]);
-
-  useEffect(() => {
-    const nextLoc = (filters.locations || []).join('; ');
-    if (prevLocRef.current !== nextLoc) {
-      prevLocRef.current = nextLoc;
-      setLocalLocation(nextLoc);
-    }
-  }, [filters.locations]);
 
   useEffect(() => {
     setSkillsInput((filters.skills || []).join(', '));
@@ -222,28 +201,44 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
     return () => document.removeEventListener('mousedown', onClickOutside);
   }, []);
 
-  const locationSuggestions = searchWorldwideLocations(localLocation, [], 18);
+  const selectedLocations = filters.locations || [];
+  const rawLocationSuggestions = searchWorldwideLocations(locationSearch, [], 18);
+  const locationSuggestions = locationSearch.trim()
+    ? rawLocationSuggestions
+    : Array.from(new Set([...selectedLocations, ...rawLocationSuggestions]));
+
+  const hasExactSuggestion = locationSuggestions.some(
+    (loc) => loc.toLowerCase() === locationSearch.trim().toLowerCase()
+  );
 
   const handleSearch = () => {
-    const locs = localLocation
-      .split(';')
-      .map((l) => l.trim())
-      .filter(Boolean);
     setIsLocationOpen(false);
-    onFilterChange({ searchQuery: localSearch, locations: locs, page: 1 });
+    onFilterChange({ searchQuery: localSearch, page: 1 });
   };
 
-  const selectLocation = (loc: string) => {
-    setLocalLocation(loc);
-    setIsLocationOpen(false);
-    onFilterChange({ locations: [loc], page: 1 });
+  const toggleLocation = (loc: string) => {
+    const trimmed = loc.trim();
+    if (!trimmed) return;
+    const exists = selectedLocations.some((l) => l.toLowerCase() === trimmed.toLowerCase());
+    const next = exists
+      ? selectedLocations.filter((l) => l.toLowerCase() !== trimmed.toLowerCase())
+      : [...selectedLocations, trimmed];
+    onFilterChange({ locations: next, page: 1 });
   };
 
-  const clearLocation = (e: React.MouseEvent) => {
+  const addCustomLocation = (loc: string) => {
+    const trimmed = loc.trim();
+    if (!trimmed) return;
+    if (!selectedLocations.some((l) => l.toLowerCase() === trimmed.toLowerCase())) {
+      onFilterChange({ locations: [...selectedLocations, trimmed], page: 1 });
+    }
+    setLocationSearch('');
+  };
+
+  const clearLocationSearch = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setLocalLocation('');
-    onFilterChange({ locations: [], page: 1 });
-    setIsLocationOpen(false);
+    setLocationSearch('');
+    setHighlightedIndex(-1);
   };
 
   const handleLocationKeyDown = (e: React.KeyboardEvent) => {
@@ -257,7 +252,18 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
     } else if (e.key === 'Enter') {
       if (isLocationOpen && highlightedIndex >= 0 && locationSuggestions[highlightedIndex]) {
         e.preventDefault();
-        selectLocation(locationSuggestions[highlightedIndex]);
+        toggleLocation(locationSuggestions[highlightedIndex]);
+      } else if (locationSearch.trim()) {
+        e.preventDefault();
+        const exact = locationSuggestions.find(
+          (l) => l.toLowerCase() === locationSearch.trim().toLowerCase()
+        );
+        if (exact) {
+          toggleLocation(exact);
+          setLocationSearch('');
+        } else {
+          addCustomLocation(locationSearch);
+        }
       } else {
         handleSearch();
       }
@@ -313,13 +319,6 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
           ? `Up to ${formatCompactSalary(filters.maxSalary)}`
           : 'Salary';
 
-  const canMatchResume = Boolean(currentUser && filters.resumeSkills?.length);
-  const matchResumeTitle = !currentUser
-    ? 'Sign in and add resume skills to your profile to use this filter.'
-    : !filters.resumeSkills?.length
-      ? 'Add resume skills to your profile to use this filter.'
-      : 'Match jobs against your resume skills';
-
   const toggleWorkSetup = (val: WorkSetup) => {
     const updated = activeWorkSetups.includes(val)
       ? activeWorkSetups.filter((v) => v !== val)
@@ -339,7 +338,6 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
   const hasFilters =
     Boolean(filters.searchQuery?.trim()) ||
     Boolean(filters.locations?.length) ||
-    Boolean(filters.matchResume) ||
     activeWorkSetups.length > 0 ||
     activeJobTypes.length > 0 ||
     (filters.datePosted && filters.datePosted !== 'all') ||
@@ -381,14 +379,14 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
           </button>
         </div>
 
-        {/* Location filter row (replaces Destinations) */}
+        {/* Location filter row */}
         <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="Location filter">
           <span className="text-muted-foreground font-medium shrink-0 flex items-center gap-1">
             <MapPin className="w-3.5 h-3.5" />
             <span>Location:</span>
           </span>
 
-          {/* Location combobox with worldwide autocomplete dropdown */}
+          {/* Location combobox with multi-select checkbox dropdown */}
           <div className="relative w-full sm:w-64" ref={locationContainerRef}>
             <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input
@@ -400,10 +398,10 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               aria-controls="job-location-options"
               aria-autocomplete="list"
               aria-activedescendant={isLocationOpen && highlightedIndex >= 0 ? `location-option-${highlightedIndex}` : undefined}
-              placeholder="City, country, or Remote…"
-              value={localLocation}
+              placeholder={selectedLocations.length > 0 ? `${selectedLocations.length} selected — add more…` : 'City, country, or Remote…'}
+              value={locationSearch}
               onChange={(e) => {
-                setLocalLocation(e.target.value);
+                setLocationSearch(e.target.value);
                 setIsLocationOpen(true);
                 setHighlightedIndex(-1);
               }}
@@ -411,35 +409,47 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               onKeyDown={handleLocationKeyDown}
               className="w-full h-8 pl-8 pr-7 text-xs sm:text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground transition-colors"
             />
-            {localLocation && (
+            {locationSearch && (
               <button
                 type="button"
-                onClick={clearLocation}
+                onClick={clearLocationSearch}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary/70 transition-colors cursor-pointer"
-                title="Clear location"
-                aria-label="Clear location"
+                title="Clear location search"
+                aria-label="Clear location search"
               >
                 <X className="w-3 h-3" />
               </button>
             )}
 
             {isLocationOpen && (
-              <div id="job-location-options" role="listbox" aria-label="Location suggestions" className="absolute top-full left-0 mt-1.5 w-full sm:w-80 max-h-72 overflow-y-auto bg-card border border-border rounded-xl shadow-xl z-50 p-1.5 scrollbar-thin">
+              <div id="job-location-options" role="listbox" aria-multiselectable="true" aria-label="Location options" className="absolute top-full left-0 mt-1.5 w-full sm:w-80 max-h-72 overflow-y-auto bg-card border border-border rounded-xl shadow-xl z-50 p-1.5 scrollbar-thin">
                 <div className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/50 mb-1">
-                  <span>{!localLocation.trim() ? 'Popular locations' : 'Matching locations'}</span>
+                  <span>{!locationSearch.trim() ? 'Select locations' : 'Matching locations'}</span>
                   <span className="text-xs text-navy-600 dark:text-navy-400 font-medium">
-                    {!localLocation.trim() ? 'India & Global' : `${locationSuggestions.length} found`}
+                    {selectedLocations.length > 0
+                      ? `${selectedLocations.length} selected`
+                      : !locationSearch.trim()
+                        ? 'Multi-select'
+                        : `${locationSuggestions.length} found`}
                   </span>
                 </div>
+                {locationSearch.trim() && !hasExactSuggestion && (
+                  <button
+                    type="button"
+                    onClick={() => addCustomLocation(locationSearch)}
+                    className="w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-navy-600 dark:text-navy-400 hover:bg-secondary/70 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Add &ldquo;{locationSearch.trim()}&rdquo;</span>
+                  </button>
+                )}
                 {locationSuggestions.length === 0 ? (
                   <div className="px-3 py-4 text-xs text-muted-foreground text-center">
-                    No locations matching &ldquo;{localLocation}&rdquo;
+                    No locations matching &ldquo;{locationSearch}&rdquo;
                   </div>
                 ) : (
                   locationSuggestions.map((loc, idx) => {
-                    const isSelected =
-                      localLocation.toLowerCase() === loc.toLowerCase() ||
-                      (filters.locations || []).some((l) => l.toLowerCase() === loc.toLowerCase());
+                    const isSelected = selectedLocations.some((l) => l.toLowerCase() === loc.toLowerCase());
                     const isHighlighted = idx === highlightedIndex;
 
                     const isIndiaState =
@@ -458,25 +468,24 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                         loc.includes('Delhi'));
 
                     return (
-                      <button
+                      <label
                         key={loc}
                         id={`location-option-${idx}`}
                         role="option"
                         aria-selected={isSelected}
-                        type="button"
-                        onClick={() => selectLocation(loc)}
                         onMouseEnter={() => setHighlightedIndex(idx)}
-                        className={`w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${
+                        className={`w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                           isHighlighted || isSelected
                             ? 'bg-navy-50 dark:bg-navy-950/40 text-navy-700 dark:text-navy-300 font-semibold'
                             : 'text-foreground hover:bg-secondary/70'
                         }`}
                       >
-                        <span className="flex items-center gap-2 truncate">
-                          <MapPin
-                            className={`w-3.5 h-3.5 shrink-0 ${
-                              isSelected ? 'text-navy-600 dark:text-navy-400' : 'text-muted-foreground'
-                            }`}
+                        <span className="flex items-center gap-2 min-w-0 truncate">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleLocation(loc)}
+                            className="accent-navy-600 shrink-0"
                           />
                           <span className="truncate">{loc}</span>
                         </span>
@@ -489,45 +498,40 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                             Country
                           </span>
                         ) : null}
-                      </button>
+                      </label>
                     );
                   })
+                )}
+                {selectedLocations.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onFilterChange({ locations: [], page: 1 })}
+                    className="w-full text-xs text-muted-foreground hover:text-foreground py-1.5 border-t border-border mt-1 pt-2 text-center cursor-pointer"
+                  >
+                    Clear selection
+                  </button>
                 )}
               </div>
             )}
           </div>
 
-          {/* Quick location chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" aria-label="Quick locations">
-            {QUICK_LOCATIONS.map((loc) => {
-              const isSelected = (filters.locations || []).some(
-                (l) => l.toLowerCase() === loc.toLowerCase()
-              );
-              return (
+          {/* Only show user-selected locations */}
+          {selectedLocations.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" aria-label="Selected locations">
+              {selectedLocations.map((loc) => (
                 <button
                   key={loc}
                   type="button"
-                  onClick={() => {
-                    if (isSelected) {
-                      setLocalLocation('');
-                      onFilterChange({ locations: [], page: 1 });
-                    } else {
-                      setLocalLocation(loc);
-                      onFilterChange({ locations: [loc], page: 1 });
-                    }
-                  }}
-                  className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    isSelected
-                      ? 'border-primary bg-primary text-primary-foreground font-semibold shadow-xs'
-                      : 'border-border/80 bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary'
-                  }`}
-                  aria-pressed={isSelected}
+                  onClick={() => toggleLocation(loc)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border border-primary bg-primary text-primary-foreground shadow-xs whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                  aria-label={`Remove ${loc}`}
                 >
-                  {loc}
+                  <span>{loc}</span>
+                  <X className="w-3 h-3 shrink-0" />
                 </button>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -771,24 +775,6 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             <Globe className="w-3.5 h-3.5 shrink-0" />
             <span>Remote-eligible</span>
             {filters.remoteEligible && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />}
-          </button>
-
-          {/* Match resume toggle */}
-          <button
-            type="button"
-            disabled={!canMatchResume}
-            title={matchResumeTitle}
-            aria-pressed={Boolean(filters.matchResume)}
-            onClick={() => onFilterChange({ matchResume: !filters.matchResume, page: 1 })}
-            className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
-              filters.matchResume
-                ? 'border-primary bg-accent text-accent-foreground'
-                : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary bg-background cursor-pointer'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>Match resume</span>
-            {filters.matchResume && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />}
           </button>
 
           {/* Clear all */}

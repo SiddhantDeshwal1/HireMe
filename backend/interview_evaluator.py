@@ -187,11 +187,11 @@ class InterviewEvaluator:
         self,
         nvidia_api_key: Optional[str] = None,
         nvidia_base_url: str = "https://integrate.api.nvidia.com/v1",
-        model: str = "meta/llama-3.3-70b-instruct",
+        model: str = "nvidia/nemotron-3-ultra-550b-a55b",
     ):
         self.api_key = nvidia_api_key or os.getenv("NVIDIA_API_KEY")
         self.base_url = nvidia_base_url
-        self.model = model
+        self.model = "nvidia/nemotron-3-ultra-550b-a55b"
 
     # ── Dimension Setup ───────────────────────────────────────────────────────
 

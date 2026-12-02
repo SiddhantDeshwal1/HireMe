@@ -6,7 +6,6 @@ import {
   Sparkles,
   DollarSign,
   Coins,
-  Flame,
   Calendar,
   Briefcase,
   Layers,
@@ -100,7 +99,6 @@ export function FilterSidebar({
   filters,
   onChange,
   onReset,
-  onSyncPreferences,
   duplicatesMergedCount = 0,
   availableCompanies: initialCompanies,
 }: FilterSidebarProps) {
@@ -227,7 +225,6 @@ export function FilterSidebar({
     if (filters.minSalary > 0) count += 1;
     if (filters.includeNoSalary || filters.includePayNotMentioned) count += 1;
     if (filters.datePosted && filters.datePosted !== 'all') count += 1;
-    if (filters.matchResume) count += 1;
     if (filters.sortBy && filters.sortBy !== 'relevant') count += 1;
 
     return count;
@@ -245,7 +242,6 @@ export function FilterSidebar({
     filters.includeNoSalary,
     filters.includePayNotMentioned,
     filters.datePosted,
-    filters.matchResume,
     filters.sortBy,
   ]);
 
@@ -386,10 +382,6 @@ export function FilterSidebar({
     });
   };
 
-  const toggleResumeMatch = () => {
-    onChange({ matchResume: !filters.matchResume });
-  };
-
   return (
     <aside className="w-full space-y-5">
       {/* Sidebar Header & Expand/Reset Controls */}
@@ -442,48 +434,6 @@ export function FilterSidebar({
             <span>Reset</span>
           </Button>
         </div>
-      </div>
-
-      {/* Profile Matcher Card */}
-      <div className="p-3.5 rounded-2xl bg-gradient-to-br from-navy-600/15 via-indigo-600/10 to-navy-600/10 border border-navy-500/35 space-y-2 shadow-xs">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-navy-500" />
-            <span className="text-sm font-extrabold text-foreground">
-              Match with Profile
-            </span>
-            {onSyncPreferences && (
-              <button
-                type="button"
-                onClick={onSyncPreferences}
-                className="text-xs text-navy-600 dark:text-navy-400 font-semibold hover:underline cursor-pointer ml-1"
-                title="Sync preferences"
-              >
-                Sync
-              </button>
-            )}
-          </div>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(filters.matchResume)}
-              onChange={toggleResumeMatch}
-              className="sr-only peer"
-              aria-label="Toggle profile matching"
-            />
-            <div className="w-10 h-5 bg-secondary peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-navy-600"></div>
-          </label>
-        </div>
-        <p className="text-xs font-medium text-muted-foreground leading-relaxed">
-          {filters.matchResume ? (
-            <>
-              <Flame className="w-3.5 h-3.5 text-amber-500 shrink-0 inline mr-1" />
-              Prioritizing roles matching your profile preferences and skills.
-            </>
-          ) : (
-            'Toggle on to re-rank jobs according to your profile preferences & skills.'
-          )}
-        </p>
       </div>
 
       {/* Deduplication status alert */}
