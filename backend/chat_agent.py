@@ -348,6 +348,14 @@ async def stream_nvidia_chat(
                         continue
 
                     safe_chunk = output_filter.feed(piece)
+                    if output_filter.prompt_leak_blocked:
+                        log.warning("Blocked system prompt leak during stream (client=%s)", client_id)
+                        yield _sse_event({
+                            "type": "error",
+                            "code": "prompt_leak_blocked",
+                            "message": PROMPT_LEAK_FALLBACK_MESSAGE,
+                        })
+                        return
                     if not safe_chunk:
                         continue
 
@@ -364,6 +372,14 @@ async def stream_nvidia_chat(
                     yield _sse_event({"type": "token", "content": safe_chunk})
 
         tail = output_filter.flush()
+        if output_filter.prompt_leak_blocked:
+            log.warning("Blocked system prompt leak on stream flush (client=%s)", client_id)
+            yield _sse_event({
+                "type": "error",
+                "code": "prompt_leak_blocked",
+                "message": PROMPT_LEAK_FALLBACK_MESSAGE,
+            })
+            return
         if tail:
             accumulated += tail
             if contains_prompt_leak(accumulated):
@@ -464,9 +480,10 @@ async def complete_nvidia_chat(
         raw_reply = msg_obj.get("content") or ""
 
     output_filter = OutputGuardrailStreamFilter()
-    clean_reply = scrub_pii((output_filter.feed(raw_reply) + output_filter.flush()).strip())
+    filtered = output_filter.feed(raw_reply) + output_filter.flush()
+    clean_reply = scrub_pii(filtered.strip())
 
-    if contains_prompt_leak(clean_reply):
+    if output_filter.prompt_leak_blocked or contains_prompt_leak(clean_reply):
         log.warning("Substituted fallback for potential prompt leak (client=%s)", client_id)
         clean_reply = PROMPT_LEAK_FALLBACK_MESSAGE
 

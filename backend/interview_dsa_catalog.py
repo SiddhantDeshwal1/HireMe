@@ -2039,21 +2039,65 @@ def get_harness_spec(problem_id: str) -> Optional[Dict[str, Any]]:
     return copy.deepcopy(prob.get("harness_spec"))
 
 
+def _extract_lc_title(label: str, fallback: str = "") -> str:
+    cleaned = re.sub(r"\s*\(Post-evaluation practice only\)\s*$", "", label or "", flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"^LeetCode\s+\d+\.\s*", "", cleaned, flags=re.IGNORECASE).strip()
+    return cleaned or fallback
+
+
 def _ensure_practice_links_metadata(problem: Dict[str, Any]) -> Dict[str, Any]:
-    """Ensure canonical_practice_links include parsed problem_number and slug."""
+    """Ensure canonical_practice_links and source_links include parsed problem_number and slug."""
     links = problem.get("canonical_practice_links")
     if not links and problem.get("problem_id") in _CATALOG_BY_ID:
         links = copy.deepcopy(_CATALOG_BY_ID[problem["problem_id"]].get("canonical_practice_links", []))
         problem["canonical_practice_links"] = links
-    if isinstance(links, list):
-        for lnk in links:
-            if not isinstance(lnk, dict):
-                continue
-            if lnk.get("problem_number") is None:
-                lnk["problem_number"] = _extract_lc_number(lnk.get("attribution_label", ""))
-            if not lnk.get("slug") and lnk.get("canonical_url"):
-                lnk["slug"] = _extract_lc_slug(lnk["canonical_url"])
+    for link_list_key in ("canonical_practice_links", "source_links"):
+        link_list = problem.get(link_list_key)
+        if isinstance(link_list, list):
+            for lnk in link_list:
+                if not isinstance(lnk, dict):
+                    continue
+                if lnk.get("problem_number") is None:
+                    lnk["problem_number"] = _extract_lc_number(lnk.get("attribution_label", ""))
+                if not lnk.get("slug") and lnk.get("canonical_url"):
+                    lnk["slug"] = _extract_lc_slug(lnk["canonical_url"])
     return problem
+
+
+def get_catalog_leetcode_entries() -> List[Dict[str, Any]]:
+    """Return canonical LeetCode-only problem metadata for all 26 curated catalog problems."""
+    entries: List[Dict[str, Any]] = []
+    for prob in DSA_CATALOG_PROBLEMS:
+        links = prob.get("canonical_practice_links") or []
+        if not links:
+            continue
+        lnk = links[0]
+        slug = lnk.get("slug") or _extract_lc_slug(lnk.get("canonical_url", ""))
+        if not slug:
+            continue
+        num = lnk.get("problem_number") or _extract_lc_number(lnk.get("attribution_label", ""))
+        lc_title = _extract_lc_title(lnk.get("attribution_label", ""), fallback=prob.get("title", slug))
+        diff = str(lnk.get("difficulty") or prob.get("difficulty", "medium")).strip().capitalize()
+        if diff not in ("Easy", "Medium", "Hard"):
+            diff = "Medium"
+        entries.append(
+            {
+                "problem_id": prob["problem_id"],
+                "problem_number": num,
+                "title": lc_title,
+                "catalog_title": prob.get("title", lc_title),
+                "slug": slug,
+                "url": f"https://leetcode.com/problems/{slug}/",
+                "difficulty": diff,
+                "topic": prob.get("topic", "Algorithms & Data Structures"),
+                "subtopics": list(prob.get("subtopics") or []),
+                "company_pattern_tags": list(prob.get("company_pattern_tags") or []),
+                "role_tags": list(prob.get("role_tags") or []),
+                "source_basis": "catalog",
+                "verified_via": "catalog",
+            }
+        )
+    return entries
 
 
 def _strip_hidden_and_internal(problem: Dict[str, Any], include_hidden_tests: bool = False) -> Dict[str, Any]:
@@ -2457,6 +2501,7 @@ __all__ = [
     "DSA_CATALOG_PROBLEMS",
     "compute_problem_embedding",
     "get_catalog_definition",
+    "get_catalog_leetcode_entries",
     "get_harness_spec",
     "get_problem_for_interview",
     "recommend_similar_problems",

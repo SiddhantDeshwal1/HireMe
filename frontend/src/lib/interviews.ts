@@ -48,16 +48,22 @@ import {
 } from '@/lib/interviewApi';
 import type {
   AccessibilitySettings,
+  AnalyticsReplaySummary,
+  AnalyticsSevenDayPlanDay,
   AttemptComparisonItem,
   AudioUploadResponse,
   BackendInterviewHistoryItem,
   BackendInterviewReportResponse,
   CalibrationSummary,
   CandidateAnalyticsSummary,
+  CohortBenchmark,
+  CohortBenchmarkEntry,
+  CompanyLeetCodeQuestion,
   ConsentResponse,
   ConsentSettings,
   CreateInterviewInput,
   DeleteInterviewScope,
+  DimensionAnalyticsItem,
   DSATestResult,
   GapItem,
   HubStatistics,
@@ -69,6 +75,7 @@ import type {
   InterviewType,
   LeetCodeRecommendation,
   PracticePlanDay,
+  PriorityCompetencyItem,
   ProgrammingLanguage,
   QuestionReview,
   ReadinessBandConfig,
@@ -93,14 +100,20 @@ export type InterviewReport = UIInterviewReport;
 export type InterviewSession = UIInterviewSession;
 export type {
   AccessibilitySettings,
+  AnalyticsReplaySummary,
+  AnalyticsSevenDayPlanDay,
   AttemptComparisonItem,
   AudioUploadResponse,
   CalibrationSummary,
   CandidateAnalyticsSummary,
+  CohortBenchmark,
+  CohortBenchmarkEntry,
+  CompanyLeetCodeQuestion,
   ConsentResponse,
   ConsentSettings,
   CreateInterviewInput,
   DeleteInterviewScope,
+  DimensionAnalyticsItem,
   DSATestResult,
   GapItem,
   HubStatistics,
@@ -112,6 +125,7 @@ export type {
   InterviewType,
   LeetCodeRecommendation,
   PracticePlanDay,
+  PriorityCompetencyItem,
   ProgrammingLanguage,
   QuestionReview,
   ReadinessBandConfig,
@@ -347,6 +361,8 @@ function normalizeLiveSessionToUISession(rawInput: unknown): UIInterviewSession 
     questionsCount,
     consent: live.consent,
     accessibility: live.accessibility,
+    companyLeetCodeQuestions: live.companyLeetCodeQuestions,
+    company_leetcode_questions: live.company_leetcode_questions,
   };
 }
 
@@ -546,31 +562,283 @@ function normalizeQuestionReviews(
   });
 }
 
+export interface DiscoveredLeetCodeStudyLink {
+  title: string;
+  slug: string;
+  url: string;
+  problemNumber?: number;
+  difficulty?: 'Easy' | 'Medium' | 'Hard';
+  topic?: string;
+  sourceBasis: string;
+  roleRelevance?: string;
+}
+
+const VALID_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+
+/**
+ * Strictly validates that a URL points to a canonical LeetCode problem page
+ * (`https://leetcode.com/problems/<slug>/`), rejecting discuss/problemset/non-LeetCode URLs.
+ */
+export function validateLeetCodeProblemUrl(rawUrl?: string | null): {
+  slug: string;
+  canonicalUrl: string;
+} | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    if (parsed.hostname !== 'leetcode.com' && parsed.hostname !== 'www.leetcode.com') {
+      return null;
+    }
+    const match = parsed.pathname.match(/^\/problems\/([a-z0-9-]+)(?:\/.*)?$/i);
+    if (!match || !match[1]) return null;
+    const slug = match[1].toLowerCase();
+    if (!VALID_SLUG_RE.test(slug)) return null;
+    return {
+      slug,
+      canonicalUrl: `https://leetcode.com/problems/${slug}/`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function formatLeetCodeSourceBasis(raw?: string | null): string {
+  const normalized = (raw ?? '').trim().toLowerCase();
+  switch (normalized) {
+    case 'brave_search':
+      return 'Brave Search';
+    case 'leetcode_discovery':
+      return 'LeetCode Discovery';
+    case 'llm_knowledge':
+      return 'Company/Role Pattern';
+    case 'verified_catalog':
+      return 'Verified Catalog';
+    case 'company_research':
+      return 'Company Research';
+    case '':
+      return 'Role Research';
+    default:
+      return normalized
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+}
+
+function parseProblemNumberFromText(title: string): number | undefined {
+  const match = title.match(/^\s*#?(\d{1,5})\s*[.\-:]/);
+  if (!match) return undefined;
+  const num = Number(match[1]);
+  return Number.isInteger(num) && num > 0 ? num : undefined;
+}
+
+function cleanLeetCodeTitle(title: string): string {
+  return title
+    .replace(/^\s*#?\d{1,5}\s*[.\-:]\s*/, '')
+    .replace(/\s*-\s*LeetCode\s*$/i, '')
+    .trim();
+}
+
+function titleFromSlug(slug: string): string {
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function normalizeDifficultyLabel(raw: unknown): 'Easy' | 'Medium' | 'Hard' | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const lower = raw.trim().toLowerCase();
+  if (lower === 'easy') return 'Easy';
+  if (lower === 'medium') return 'Medium';
+  if (lower === 'hard') return 'Hard';
+  return undefined;
+}
+
+export function extractValidatedLeetCodeStudyLinks(input: {
+  sources?: SourceEvidenceItem[];
+  companyQuestions?: CompanyLeetCodeQuestion[];
+  metadataRecords?: Array<Record<string, unknown> | null | undefined>;
+}): DiscoveredLeetCodeStudyLink[] {
+  const bySlug = new Map<string, DiscoveredLeetCodeStudyLink>();
+
+  const upsert = (candidate: DiscoveredLeetCodeStudyLink) => {
+    const existing = bySlug.get(candidate.slug);
+    if (!existing) {
+      bySlug.set(candidate.slug, candidate);
+      return;
+    }
+    bySlug.set(candidate.slug, {
+      title:
+        existing.title.length >= candidate.title.length
+          ? existing.title
+          : candidate.title,
+      slug: existing.slug,
+      url: existing.url,
+      problemNumber: existing.problemNumber ?? candidate.problemNumber,
+      difficulty: existing.difficulty ?? candidate.difficulty,
+      topic: existing.topic ?? candidate.topic,
+      sourceBasis:
+        existing.sourceBasis !== 'Role Research'
+          ? existing.sourceBasis
+          : candidate.sourceBasis,
+      roleRelevance: existing.roleRelevance ?? candidate.roleRelevance,
+    });
+  };
+
+  const ingestRecord = (rec: Record<string, unknown>, fallbackBasis?: string) => {
+    const rawUrl = asOptionalString(
+      rec.url ?? rec.leetcode_url ?? rec.canonical_url ?? rec.link
+    );
+    const rawSlug = asOptionalString(rec.slug);
+    const validated =
+      validateLeetCodeProblemUrl(rawUrl) ??
+      (!rawUrl && rawSlug && VALID_SLUG_RE.test(rawSlug.trim())
+        ? {
+            slug: rawSlug.trim().toLowerCase(),
+            canonicalUrl: `https://leetcode.com/problems/${rawSlug.trim().toLowerCase()}/`,
+          }
+        : null);
+    if (!validated) return;
+
+    const rawTitle = asString(rec.title, '').trim();
+    const explicitNumber = asOptionalNumber(rec.problem_number ?? rec.problemNumber);
+    const validExplicitNum =
+      explicitNumber !== undefined &&
+      Number.isInteger(explicitNumber) &&
+      explicitNumber > 0
+        ? explicitNumber
+        : undefined;
+    const problemNumber =
+      validExplicitNum ?? (rawTitle ? parseProblemNumberFromText(rawTitle) : undefined);
+    const cleanedTitle = rawTitle ? cleanLeetCodeTitle(rawTitle) : '';
+    const title = cleanedTitle || titleFromSlug(validated.slug);
+    const basisRaw = asOptionalString(
+      rec.source_basis ?? rec.sourceBasis ?? rec.verified_via ?? rec.provider
+    );
+
+    upsert({
+      title,
+      slug: validated.slug,
+      url: validated.canonicalUrl,
+      problemNumber,
+      difficulty: normalizeDifficultyLabel(rec.difficulty),
+      topic: asOptionalString(rec.topic),
+      sourceBasis: formatLeetCodeSourceBasis(basisRaw ?? fallbackBasis),
+      roleRelevance: asOptionalString(
+        rec.role_relevance ?? rec.roleRelevance ?? rec.reason ?? rec.short_excerpt
+      ),
+    });
+  };
+
+  for (const q of input.companyQuestions ?? []) {
+    const validated = validateLeetCodeProblemUrl(q.url);
+    if (!validated) continue;
+    const cleanedTitle = cleanLeetCodeTitle(q.title || '');
+    const problemNumber =
+      typeof q.problem_number === 'number' &&
+      Number.isInteger(q.problem_number) &&
+      q.problem_number > 0
+        ? q.problem_number
+        : parseProblemNumberFromText(q.title || '');
+    upsert({
+      title: cleanedTitle || titleFromSlug(validated.slug),
+      slug: validated.slug,
+      url: validated.canonicalUrl,
+      problemNumber,
+      difficulty: normalizeDifficultyLabel(q.difficulty),
+      topic: q.topic || undefined,
+      sourceBasis: formatLeetCodeSourceBasis(q.source_basis ?? 'company_research'),
+      roleRelevance: q.role_relevance,
+    });
+  }
+
+  for (const src of input.sources ?? []) {
+    const validated = validateLeetCodeProblemUrl(src.url);
+    if (!validated) continue;
+    const rawTitle = (src.title ?? '').trim();
+    const cleanedTitle = rawTitle ? cleanLeetCodeTitle(rawTitle) : '';
+    upsert({
+      title: cleanedTitle || titleFromSlug(validated.slug),
+      slug: validated.slug,
+      url: validated.canonicalUrl,
+      problemNumber: rawTitle ? parseProblemNumberFromText(rawTitle) : undefined,
+      sourceBasis: formatLeetCodeSourceBasis(src.provider || src.source_type),
+      roleRelevance: src.short_excerpt ?? undefined,
+    });
+  }
+
+  for (const meta of input.metadataRecords ?? []) {
+    if (!meta || !isRecord(meta)) continue;
+    const listKeys = [
+      'company_leetcode_links',
+      'company_leetcode_questions',
+      'leetcode_links',
+      'leetcode_practice_links',
+      'source_evidence',
+    ];
+    for (const key of listKeys) {
+      const candidates = asRecordArray(meta[key]);
+      for (const item of candidates) {
+        ingestRecord(
+          item,
+          key === 'source_evidence' ? 'leetcode_discovery' : 'company_research'
+        );
+      }
+    }
+  }
+
+  return Array.from(bySlug.values());
+}
+
 function normalizeLeetCodeRecommendations(
   rawItems: Array<Record<string, unknown>>
 ): LeetCodeRecommendation[] {
-  return rawItems.map((item) => {
-    const title = asString(item.title, 'Practice Problem');
-    const url = asString(item.url, 'https://leetcode.com/problemset/');
+  const results: LeetCodeRecommendation[] = [];
+  for (const item of rawItems) {
+    const rawUrl = asOptionalString(item.url ?? item.leetcode_url);
     const rawSlug = asOptionalString(item.slug);
-    const derivedSlug =
-      rawSlug ??
-      (url.match(/problems\/([^/]+)/)?.[1] ||
-        title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+    const validated =
+      validateLeetCodeProblemUrl(rawUrl) ??
+      (!rawUrl && rawSlug && VALID_SLUG_RE.test(rawSlug.trim())
+        ? {
+            slug: rawSlug.trim().toLowerCase(),
+            canonicalUrl: `https://leetcode.com/problems/${rawSlug.trim().toLowerCase()}/`,
+          }
+        : null);
+    if (!validated) continue;
+
+    const rawTitle = asString(item.title, '').trim();
+    const title = cleanLeetCodeTitle(rawTitle) || titleFromSlug(validated.slug);
     const rawDiff = asString(item.difficulty, 'Medium');
     const difficulty: 'Easy' | 'Medium' | 'Hard' =
       rawDiff === 'Easy' || rawDiff === 'Hard' ? rawDiff : 'Medium';
     const topics = asStringArray(item.topics);
     const singleTopic = asOptionalString(item.topic);
-    return {
+    const explicitNum = asOptionalNumber(item.problem_number);
+    const problemNumber =
+      explicitNum !== undefined && Number.isInteger(explicitNum) && explicitNum > 0
+        ? explicitNum
+        : rawTitle
+          ? parseProblemNumberFromText(rawTitle)
+          : undefined;
+
+    results.push({
+      problem_number: problemNumber,
       title,
-      slug: derivedSlug,
-      url,
+      slug: validated.slug,
+      url: validated.canonicalUrl,
+      leetcode_url: validated.canonicalUrl,
       difficulty,
       topics: topics.length > 0 ? topics : singleTopic ? [singleTopic] : ['Algorithms'],
       whyRecommended: asString(item.whyRecommended ?? item.why_recommended ?? item.reason),
-    };
-  });
+      source_basis: asOptionalString(item.source_basis ?? item.verified_via),
+    });
+  }
+  return results;
 }
 
 function normalizeSevenDayPlan(
@@ -755,6 +1023,8 @@ export async function createInterview(
       : undefined,
     consent: session.consent ?? resolvedConsent,
     accessibility: session.accessibility ?? input.accessibility,
+    companyLeetCodeQuestions: session.companyLeetCodeQuestions,
+    company_leetcode_questions: session.company_leetcode_questions,
   };
 }
 
@@ -865,23 +1135,25 @@ export async function replayQuestion(
 }
 
 export function calculateHubStatistics(sessions: UIInterviewSession[]): HubStatistics {
-  const completed = sessions.filter((s) => s.status === 'completed');
-  if (completed.length === 0) {
+  const completedWithBand = sessions.filter(
+    (s): s is UIInterviewSession & { readinessBand: UIReadinessBand } =>
+      s.status === 'completed' && Boolean(s.readinessBand && s.readinessBand in READINESS_BANDS)
+  );
+  if (completedWithBand.length === 0) {
     return {
       totalInterviews: sessions.length,
-      averageReadinessBand: 'developing',
-      strongSkills: ['Problem Decomposition', 'Syntax & Code Style', 'Modular Architecture'],
-      areasToPractice: ['Distributed Consensus', 'Concurrency Edge Cases', 'Quantified STAR Results'],
+      averageReadinessBand: null,
+      strongSkills: [],
+      areasToPractice: [],
     };
   }
 
   let totalLevel = 0;
-  for (const s of completed) {
-    const band: UIReadinessBand = s.readinessBand ?? 'developing';
-    totalLevel += READINESS_BANDS[band].level;
+  for (const s of completedWithBand) {
+    totalLevel += READINESS_BANDS[s.readinessBand].level;
   }
 
-  const avgLevel = Math.round(totalLevel / completed.length);
+  const avgLevel = Math.round(totalLevel / completedWithBand.length);
   let averageReadinessBand: UIReadinessBand = 'developing';
   if (avgLevel >= 3) averageReadinessBand = 'strong_for_level';
   else if (avgLevel === 2) averageReadinessBand = 'interview_capable';
@@ -891,15 +1163,7 @@ export function calculateHubStatistics(sessions: UIInterviewSession[]): HubStati
   return {
     totalInterviews: sessions.length,
     averageReadinessBand,
-    strongSkills: [
-      'Problem Decomposition & DSA',
-      'Asynchronous Event Handling',
-      'System Architecture & Caching',
-    ],
-    areasToPractice: [
-      'Idempotent Consumer Retries',
-      'Distributed Locking Trade-offs',
-      'Quantified STAR Metrics',
-    ],
+    strongSkills: [],
+    areasToPractice: [],
   };
 }

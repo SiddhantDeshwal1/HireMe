@@ -10,8 +10,9 @@
  * - Playback speed tracking (0.75x–1.5x) & 1x free question prompt replay
  */
 
-import { BACKEND_URL } from '@/lib/interviewApi';
+import { BACKEND_URL, fetchSpeechToken } from '@/lib/interviewApi';
 import type {
+  InterviewInputMode,
   InterviewWsEvent,
   SpeechPlaybackSpeed,
   SpeechTokenResponse,
@@ -154,11 +155,24 @@ export function downsampleFloat32ToInt16(
   return result;
 }
 
-function buildWebSocketUrl(
+/**
+ * Validates that a speech WebSocket credential is an ephemeral `spt_` token
+ * minted by `POST /speech-token` (never an ordinary login JWT).
+ */
+export function isEphemeralSpeechToken(token: unknown): token is string {
+  return typeof token === 'string' && token.trim().startsWith('spt_') && token.trim().length > 4;
+}
+
+export function buildWebSocketUrl(
   sessionId: string,
   token: string,
   providedWsUrl?: string
 ): string {
+  const cleanToken = typeof token === 'string' ? token.trim() : '';
+  if (!isEphemeralSpeechToken(cleanToken)) {
+    throw new Error('An ephemeral spt_ speech token is required for live speech WebSocket connections.');
+  }
+
   const baseSource =
     providedWsUrl && providedWsUrl.trim().length > 0
       ? providedWsUrl.trim()
@@ -167,7 +181,9 @@ function buildWebSocketUrl(
   let wsUrl = baseSource;
   if (wsUrl.startsWith('/')) {
     const origin =
-      typeof window !== 'undefined' ? window.location.origin : BACKEND_URL;
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : BACKEND_URL;
     wsUrl = `${origin.replace(/\/+$/, '')}${wsUrl}`;
   }
   if (wsUrl.startsWith('https://')) {
@@ -176,11 +192,12 @@ function buildWebSocketUrl(
     wsUrl = `ws://${wsUrl.slice('http://'.length)}`;
   }
 
-  const separator = wsUrl.includes('?') ? '&' : '?';
-  if (!wsUrl.includes('token=')) {
-    return `${wsUrl}${separator}token=${encodeURIComponent(token)}`;
+  const parsed = new URL(wsUrl);
+  const existingToken = parsed.searchParams.get('token');
+  if (!existingToken || !isEphemeralSpeechToken(existingToken)) {
+    parsed.searchParams.set('token', cleanToken);
   }
-  return wsUrl;
+  return parsed.toString();
 }
 
 function decodeBase64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
@@ -460,13 +477,71 @@ export class InterviewSpeechClient {
   }
 
   /**
-   * Connects to `WS /api/v1/interviews/{id}/live?token=<ephemeral_token>`.
+   * Mints a single-use `spt_` ephemeral speech token via `POST /speech-token` after
+   * verifying `mic_consent === true`, then opens `WS /live?token=spt_...`.
+   * Never falls back to an ordinary login JWT on the speech WebSocket.
+   */
+  async connectWithSpeechToken(
+    sessionId: string,
+    options: { micConsent: boolean; mode?: InterviewInputMode | string }
+  ): Promise<boolean> {
+    if (options.micConsent !== true) {
+      this.emitFallback(
+        'mic_consent_required',
+        'Microphone consent (mic_consent=true) is required before starting live speech.'
+      );
+      return false;
+    }
+
+    try {
+      const tokenResp = await fetchSpeechToken(sessionId, options.mode);
+      if (!isEphemeralSpeechToken(tokenResp.token)) {
+        this.emitFallback(
+          'invalid_speech_token',
+          'Speech token endpoint did not issue a valid spt_ ephemeral token.'
+        );
+        return false;
+      }
+      return await this.connect(sessionId, tokenResp, { micConsent: options.micConsent });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Failed to mint ephemeral speech token; switched to text mode.';
+      this.emitFallback('speech_token_failed', message);
+      return false;
+    }
+  }
+
+  /**
+   * Connects to `WS /api/v1/interviews/{id}/live?token=<spt_ephemeral_token>`.
+   * Enforces `mic_consent` (when supplied) and requires an `spt_` token (never a login JWT).
    * Never rejects on WS failure; transitions cleanly into fallback state instead.
    */
   async connect(
     sessionId: string,
-    tokenResponse: Pick<SpeechTokenResponse, 'token'> & { ws_url?: string }
+    tokenResponse: Pick<SpeechTokenResponse, 'token'> & {
+      ws_url?: string;
+      mic_consent?: boolean;
+    },
+    options?: { micConsent?: boolean }
   ): Promise<boolean> {
+    if (options?.micConsent === false || tokenResponse?.mic_consent === false) {
+      this.emitFallback(
+        'mic_consent_required',
+        'Microphone consent (mic_consent=true) is required before opening live speech.'
+      );
+      return false;
+    }
+
+    if (!isEphemeralSpeechToken(tokenResponse?.token)) {
+      this.emitFallback(
+        'invalid_speech_token',
+        'An ephemeral spt_ speech token is required for live speech; login JWT fallback is disallowed.'
+      );
+      return false;
+    }
+
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
       this.emitFallback('ws_unsupported', 'WebSocket is unavailable in this environment.');
       return false;
@@ -475,7 +550,15 @@ export class InterviewSpeechClient {
     this.disconnectSocketOnly();
     this.setState('connecting');
 
-    const url = buildWebSocketUrl(sessionId, tokenResponse.token, tokenResponse.ws_url);
+    let url: string;
+    try {
+      url = buildWebSocketUrl(sessionId, tokenResponse.token, tokenResponse.ws_url);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Invalid speech WebSocket configuration.';
+      this.emitFallback('invalid_speech_token', message);
+      return false;
+    }
 
     return new Promise<boolean>((resolve) => {
       let settled = false;
@@ -619,7 +702,12 @@ export class InterviewSpeechClient {
    * Starts microphone capture and streams downsampled mono 16kHz Int16 PCM chunks
    * over the live WebSocket when open. Optionally records a compressed Blob for upload.
    */
-  async startMicCapture(options: { recordBlob?: boolean } = {}): Promise<boolean> {
+  async startMicCapture(
+    options: { recordBlob?: boolean; micConsent?: boolean } = {}
+  ): Promise<boolean> {
+    if (options.micConsent === false) {
+      return false;
+    }
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||

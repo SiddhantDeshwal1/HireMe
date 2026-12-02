@@ -49,7 +49,8 @@ import interview_db
 import interview_prep_worker
 import interview_speech
 import main
-from applications import INSUFFICIENT_SAMPLE_DISCLAIMER, SAMPLE_SIZE_THRESHOLD
+from applications import SAMPLE_SIZE_THRESHOLD
+from interview_calibration import INSUFFICIENT_SAMPLE_DISCLAIMER
 from interview_store import interview_store
 from models.interview import InterviewState
 
@@ -224,11 +225,109 @@ class TestSpeechTokenAndLiveWebSocket:
                 ws.receive_json()
         assert reuse_exc.value.code == 4401
 
-        # 5. Cross-account user (`bob`) rejected on WS /live with 4403
-        with pytest.raises(WebSocketDisconnect) as cross_exc:
-            with client.websocket_connect(f"/api/v1/interviews/{sid}/live?token={bob['token']}") as ws:
+        # 5. Ordinary JWTs (both owner and cross-account) are rejected with 4401 on /live and /speech/ws
+        for ws_path in (f"/api/v1/interviews/{sid}/live", f"/api/v1/interviews/{sid}/speech/ws"):
+            for jwt_tok in (alice["token"], bob["token"]):
+                with pytest.raises(WebSocketDisconnect) as jwt_exc:
+                    with client.websocket_connect(f"{ws_path}?token={jwt_tok}") as ws:
+                        ws.receive_json()
+                assert jwt_exc.value.code == 4401
+
+        # 6. Cross-session ephemeral token (minted for Bob's own session) rejected on Alice's session with 4401
+        bob_sess = _create_session(client, bob["token"], input_mode="voice", mic_consent=True)
+        bob_spt = client.post(
+            f"/api/v1/interviews/{bob_sess['session_id']}/speech-token",
+            headers=bob_headers,
+            json={"mode": "asr_tts"},
+        ).json()["token"]
+        with pytest.raises(WebSocketDisconnect) as cross_spt_exc:
+            with client.websocket_connect(f"/api/v1/interviews/{sid}/speech/ws?token={bob_spt}") as ws:
                 ws.receive_json()
-        assert cross_exc.value.code == 4403
+        assert cross_spt_exc.value.code == 4401
+
+        # 7. Consent revoked AFTER minting an spt_ token -> rejected at accept time with 4403
+        fresh_spt = client.post(
+            f"/api/v1/interviews/{sid}/speech-token",
+            headers=alice_headers,
+            json={"mode": "asr_tts"},
+        ).json()["token"]
+        revoke_resp = client.patch(
+            f"/api/v1/interviews/{sid}/consent",
+            headers=alice_headers,
+            json={"mic_consent": False, "revoke": True},
+        )
+        assert revoke_resp.status_code == 200
+        with pytest.raises(WebSocketDisconnect) as revoked_exc:
+            with client.websocket_connect(f"/api/v1/interviews/{sid}/speech/ws?token={fresh_spt}") as ws:
+                ws.receive_json()
+        assert revoked_exc.value.code == 4403
+
+    def test_ws_mid_session_consent_revocation_blocks_audio_and_transcripts(self, client: TestClient, users):
+        alice = users["alice"]
+        alice_headers = _auth_headers(alice["token"])
+
+        sess = _create_session(client, alice["token"], input_mode="voice", mic_consent=True)
+        sid = sess["session_id"]
+        start_resp = client.post(f"/api/v1/interviews/{sid}/start", headers=alice_headers)
+        assert start_resp.status_code == 200
+        turn_id = start_resp.json()["current_turn"]["turn_id"]
+
+        # 1. Revoke mid-session before audio.start -> error + 4403 close
+        spt1 = client.post(
+            f"/api/v1/interviews/{sid}/speech-token",
+            headers=alice_headers,
+            json={"mode": "asr_tts"},
+        ).json()["token"]
+        with client.websocket_connect(f"/api/v1/interviews/{sid}/speech/ws?token={spt1}") as ws:
+            assert ws.receive_json()["type"] == "state.sync"
+            ws.send_json({"type": "audio.start", "turn_id": turn_id})
+            assert ws.receive_json()["type"] == "audio.started"
+
+            # Revoke mic consent mid-session
+            client.patch(
+                f"/api/v1/interviews/{sid}/consent",
+                headers=alice_headers,
+                json={"mic_consent": False, "revoke": True},
+            )
+            ws.send_json({"type": "mic.start", "turn_id": turn_id})
+            err = ws.receive_json()
+            assert err["type"] == "error"
+            assert err["code"] == "consent_revoked"
+            with pytest.raises(WebSocketDisconnect) as close_exc:
+                ws.receive_json()
+            assert close_exc.value.code == 4403
+
+        # 2. Re-grant mic consent, connect, revoke mid-session, then send binary audio & transcript.final -> blocked
+        for frame_action in ("bytes", "transcript.partial", "transcript.final"):
+            client.patch(
+                f"/api/v1/interviews/{sid}/consent",
+                headers=alice_headers,
+                json={"mic_consent": True, "recording_consent": False, "audio_retention_policy": "none"},
+            )
+            spt_i = client.post(
+                f"/api/v1/interviews/{sid}/speech-token",
+                headers=alice_headers,
+                json={"mode": "asr_tts"},
+            ).json()["token"]
+            with client.websocket_connect(f"/api/v1/interviews/{sid}/live?token={spt_i}") as ws:
+                assert ws.receive_json()["type"] == "state.sync"
+                client.patch(
+                    f"/api/v1/interviews/{sid}/consent",
+                    headers=alice_headers,
+                    json={"mic_consent": False, "revoke": True},
+                )
+                if frame_action == "bytes":
+                    ws.send_bytes(b"PCM_AUDIO_CHUNK")
+                else:
+                    ws.send_json({"type": frame_action, "turn_id": turn_id, "text": "blocked text", "confidence": 0.9})
+                err = ws.receive_json()
+                assert err["type"] == "error"
+                assert err["code"] == "consent_revoked"
+                with pytest.raises(WebSocketDisconnect) as close_exc:
+                    ws.receive_json()
+                assert close_exc.value.code == 4403
+
+        assert interview_db.list_answer_segments(turn_id, sid, alice["username"]) == []
 
     def test_ws_live_low_confidence_barge_in_and_speech_fallback(self, client: TestClient, users):
         alice = users["alice"]
@@ -467,7 +566,13 @@ class TestEncryptedAudioConsentAndRetention:
 
 class TestExternalSourcesAndNonMutatingPrep:
 
-    def test_sources_listing_removal_scrubbing_and_report_visibility(self, client: TestClient, users):
+    def test_sources_listing_removal_scrubbing_and_report_visibility(self, client: TestClient, users, monkeypatch):
+        async def _noop_prep(*args, **kwargs):
+            return None
+
+        import interview_api
+        monkeypatch.setattr(interview_api, "run_two_minute_prep_pipeline", _noop_prep)
+
         alice = users["alice"]
         alice_headers = _auth_headers(alice["token"])
 
@@ -680,6 +785,12 @@ class TestExternalSourcesAndNonMutatingPrep:
 class TestAnalyticsAndAdminCalibration:
 
     def test_admin_calibration_and_analytics_opt_out_safeguards(self, client: TestClient, users):
+        # Isolate from earlier test files in the session-scoped DB that seed >=20 reviews/sessions.
+        conn = database.get_connection()
+        with conn:
+            conn.execute("DELETE FROM interview_human_reviews")
+            conn.execute("DELETE FROM interview_sessions")
+
         alice = users["alice"]
         admin = users["admin"]
         alice_headers = _auth_headers(alice["token"])
@@ -748,7 +859,7 @@ class TestAnalyticsAndAdminCalibration:
         assert cal_resp.status_code == 200, cal_resp.text
         cal_data = cal_resp.json()
         assert cal_data["review_count"] >= 1
-        assert isinstance(cal_data["mean_absolute_error"], (int, float))
+        assert cal_data["mean_absolute_error"] is None
         assert cal_data["sample_size_sufficient"] is False
         alert_codes = {a.get("code") for a in cal_data.get("alerts", [])}
         assert "insufficient_calibration_sample" in alert_codes
@@ -761,9 +872,10 @@ class TestAnalyticsAndAdminCalibration:
         assert ab_data["completed_sessions_count"] >= 1
         assert ab_data["analytics_opt_out"] is False
         assert ab_data["aggregate_benchmark"]["sample_size_threshold"] == SAMPLE_SIZE_THRESHOLD
-        assert ab_data["aggregate_benchmark"]["total_consented_sessions"] >= 1
+        assert ab_data["aggregate_benchmark"]["total_consented_sessions"] is None
+        assert ab_data["aggregate_benchmark"]["sample_size_bucket"] == f"<{SAMPLE_SIZE_THRESHOLD}"
+        assert ab_data["aggregate_benchmark"]["sample_size_sufficient"] is False
         assert ab_data["cohort_sample_disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
-        before_consented_count = ab_data["aggregate_benchmark"]["total_consented_sessions"]
 
         # 4. Owner opts out via POST /analytics/opt-out -> excluded from aggregate cohorts
         opt_out_resp = client.post(
@@ -779,6 +891,6 @@ class TestAnalyticsAndAdminCalibration:
         aa_data = analytics_after.json()
         assert aa_data["analytics_opt_out"] is True
         assert aa_data["aggregate_benchmark"]["excluded_opt_out_users_count"] >= 1
-        assert aa_data["aggregate_benchmark"]["total_consented_sessions"] < before_consented_count
+        assert aa_data["aggregate_benchmark"]["total_consented_sessions"] is None
         assert aa_data["aggregate_benchmark"]["comparative_claims_allowed"] is False
         assert aa_data["cohort_sample_disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER

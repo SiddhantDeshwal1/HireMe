@@ -425,6 +425,34 @@ def test_calibration_alerts_on_mae_above_half_and_clears_when_calibrated():
     cand = _new_user("drift_cand")
     rev = _new_user("drift_rev")
 
+    # Before reaching 20 total reviews, even large errors (delta = 1.5) must suppress MAE & drift alerts
+    for k in range(3):
+        sid, tid, _ = _seed_session_turn_eval(
+            cand,
+            session_id=f"sess_below20_drift_{k}_{uuid.uuid4().hex[:6]}",
+            question_type="dsa",
+            weighted_score=3.5,
+            rubric_version="v1.0.0",
+            prompt_version="p_below20",
+            evaluator_version="e_below20",
+        )
+        cal.record_human_review(
+            session_id=sid,
+            turn_id=tid,
+            reviewer_username=rev,
+            human_weighted_score=2.0,
+        )
+    below_20_dash = cal.get_calibration_dashboard()
+    assert below_20_dash["review_count"] == 3
+    assert below_20_dash["sample_size_sufficient"] is False
+    assert below_20_dash["calibration_status"] == "insufficient_sample"
+    assert below_20_dash["mean_absolute_error"] is None
+    assert below_20_dash["disclaimer"] == INSUFFICIENT_SAMPLE_DISCLAIMER
+    assert {a["code"] for a in below_20_dash["alerts"]} == {"insufficient_calibration_sample"}
+
+    with db:
+        db.execute("DELETE FROM interview_human_reviews")
+
     # Seed 20 calibrated reviews with small delta (0.2) -> no alerts
     for i in range(SAMPLE_SIZE_THRESHOLD):
         ai_s = 1.5 + (i % 4) * 0.6
@@ -666,7 +694,7 @@ def test_aggregate_outcome_benchmark_opt_out_and_sample_threshold():
         )
 
     # Seed 1 completed DSA session WITHOUT any consent record -> must be excluded!
-    _seed_session_turn_eval(
+    noconsent_sid, _, _ = _seed_session_turn_eval(
         unconsented_user,
         session_id=f"sess_noconsent_{uuid.uuid4().hex[:6]}",
         interview_mode="dsa",
@@ -675,6 +703,9 @@ def test_aggregate_outcome_benchmark_opt_out_and_sample_threshold():
         save_report=True,
         report_score=3.9,
     )
+    # create_session() initializes a default consent row; remove it to verify active consent requirement.
+    with db:
+        db.execute("DELETE FROM interview_consents WHERE session_id = ?", (noconsent_sid,))
 
     # Seed 1 opted-out user session (even with consent record, opt-out must exclude!)
     cal.set_analytics_opt_out(opted_out_user, True)

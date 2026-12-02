@@ -383,8 +383,10 @@ def prepare_sanitized_history(messages: list[ChatMessage]) -> list[dict[str, str
     recent = messages[-MAX_HISTORY_MESSAGES:] if messages else []
     sanitized: list[dict[str, str]] = []
     for msg in recent:
-        content = _clean_untrusted_text(msg.content, max_len=MAX_USER_MESSAGE_CHARS)
-        sanitized.append({"role": msg.role, "content": content})
+        role = msg["role"] if isinstance(msg, dict) else msg.role
+        raw_content = msg.get("content", "") if isinstance(msg, dict) else msg.content
+        content = _clean_untrusted_text(raw_content, max_len=MAX_USER_MESSAGE_CHARS)
+        sanitized.append({"role": role, "content": content})
     return sanitized
 
 
@@ -443,9 +445,9 @@ _SENSITIVE_TAIL_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?:^|(?<=\W))(?:nvapi-|sk-|gh[pousr]_|xox[baprs]-|AIza)[A-Za-z0-9._\-]{0,120}$"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]{0,64}$"),
     re.compile(
-        r"(?:^|(?<=[\s,:(\[\"']))\+\d{0,3}(?:[\s.-]?\(?\d{0,3}\)?(?:[\s.-]?\d{0,3}(?:[\s.-]?\d{0,4})?)?)?$"
+        r"(?:^|(?<=[\s,:(\[\"']))\+\d{0,3}(?:[\s.-]?\(?\d{0,3}\)?(?:[\s.-]?\d{0,3}(?:[\s.-]?\d{0,4})?)?)?[\s.-]?$"
     ),
-    re.compile(r"(?:^|(?<=[\s,:(\[\"']))\(\d{1,3}(?:\)[\s.-]?\d{0,3}(?:[\s.-]?\d{0,4})?)?$"),
+    re.compile(r"(?:^|(?<=[\s,:(\[\"']))\(\d{1,3}(?:\)[\s.-]?\d{0,3}(?:[\s.-]?\d{0,4})?)?[\s.-]?$"),
     re.compile(r"(?:^|(?<=[\s,:(\[\"']))\d{1,4}(?:[ .-]\d{1,4}){0,18}[ .-]?$"),
 )
 
@@ -565,8 +567,11 @@ class OutputGuardrailStreamFilter(ThinkBlockStreamFilter):
     def __init__(self) -> None:
         super().__init__()
         self._tail_buffer: str = ""
+        self.prompt_leak_blocked: bool = False
 
     def feed(self, chunk: str) -> str:
+        if self.prompt_leak_blocked:
+            return ""
         visible = super().feed(chunk)
         if not visible:
             return ""
@@ -574,7 +579,8 @@ class OutputGuardrailStreamFilter(ThinkBlockStreamFilter):
         combined = self._tail_buffer + visible
         if contains_prompt_leak(combined):
             self._tail_buffer = ""
-            return scrub_pii(combined)
+            self.prompt_leak_blocked = True
+            return ""
 
         hold = _trailing_sensitive_prefix_len(combined)
         if hold > 0:
@@ -587,10 +593,18 @@ class OutputGuardrailStreamFilter(ThinkBlockStreamFilter):
         return scrub_pii(emit) if emit else ""
 
     def flush(self) -> str:
+        if self.prompt_leak_blocked:
+            self._tail_buffer = ""
+            return ""
         think_tail = super().flush()
         combined = self._tail_buffer + think_tail
         self._tail_buffer = ""
-        return scrub_pii(combined) if combined else ""
+        if not combined:
+            return ""
+        if contains_prompt_leak(combined):
+            self.prompt_leak_blocked = True
+            return ""
+        return scrub_pii(combined)
 
 
 __all__ = [

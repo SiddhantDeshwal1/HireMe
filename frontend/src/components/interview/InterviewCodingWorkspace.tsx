@@ -16,6 +16,7 @@ import {
   HardDrive,
   ChevronDown,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -48,6 +49,7 @@ interface InterviewCodingWorkspaceProps {
   revealedHints?: string[];
   isRequestingHint?: boolean;
   hintError?: string | null;
+  isPaused?: boolean;
   className?: string;
 }
 
@@ -92,15 +94,11 @@ const DEFAULT_PROBLEM: DSAProblem = {
     '-1000 <= target <= 1000',
     'Exactly one valid solution exists.',
   ],
-  hints: [
-    'Since the input array is already sorted, consider two pointers at opposite ends of the array.',
-    'If the sum of numbers[left] and numbers[right] is greater than target, you need a smaller sum — decrement right. If it is less, increment left.',
-    'Two-pointer optimal O(n) time and O(1) auxiliary space avoids hashing overhead and fits the memory constraint.',
-  ],
+  hints: [],
   edge_cases: [
-    'Array with negative numbers: [-5, -2, 1, 4], target = -1 -> [2, 3]',
-    'Two elements only: [5, 25], target = 30 -> [1, 2]',
-    'Target 0 with zero values: [0, 0, 3, 4], target = 0 -> [1, 2]',
+    'Negative numbers and zero values',
+    'Minimum array length (2 elements)',
+    'Duplicate values summing to target',
   ],
   starter_code: {
     python: `class Solution:\n    def twoSum(self, numbers: list[int], target: int) -> list[int]:\n        # Write your solution here\n        pass\n`,
@@ -150,6 +148,7 @@ export function InterviewCodingWorkspace({
   revealedHints = [],
   isRequestingHint = false,
   hintError = null,
+  isPaused = false,
   className = '',
 }: InterviewCodingWorkspaceProps) {
   const activeProblem = problem || DEFAULT_PROBLEM;
@@ -181,7 +180,21 @@ export function InterviewCodingWorkspace({
   const effectiveHints = onRequestHint ? revealedHints : localHints;
   const effectiveHintLoading = onRequestHint ? isRequestingHint : localHintLoading;
   const effectiveHintError = onRequestHint ? hintError : localHintError;
-  const maxHintsCount = Math.max(activeProblem.hints.length, 3);
+  const maxHintsCount = Math.max(activeProblem.hints.length, 3, effectiveHintLevel);
+
+  const displayedHints = useMemo(() => {
+    const count = Math.max(effectiveHintLevel, effectiveHints.length);
+    const items: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const text = effectiveHints[i] ?? activeProblem.hints[i] ?? '';
+      if (text.trim()) {
+        items.push(text);
+      } else if (i < effectiveHintLevel) {
+        items.push(`Hint level ${i + 1} revealed (tracked by evaluator).`);
+      }
+    }
+    return items;
+  }, [activeProblem.hints, effectiveHintLevel, effectiveHints]);
 
   // Generate unique IDs for form elements
   const langSelectId = useId();
@@ -209,7 +222,7 @@ export function InterviewCodingWorkspace({
 
   // Reveal next hint via server-authoritative endpoint
   const handleRevealHint = async () => {
-    if (effectiveHintLoading || effectiveHintLevel >= maxHintsCount) return;
+    if (isPaused || effectiveHintLoading || effectiveHintLevel >= maxHintsCount) return;
     if (onRequestHint) {
       await onRequestHint();
       return;
@@ -266,6 +279,7 @@ export function InterviewCodingWorkspace({
 
   // Execute Code against visible test cases
   const handleRunCode = useCallback(async () => {
+    if (isPaused) return;
     setIsRunning(true);
     setActiveConsoleTab('tests');
     try {
@@ -273,7 +287,7 @@ export function InterviewCodingWorkspace({
         problem_id: activeProblem.id,
         code,
         language,
-        test_cases: activeProblem.test_cases,
+        test_cases: visibleTestCases,
         is_submission: false,
         stated_time_complexity: timeComplexity,
         stated_space_complexity: spaceComplexity,
@@ -286,9 +300,10 @@ export function InterviewCodingWorkspace({
       setIsRunning(false);
     }
   }, [
+    isPaused,
     interviewId,
     activeProblem.id,
-    activeProblem.test_cases,
+    visibleTestCases,
     code,
     language,
     timeComplexity,
@@ -298,6 +313,7 @@ export function InterviewCodingWorkspace({
 
   // Run Custom Test
   const handleRunCustomTest = useCallback(async () => {
+    if (isPaused) return;
     setIsRunning(true);
     setActiveConsoleTab('custom');
     try {
@@ -311,7 +327,7 @@ export function InterviewCodingWorkspace({
         code,
         language,
         custom_input: customInput,
-        test_cases: [customTestCase, ...activeProblem.test_cases.filter(t => !t.is_hidden)],
+        test_cases: [customTestCase, ...visibleTestCases],
         is_submission: false,
         stated_time_complexity: timeComplexity,
         stated_space_complexity: spaceComplexity,
@@ -324,9 +340,10 @@ export function InterviewCodingWorkspace({
       setIsRunning(false);
     }
   }, [
+    isPaused,
     interviewId,
     activeProblem.id,
-    activeProblem.test_cases,
+    visibleTestCases,
     code,
     language,
     customInput,
@@ -335,8 +352,9 @@ export function InterviewCodingWorkspace({
     approachNotes,
   ]);
 
-  // Submit Solution (evaluates visible + hidden tests)
+  // Submit Solution (server evaluates visible + hidden tests)
   const handleSubmitSolution = useCallback(async () => {
+    if (isPaused) return;
     setIsSubmitting(true);
     setActiveConsoleTab('tests');
     try {
@@ -344,7 +362,7 @@ export function InterviewCodingWorkspace({
         problem_id: activeProblem.id,
         code,
         language,
-        test_cases: activeProblem.test_cases,
+        test_cases: visibleTestCases,
         is_submission: true,
         stated_time_complexity: timeComplexity,
         stated_space_complexity: spaceComplexity,
@@ -366,11 +384,12 @@ export function InterviewCodingWorkspace({
       setIsSubmitting(false);
     }
   }, [
+    isPaused,
     interviewId,
     activeProblem.id,
     code,
     language,
-    activeProblem.test_cases,
+    visibleTestCases,
     timeComplexity,
     spaceComplexity,
     approachNotes,
@@ -471,34 +490,53 @@ export function InterviewCodingWorkspace({
 
           {/* Progressive Hints Section */}
           <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Lightbulb className="h-4 w-4 text-amber-500" />
                 <span className="text-xs font-semibold text-foreground">Progressive Hints</span>
                 <span className="text-[10px] text-muted-foreground font-mono">
-                  ({revealedHintLevel}/{activeProblem.hints.length} revealed)
+                  ({effectiveHintLevel}/{maxHintsCount} revealed)
                 </span>
               </div>
-              {revealedHintLevel < activeProblem.hints.length && (
+              {effectiveHintLevel < maxHintsCount && (
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
-                  onClick={handleRevealHint}
+                  onClick={() => void handleRevealHint()}
+                  disabled={isPaused || effectiveHintLoading || effectiveHintLevel >= maxHintsCount}
                   className="h-7 text-xs gap-1.5"
                 >
-                  <Lightbulb className="h-3 w-3 text-amber-500" />
-                  <span>Reveal Hint {revealedHintLevel + 1}</span>
+                  {effectiveHintLoading ? (
+                    <Loader2 className="h-3 w-3 animate-spin text-amber-500" />
+                  ) : (
+                    <Lightbulb className="h-3 w-3 text-amber-500" />
+                  )}
+                  <span>
+                    {effectiveHintLoading
+                      ? 'Requesting...'
+                      : `Reveal Hint ${effectiveHintLevel + 1}`}
+                  </span>
                 </Button>
               )}
             </div>
 
-            {revealedHintLevel === 0 ? (
+            {effectiveHintError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300"
+              >
+                {effectiveHintError}
+              </div>
+            )}
+
+            {displayedHints.length === 0 ? (
               <p className="text-xs text-muted-foreground italic">
-                Hints are available if you get stuck. Revealing hints will be tracked for rubric calibration.
+                Hints are available if you get stuck. Revealing hints is server-tracked for rubric calibration.
               </p>
             ) : (
               <div className="space-y-2 pt-1">
-                {activeProblem.hints.slice(0, revealedHintLevel).map((hint, idx) => (
+                {displayedHints.map((hint, idx) => (
                   <div key={idx} className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-2.5 text-xs text-amber-950 dark:text-amber-200 space-y-1">
                     <span className="font-semibold text-[11px] uppercase tracking-wider text-amber-600 dark:text-amber-400">
                       Level {idx + 1} Hint:
@@ -621,7 +659,7 @@ export function InterviewCodingWorkspace({
               variant="outline"
               size="sm"
               onClick={handleRunCode}
-              disabled={isRunning || isSubmitting}
+              disabled={isPaused || isRunning || isSubmitting}
               className="h-8 gap-1.5 text-xs font-medium"
             >
               <Play className="h-3.5 w-3.5 text-emerald-500 fill-emerald-500" />
@@ -632,7 +670,7 @@ export function InterviewCodingWorkspace({
               variant="default"
               size="sm"
               onClick={handleSubmitSolution}
-              disabled={isRunning || isSubmitting}
+              disabled={isPaused || isRunning || isSubmitting}
               className="h-8 gap-1.5 text-xs font-medium shadow-sm"
             >
               <Send className="h-3.5 w-3.5" />
@@ -752,7 +790,37 @@ export function InterviewCodingWorkspace({
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {(executionResult.results ?? executionResult.test_results)?.map((res, idx) => (
+                    {((executionResult.hidden_total ?? 0) > 0 || executionResult.is_submission) && (
+                      <div className="rounded-lg border border-border bg-card p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-foreground">
+                          Test Execution Summary
+                        </span>
+                        <div className="flex items-center gap-3 font-mono">
+                          {executionResult.visible_total !== undefined && (
+                            <span className="text-muted-foreground">
+                              Visible:{' '}
+                              <strong className="text-foreground">
+                                {executionResult.visible_passed ?? 0}/{executionResult.visible_total}
+                              </strong>
+                            </span>
+                          )}
+                          <span
+                            className={
+                              (executionResult.hidden_total ?? 0) > 0 &&
+                              executionResult.hidden_passed === executionResult.hidden_total
+                                ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                : 'text-amber-600 dark:text-amber-400 font-semibold'
+                            }
+                          >
+                            Hidden: {executionResult.hidden_passed ?? 0}/{executionResult.hidden_total ?? 0} passed
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {(executionResult.results ?? executionResult.test_results)
+                      ?.filter((res) => !res.is_hidden)
+                      .map((res, idx) => (
                       <div
                         key={res.test_case_id ?? res.test_index ?? idx}
                         className={`rounded-lg border p-2.5 space-y-1.5 ${
@@ -769,7 +837,7 @@ export function InterviewCodingWorkspace({
                               <XCircle className="h-4 w-4 text-rose-500" />
                             )}
                             <span className="font-semibold text-foreground">
-                              Test Case {res.test_index ?? idx + 1} {res.is_hidden && '(Hidden Test)'}
+                              Sample Test {res.test_index ?? idx + 1}
                             </span>
                           </div>
                           <span
@@ -834,7 +902,7 @@ export function InterviewCodingWorkspace({
                 <Button
                   size="sm"
                   onClick={handleRunCustomTest}
-                  disabled={isRunning}
+                  disabled={isPaused || isRunning || isSubmitting}
                   className="gap-1.5 text-xs h-7"
                 >
                   <Play className="h-3 w-3 fill-current" />

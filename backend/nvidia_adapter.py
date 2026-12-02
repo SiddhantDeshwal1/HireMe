@@ -65,6 +65,7 @@ from interview_prompts import (
     RUBRIC_VERSION,
     SECOND_PASS_PROMPT_VERSION,
     SECOND_PASS_VALIDATION_PROMPT,
+    build_company_leetcode_prompt,
     build_evaluator_prompt,
     build_interviewer_turn_prompt,
     sanitize_plan_for_interviewer,
@@ -458,27 +459,111 @@ def extract_json_payload(raw_text: str) -> Optional[Union[dict, list]]:
     except Exception:
         pass
 
-    # 3. Try finding outermost matching braces
+    # 3. Try finding outermost matching JSON container in order of appearance
     start_brace = cleaned.find("{")
     end_brace = cleaned.rfind("}")
-    if start_brace != -1 and end_brace != -1 and end_brace > start_brace:
-        snippet = cleaned[start_brace : end_brace + 1]
-        try:
-            return json.loads(snippet)
-        except Exception:
-            pass
-
-    # 4. Try finding outermost brackets for array
     start_bracket = cleaned.find("[")
     end_bracket = cleaned.rfind("]")
+
+    candidates_spans: list[tuple[int, int]] = []
     if start_bracket != -1 and end_bracket != -1 and end_bracket > start_bracket:
-        snippet = cleaned[start_bracket : end_bracket + 1]
+        candidates_spans.append((start_bracket, end_bracket))
+    if start_brace != -1 and end_brace != -1 and end_brace > start_brace:
+        candidates_spans.append((start_brace, end_brace))
+    candidates_spans.sort(key=lambda sp: sp[0])
+
+    for s_idx, e_idx in candidates_spans:
+        snippet = cleaned[s_idx : e_idx + 1]
         try:
             return json.loads(snippet)
         except Exception:
             pass
 
     return None
+
+
+_LC_PROBLEM_URL_RE = re.compile(
+    r"^https?://(?:www\.)?leetcode\.com/problems/([a-z0-9]+(?:-[a-z0-9]+)*)(?:/.*)?$",
+    re.IGNORECASE,
+)
+_LC_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_LC_RESERVED_SLUGS = frozenset({
+    "all",
+    "algorithms",
+    "database",
+    "shell",
+    "concurrency",
+    "javascript",
+    "pandas",
+})
+
+
+def normalize_leetcode_problem_entry(
+    raw: dict[str, Any],
+    default_company: str = "",
+    default_role: str = "",
+    default_source_basis: str = "llm_knowledge",
+) -> Optional[dict[str, Any]]:
+    """
+    Strictly validate and normalize a candidate LeetCode problem entry.
+    Rejects any non-LeetCode platform URLs (e.g. GeeksforGeeks, HackerRank, Medium,
+    InterviewBit, /discuss/) and normalizes to `https://leetcode.com/problems/<slug>/`.
+    """
+    if not isinstance(raw, dict):
+        return None
+
+    raw_url = str(raw.get("url") or raw.get("canonical_url") or "").strip()
+    raw_slug = str(raw.get("slug") or "").strip().lower().strip("/")
+
+    slug: Optional[str] = None
+    if raw_url:
+        m = _LC_PROBLEM_URL_RE.match(raw_url)
+        if not m:
+            return None
+        slug = m.group(1).lower()
+    elif raw_slug and _LC_SLUG_RE.match(raw_slug):
+        slug = raw_slug
+
+    if not slug or slug in _LC_RESERVED_SLUGS:
+        return None
+
+    raw_num = raw.get("problem_number")
+    problem_number: Optional[int] = None
+    if isinstance(raw_num, int) and not isinstance(raw_num, bool) and raw_num > 0:
+        problem_number = raw_num
+    elif isinstance(raw_num, str) and raw_num.strip().isdigit():
+        parsed_num = int(raw_num.strip())
+        if parsed_num > 0:
+            problem_number = parsed_num
+
+    raw_diff = str(raw.get("difficulty") or "Medium").strip().capitalize()
+    difficulty = raw_diff if raw_diff in ("Easy", "Medium", "Hard") else "Medium"
+
+    title = str(raw.get("title") or raw.get("problem_title") or "").strip()
+    if not title:
+        title = slug.replace("-", " ").title()
+
+    topic = str(raw.get("topic") or raw.get("pattern") or "Algorithms & Data Structures").strip()
+    relevance = str(
+        raw.get("role_relevance")
+        or raw.get("why_recommended")
+        or raw.get("reason")
+        or f"Relevant for {default_company or 'target company'} {default_role or 'engineering'} preparation."
+    ).strip()
+    source_basis = str(raw.get("source_basis") or default_source_basis).strip() or default_source_basis
+
+    return {
+        "problem_number": problem_number,
+        "title": title,
+        "slug": slug,
+        "url": f"https://leetcode.com/problems/{slug}/",
+        "difficulty": difficulty,
+        "topic": topic,
+        "pattern": topic,
+        "role_relevance": relevance,
+        "why_recommended": relevance,
+        "source_basis": source_basis,
+    }
 
 
 # ── Main NVIDIA NIM Adapter ──────────────────────────────────────────────────
@@ -855,6 +940,7 @@ class NvidiaAdapter:
         )
 
         user_prompt = (
+            f"<persona>{persona}</persona>\n"
             f"<job_context>\n{json.dumps(job_context, indent=2)}\n</job_context>\n"
             f"<confirmed_career_facts>\n{json.dumps(candidate_context.get('confirmed_facts', []), indent=2)}\n</confirmed_career_facts>\n"
             f"<resume_omissions_notice>\n{candidate_context.get('omissions_notice', '')}\n</resume_omissions_notice>\n"
@@ -866,10 +952,14 @@ class NvidiaAdapter:
             intro_duration = 3
             q_and_a_duration = 4
             middle_duration = max(10, duration_minutes - (intro_duration + q_and_a_duration))
+            role_label = str(job_context.get("title") or job_context.get("role_title") or "Software Engineer")
+            company_label = str(job_context.get("company_name") or job_context.get("company") or "Tech Corp")
 
             return {
                 "plan_version": PLANNER_PROMPT_VERSION,
                 "mode": interview_mode,
+                "role_title": role_label,
+                "company_name": company_label,
                 "total_duration_minutes": duration_minutes,
                 "sections": [
                     {
@@ -1153,6 +1243,7 @@ class NvidiaAdapter:
         resume_omissions: Optional[list[str]] = None,
         session_id: str = "",
         username: str = "anonymous",
+        company_leetcode_links: Optional[list[dict[str, Any]]] = None,
     ) -> dict[str, Any]:
         """Generates comprehensive coaching report mapped to 0-4 coaching bands."""
         system_prompt = REPORT_COACH_PROMPT.format(
@@ -1160,11 +1251,25 @@ class NvidiaAdapter:
             rubric_version=RUBRIC_VERSION,
         )
 
+        safe_company = str(session_summary.get("company_name") or session_summary.get("company") or "Target Company")
+        safe_role = str(session_summary.get("role_title") or session_summary.get("role") or "Software Engineer")
+        normalized_hints: list[dict[str, Any]] = []
+        for lnk in (company_leetcode_links or session_summary.get("company_leetcode_links") or []):
+            norm = normalize_leetcode_problem_entry(
+                lnk,
+                default_company=safe_company,
+                default_role=safe_role,
+                default_source_basis=str(lnk.get("source_basis") or "catalog") if isinstance(lnk, dict) else "catalog",
+            )
+            if norm:
+                normalized_hints.append(norm)
+
         user_prompt = (
             f"<session_summary>\n{json.dumps(session_summary, indent=2)}\n</session_summary>\n"
             f"<turn_evaluations>\n{json.dumps(turn_evaluations, indent=2)}\n</turn_evaluations>\n"
             f"<confirmed_career_facts>\n{json.dumps(confirmed_facts or [], indent=2)}\n</confirmed_career_facts>\n"
-            f"<resume_omissions_notice>\n{json.dumps(resume_omissions or [])}\n</resume_omissions_notice>"
+            f"<resume_omissions_notice>\n{json.dumps(resume_omissions or [])}\n</resume_omissions_notice>\n"
+            f"<company_leetcode_candidates>\n{json.dumps(normalized_hints[:10], indent=2)}\n</company_leetcode_candidates>"
         )
 
         def fallback() -> dict[str, Any]:
@@ -1182,6 +1287,20 @@ class NvidiaAdapter:
                 band = "Interview-capable"
             else:
                 band = "Strong for expected level"
+
+            fallback_links = normalized_hints[:4] if normalized_hints else [
+                {
+                    "problem_number": 146,
+                    "title": "LRU Cache",
+                    "problem_title": "LRU Cache",
+                    "slug": "lru-cache",
+                    "pattern": "Linked List/Design",
+                    "difficulty": "Medium",
+                    "url": "https://leetcode.com/problems/lru-cache/",
+                    "why_recommended": f"Targets data structure design and edge-case complexity for {safe_role} at {safe_company}.",
+                    "source_basis": "catalog",
+                }
+            ]
 
             return {
                 "readiness_band": band,
@@ -1212,7 +1331,7 @@ class NvidiaAdapter:
                     {
                         "day": 1,
                         "focus": "Algorithm Complexity & Edge Cases",
-                        "actionable_tasks": ["Solve 2 LeetCode Medium problems focusing on time complexity"],
+                        "actionable_tasks": ["Solve targeted LeetCode Medium problems focusing on time complexity"],
                         "estimated_hours": 1.5,
                     },
                     {
@@ -1225,19 +1344,11 @@ class NvidiaAdapter:
                 "resume_profile_suggestions": [
                     f"Highlight confirmed skills: {', '.join(resume_omissions[:3]) if resume_omissions else 'Key technical accomplishments'}"
                 ],
-                "leetcode_practice_links": [
-                    {
-                        "problem_number": 1,
-                        "problem_title": "Two Sum",
-                        "pattern": "Arrays & Hashing",
-                        "difficulty": "Easy",
-                        "url": "https://leetcode.com/problems/two-sum/",
-                    }
-                ],
+                "leetcode_practice_links": fallback_links,
                 "limitations_disclaimer": "This coaching report is generated by HireMe AI for preparation purposes and is not an official hiring verdict.",
             }
 
-        return await self.execute_task(
+        report_out = await self.execute_task(
             task_name="generate_coaching_report",
             system_prompt=system_prompt,
             user_prompt=user_prompt,
@@ -1248,6 +1359,23 @@ class NvidiaAdapter:
             temperature=0.2,
             fallback_factory=fallback,
         )
+        if isinstance(report_out, dict):
+            raw_links = report_out.get("leetcode_practice_links")
+            if isinstance(raw_links, list):
+                cleaned_links: list[dict[str, Any]] = []
+                seen_slugs: set[str] = set()
+                for item in raw_links:
+                    norm = normalize_leetcode_problem_entry(
+                        item,
+                        default_company=safe_company,
+                        default_role=safe_role,
+                        default_source_basis="llm_knowledge",
+                    )
+                    if norm and norm["slug"] not in seen_slugs:
+                        seen_slugs.add(norm["slug"])
+                        cleaned_links.append(norm)
+                report_out["leetcode_practice_links"] = cleaned_links or fallback()["leetcode_practice_links"]
+        return report_out
 
     # ── Task 7: Research Evidence Normalizer ─────────────────────────────────
 
@@ -1303,66 +1431,38 @@ class NvidiaAdapter:
 
     async def discover_company_leetcode_questions(
         self,
-        company_name: str,
-        role_title: str,
-        experience_level: str = "mid",
+        company: Optional[str] = None,
+        role: Optional[str] = None,
+        level: str = "mid",
         research_snippets: Optional[list[Any]] = None,
         catalog_items: Optional[list[dict[str, Any]]] = None,
         session_id: Optional[str] = None,
         username: str = "anonymous",
+        *,
+        company_name: Optional[str] = None,
+        role_title: Optional[str] = None,
+        experience_level: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """
-        Discover LeetCode-only practice problems for `(company_name, role_title, experience_level)`
+        Discover LeetCode-only practice problems for `(company, role, level)`
         via NVIDIA NIM with circuit breaker, token budget tracking, and JSON repair.
-        Returns `[]` cleanly when unconfigured or on failure so caller can merge
-        with Brave Search and the verified 26-problem catalog.
+        Strictly filters and normalizes every candidate to canonical
+        `https://leetcode.com/problems/<slug>/` URLs.
+        Returns `[]` cleanly when unconfigured or on failure.
         """
         if not self.is_configured:
             return []
 
-        safe_company = (company_name or "Technology Company").strip()[:120]
-        safe_role = (role_title or "Software Engineer").strip()[:120]
-        safe_level = (experience_level or "mid").strip()[:40]
+        resolved_company = (company or company_name or "Technology Company").strip()[:120]
+        resolved_role = (role or role_title or "Software Engineer").strip()[:120]
+        resolved_level = (experience_level or level or "mid").strip()[:40]
 
-        system_prompt = COMPANY_LEETCODE_PROMPT.format(
-            prompt_version=COMPANY_LEETCODE_PROMPT_VERSION,
-            company=safe_company,
-            role=safe_role,
-            level=safe_level,
-        )
-
-        # Guard against passing raw Reddit prose marked no_model_training
-        formatted_snippets: list[str] = []
-        for sn in (research_snippets or [])[:10]:
-            if isinstance(sn, dict):
-                if sn.get("no_model_training") or sn.get("usage_permission") == "no_model_training":
-                    stage = sn.get("interview_stage") or "technical"
-                    formatted_snippets.append(f"[metadata-only] stage={stage}")
-                    continue
-                title = str(sn.get("title") or "")[:140]
-                excerpt = str(sn.get("short_excerpt") or sn.get("description") or "")[:200]
-                url = str(sn.get("url") or "")[:180]
-                formatted_snippets.append(f"{title} | {excerpt} | {url}".strip(" |"))
-            elif isinstance(sn, str) and sn.strip():
-                formatted_snippets.append(sn.strip()[:220])
-
-        compact_catalog: list[dict[str, Any]] = []
-        for item in (catalog_items or [])[:26]:
-            if isinstance(item, dict):
-                compact_catalog.append(
-                    {
-                        "problem_number": item.get("problem_number"),
-                        "title": item.get("title"),
-                        "slug": item.get("slug"),
-                        "difficulty": item.get("difficulty"),
-                        "topic": item.get("topic"),
-                    }
-                )
-
-        user_prompt = (
-            f"<company_context>\n{json.dumps({'company': safe_company, 'role': safe_role, 'level': safe_level})}\n</company_context>\n"
-            f"<research_snippets>\n{json.dumps(formatted_snippets, indent=2)}\n</research_snippets>\n"
-            f"<verified_catalog>\n{json.dumps(compact_catalog, indent=2)}\n</verified_catalog>"
+        system_prompt, user_prompt = build_company_leetcode_prompt(
+            company=resolved_company,
+            role=resolved_role,
+            level=resolved_level,
+            research_snippets=research_snippets,
+            catalog_items=catalog_items,
         )
 
         try:
@@ -1389,16 +1489,53 @@ class NvidiaAdapter:
         if isinstance(raw_result, list):
             candidates = raw_result
         elif isinstance(raw_result, dict):
-            candidates = (
-                raw_result.get("items")
-                or raw_result.get("problems")
-                or raw_result.get("questions")
-                or raw_result.get("leetcode_questions")
-                or []
-            )
+            if raw_result.get("slug") or raw_result.get("url"):
+                candidates = [raw_result]
+            else:
+                candidates = (
+                    raw_result.get("items")
+                    or raw_result.get("problems")
+                    or raw_result.get("questions")
+                    or raw_result.get("leetcode_questions")
+                    or []
+                )
         else:
             candidates = []
 
         if not isinstance(candidates, list):
             return []
-        return [dict(item) for item in candidates if isinstance(item, dict)]
+
+        normalized: list[dict[str, Any]] = []
+        seen_slugs: set[str] = set()
+        for item in candidates:
+            norm = normalize_leetcode_problem_entry(
+                item,
+                default_company=resolved_company,
+                default_role=resolved_role,
+                default_source_basis="llm_knowledge",
+            )
+            if norm and norm["slug"] not in seen_slugs:
+                seen_slugs.add(norm["slug"])
+                normalized.append(norm)
+        return normalized[:12]
+
+
+async def discover_company_leetcode_questions(
+    company: str,
+    role: str,
+    level: str = "mid",
+    research_snippets: Optional[list[Any]] = None,
+    catalog_items: Optional[list[dict[str, Any]]] = None,
+    session_id: Optional[str] = None,
+    username: str = "anonymous",
+) -> list[dict[str, Any]]:
+    """Module-level helper delegating to `NvidiaAdapter.discover_company_leetcode_questions`."""
+    return await NvidiaAdapter().discover_company_leetcode_questions(
+        company=company,
+        role=role,
+        level=level,
+        research_snippets=research_snippets,
+        catalog_items=catalog_items,
+        session_id=session_id,
+        username=username,
+    )

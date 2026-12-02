@@ -46,14 +46,17 @@ from interview_research import (
     compute_content_hash,
     compute_credibility_score,
     deduplicate_evidence,
+    discover_company_leetcode_problems,
     extract_generalized_patterns,
     generate_search_queries,
     mark_source_evidence_removed,
+    normalize_leetcode_problem_url,
     purge_expired_interview_assets_and_evidence,
     run_company_interview_research,
 )
 from interview_store import interview_store
 from models.interview import CreateInterviewRequest, InterviewSession, InterviewState, TurnState
+from nvidia_adapter import NvidiaAdapter, normalize_leetcode_problem_entry
 
 
 # ── Helpers & Fixtures ────────────────────────────────────────────────────────
@@ -1032,3 +1035,248 @@ def test_generalized_pattern_extraction_via_nvidia_and_model_degraded_pipeline(m
     evt_types = [e.event_type for e in interview_store.get_event_history(session_id)]
     assert "model_degraded" in evt_types
     assert "prep.ready" in evt_types
+
+
+# ── 7. Company / Role LeetCode-Only Discovery & Verification ─────────────────
+
+def test_leetcode_only_url_filtering_and_normalization():
+    # Valid URLs normalize to canonical https://leetcode.com/problems/<slug>/
+    assert normalize_leetcode_problem_url("https://leetcode.com/problems/lru-cache") == (
+        "lru-cache",
+        "https://leetcode.com/problems/lru-cache/",
+    )
+    assert normalize_leetcode_problem_url("https://www.leetcode.com/problems/Two-Sum/description/") == (
+        "two-sum",
+        "https://leetcode.com/problems/two-sum/",
+    )
+
+    # Non-LeetCode platforms, /discuss/, reserved slugs, and insecure/SSRF URLs MUST be rejected
+    rejected = [
+        "https://www.geeksforgeeks.org/lru-cache-implementation/",
+        "https://www.hackerrank.com/challenges/two-strings/problem",
+        "https://www.interviewbit.com/problems/lru-cache/",
+        "https://medium.com/@eng/lru-cache-in-python",
+        "https://leetcode.com/discuss/interview-question/12345/stripe",
+        "https://leetcode.com/problems/algorithms/",
+        "https://leetcode.com/problems/all/",
+        "http://leetcode.com/problems/two-sum/",
+        "https://127.0.0.1/problems/two-sum/",
+        "https://evil-leetcode.com/problems/two-sum/",
+    ]
+    for bad_url in rejected:
+        assert normalize_leetcode_problem_url(bad_url) is None, f"Should reject {bad_url}"
+
+    # NvidiaAdapter normalizer must also strictly reject non-LeetCode platforms even when slug is present
+    assert normalize_leetcode_problem_entry({
+        "problem_number": 146,
+        "title": "LRU Cache",
+        "slug": "lru-cache",
+        "url": "https://www.geeksforgeeks.org/lru-cache/",
+    }) is None
+
+    valid_entry = normalize_leetcode_problem_entry({
+        "problem_number": 146,
+        "title": "LRU Cache",
+        "slug": "lru-cache",
+        "url": "https://leetcode.com/problems/lru-cache/solutions/",
+        "difficulty": "medium",
+        "topic": "Linked List/Design",
+    })
+    assert valid_entry is not None
+    assert valid_entry["url"] == "https://leetcode.com/problems/lru-cache/"
+    assert valid_entry["problem_number"] == 146
+    assert valid_entry["difficulty"] == "Medium"
+    assert valid_entry["source_basis"] == "llm_knowledge"
+
+
+def test_discover_company_leetcode_problems_cross_verification(monkeypatch):
+    monkeypatch.setenv("NVIDIA_LLM_API_KEY", "nvapi-valid-test-key-12345")
+    monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
+
+    provider = FakeSearchProvider(
+        hits_by_window={
+            "18m": [
+                {
+                    "url": "https://leetcode.com/problems/design-in-memory-file-system/description/",
+                    "title": "588. Design In-Memory File System - LeetCode",
+                    "description": "Hard problem frequently discussed for Stripe backend loops.",
+                    "match_query": "site:leetcode.com/problems",
+                },
+                {
+                    "url": "https://www.geeksforgeeks.org/design-a-rate-limiter/",
+                    "title": "GeeksforGeeks Rate Limiter",
+                    "description": "Non-LeetCode site must be filtered out.",
+                    "match_query": "site:leetcode.com/problems",
+                },
+                {
+                    "url": "https://leetcode.com/discuss/interview-question/8888/stripe-backend",
+                    "title": "Stripe Backend Coding Round (LC #146)",
+                    "description": "Asked https://leetcode.com/problems/lru-cache/ and https://leetcode.com/problems/time-based-key-value-store/",
+                    "match_query": "site:leetcode.com/discuss",
+                },
+            ]
+        }
+    )
+
+    class FakeNIMClient:
+        is_closed = False
+
+        async def post(self, url, json=None, headers=None, timeout=None):
+            resp = MagicMock(status_code=200)
+            resp.json.return_value = {
+                "usage": {"prompt_tokens": 120, "completion_tokens": 90},
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                "```json\n"
+                                "[\n"
+                                '  {"problem_number": 200, "title": "Number of Islands", "slug": "number-of-islands", '
+                                '"url": "https://leetcode.com/problems/number-of-islands/", "difficulty": "Medium", '
+                                '"topic": "Graphs", "role_relevance": "Graph traversal for Stripe", "source_basis": "llm_knowledge"},\n'
+                                '  {"problem_number": 981, "title": "Time Based Key-Value Store", "slug": "time-based-key-value-store", '
+                                '"url": "https://leetcode.com/problems/time-based-key-value-store/", "difficulty": "Medium", '
+                                '"topic": "Binary Search / Design", "role_relevance": "Versioned KV store design", "source_basis": "llm_knowledge"},\n'
+                                '  {"problem_number": 9999, "title": "Bad Platform", "slug": "bad-prob", '
+                                '"url": "https://www.hackerrank.com/challenges/bad-prob", "difficulty": "Medium", '
+                                '"topic": "Misc", "role_relevance": "Should be rejected", "source_basis": "llm_knowledge"}\n'
+                                "]\n"
+                                "```"
+                            )
+                        }
+                    }
+                ],
+            }
+            return resp
+
+    fake_adapter = NvidiaAdapter(api_key="nvapi-valid-test-key-12345", http_client=FakeNIMClient())
+
+    results = asyncio.run(
+        discover_company_leetcode_problems(
+            company="Stripe",
+            role="Senior Backend Engineer",
+            level="senior",
+            session_id="sess_lc_test_1",
+            search_provider=provider,
+            adapter=fake_adapter,
+        )
+    )
+
+    by_slug = {r["slug"]: r for r in results}
+    # All returned URLs must be canonical LeetCode-only problem URLs
+    assert len(results) >= 4
+    assert all(r["url"] == f"https://leetcode.com/problems/{r['slug']}/" for r in results)
+    assert all("geeksforgeeks" not in r["url"] and "hackerrank" not in r["url"] for r in results)
+    assert "bad-prob" not in by_slug
+
+    # Cross-verification tags:
+    # 1) lru-cache & number-of-islands exist in DSA_CATALOG_PROBLEMS -> verified_via == "catalog"
+    assert by_slug["lru-cache"]["verified_via"] == "catalog"
+    assert by_slug["lru-cache"]["problem_number"] == 146
+    assert by_slug["number-of-islands"]["verified_via"] == "catalog"
+    assert by_slug["number-of-islands"]["problem_number"] == 200
+
+    # 2) design-in-memory-file-system & time-based-key-value-store found via Brave Search -> verified_via == "web_search"
+    assert by_slug["design-in-memory-file-system"]["verified_via"] == "web_search"
+    assert by_slug["design-in-memory-file-system"]["problem_number"] == 588
+    assert by_slug["time-based-key-value-store"]["verified_via"] == "web_search"
+    assert by_slug["time-based-key-value-store"]["problem_number"] == 981
+
+
+def test_discover_company_leetcode_problems_llm_only_and_prep_worker_persistence(monkeypatch):
+    monkeypatch.setenv("NVIDIA_LLM_API_KEY", "nvapi-valid-test-key-12345")
+    monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
+
+    # Verify LLM-only item (not in catalog, not in web search) is tagged verified_via="llm_suggested"
+    fake_adapter = MagicMock(spec=NvidiaAdapter)
+    fake_adapter.is_configured = True
+
+    async def fake_llm_discover(**kwargs):
+        return [
+            {
+                "problem_number": 759,
+                "title": "Employee Free Time",
+                "slug": "employee-free-time",
+                "url": "https://leetcode.com/problems/employee-free-time/",
+                "difficulty": "Hard",
+                "topic": "Intervals",
+                "role_relevance": "Calendar interval merging for Stripe scheduling.",
+                "source_basis": "llm_knowledge",
+            }
+        ]
+
+    fake_adapter.discover_company_leetcode_questions = fake_llm_discover
+
+    async def fake_extract_comp(**kwargs):
+        return {"competencies": [{"name": "Distributed Systems", "description": "Caching and intervals"}]}
+
+    fake_adapter.extract_competencies = fake_extract_comp
+
+    username, session_id = _create_user_and_session(state="researching")
+    plan = generate_fallback_plan(session_id, mode="full_mock", role_title="Backend Engineer", company_name="Stripe")
+    asked_intro_q = copy.deepcopy(plan.sections[0].questions[0])
+    interview_db.record_turn(
+        session_id=session_id,
+        username=username,
+        turn_data={
+            "id": "turn_lc_asked_0",
+            "question_id": asked_intro_q.id,
+            "turn_index": 0,
+            "section_name": "introduction",
+            "spoken_text": asked_intro_q.question_text,
+            "displayed_text": asked_intro_q.question_text,
+        },
+    )
+    interview_store.save_session(
+        InterviewSession(
+            session_id=session_id,
+            user_id=username,
+            username=username,
+            role_title="Backend Engineer",
+            company_name="Stripe",
+            mode="full_mock",
+            state=InterviewState.INTRODUCTION.value,
+            plan=plan,
+            turns=[
+                TurnState(
+                    turn_id="turn_lc_asked_0",
+                    turn_index=0,
+                    section="introduction",
+                    question_id=asked_intro_q.id,
+                    interviewer_prompt=asked_intro_q.question_text,
+                )
+            ],
+        )
+    )
+
+    async def ok_research(**kwargs):
+        return {"evidence_items": [], "patterns": [], "date_window_months": 18, "expanded_to_36m": False}
+
+    res = asyncio.run(
+        run_two_minute_prep_pipeline(
+            session_id=session_id,
+            username=username,
+            context={"job": {"title": "Backend Engineer", "company_name": "Stripe", "experience_level": "senior"}},
+            req={"difficulty": "realistic"},
+            fallback_plan=plan,
+            adapter=fake_adapter,
+            research_fn=ok_research,
+        )
+    )
+
+    assert res["company_leetcode_count"] >= 1
+    lc_by_slug = {item["slug"]: item for item in res["company_leetcode_links"]}
+    assert lc_by_slug["employee-free-time"]["verified_via"] == "llm_suggested"
+    assert lc_by_slug["employee-free-time"]["source_basis"] == "llm_knowledge"
+
+    # Persisted to plan.metadata, live.metadata, and interview_source_evidence
+    live_after = interview_store.get_session(session_id)
+    assert live_after is not None
+    assert live_after.plan.metadata["company_leetcode_links"]
+    assert live_after.metadata["company_leetcode_links"]
+    # Already-asked intro turn/question must NOT be mutated
+    assert live_after.plan.sections[0].questions[0].model_dump() == asked_intro_q.model_dump()
+
+    persisted_ev = interview_db.get_source_evidence(session_id, username)
+    lc_ev_urls = [ev["url"] for ev in persisted_ev if ev.get("source_type") == "leetcode_problem_link"]
+    assert "https://leetcode.com/problems/employee-free-time/" in lc_ev_urls

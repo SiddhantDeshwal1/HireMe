@@ -37,15 +37,23 @@ import { cn } from 'cn';
 import { PrepWindowPanel } from '@/components/interview/PrepWindowPanel';
 import { InterviewCodingWorkspace } from '@/components/interview/InterviewCodingWorkspace';
 import {
+  asNumber,
+  asOptionalNumber,
+  asOptionalString,
+  asStringArray,
   endInterviewEarly,
   fetchInterviewSession,
   fetchSpeechToken,
+  isRecord,
+  normalizeInterviewTurn,
   pauseInterview,
   requestClarification,
+  requestQuestionHint,
   resumeInterview,
   skipPreparation,
   submitAnswer,
   submitTurnAnswer,
+  subscribeInterviewEvents,
   uploadEncryptedAudio,
 } from '@/lib/interviewApi';
 import {
@@ -78,6 +86,28 @@ function parsePlaybackSpeed(val: unknown): SpeechPlaybackSpeed {
     return val;
   }
   return 1.0;
+}
+
+function extractTurnHintState(
+  turn: unknown,
+  fallbackHints?: string[]
+): { hintLevel: number; hints: string[] } {
+  if (!isRecord(turn)) {
+    return { hintLevel: 0, hints: [] };
+  }
+  const notes = isRecord(turn.evaluation_notes) ? turn.evaluation_notes : null;
+  const directHints = asStringArray(turn.hints_given);
+  const noteHints = notes ? asStringArray(notes.hints_given) : [];
+  const rawHints = directHints.length > 0 ? directHints : noteHints;
+  const rawLevel = asNumber(turn.hint_level, rawHints.length);
+  const hintLevel = Math.max(0, rawLevel);
+  if (rawHints.length > 0) {
+    return { hintLevel: Math.max(hintLevel, rawHints.length), hints: rawHints };
+  }
+  if (hintLevel > 0 && fallbackHints && fallbackHints.length > 0) {
+    return { hintLevel, hints: fallbackHints.slice(0, hintLevel) };
+  }
+  return { hintLevel, hints: [] };
 }
 
 export default function InterviewLivePage() {
@@ -137,8 +167,11 @@ export default function InterviewLivePage() {
   // End early confirmation modal
   const [isEndEarlyConfirmOpen, setIsEndEarlyConfirmOpen] = useState(false);
 
-  // Hints
+  // Hints (server-authoritative via POST /hint and session.current_turn / SSE)
   const [currentHintLevel, setCurrentHintLevel] = useState(0);
+  const [revealedHints, setRevealedHints] = useState<string[]>([]);
+  const [isRequestingHint, setIsRequestingHint] = useState(false);
+  const [hintError, setHintError] = useState<string | null>(null);
 
   // Evaluating state countdown / step animation
   const [evaluatingStep, setEvaluatingStep] = useState(1);
@@ -154,6 +187,8 @@ export default function InterviewLivePage() {
     mime_type?: string;
   } | null>(null);
   const pendingAudioRef = useRef<{ blob: Blob; durationMs: number } | null>(null);
+  const currentQuestionHintsRef = useRef<string[] | undefined>(undefined);
+  const currentTurnIdRef = useRef<string | null>(null);
 
   // Sync ref helpers
   useEffect(() => {
@@ -164,7 +199,16 @@ export default function InterviewLivePage() {
     playbackSpeedRef.current = playbackSpeed;
   }, [playbackSpeed]);
 
-  // Load session initially and hydrate consent / accessibility / inputMode
+  const syncHintsFromSession = useCallback((nextSession: InterviewSession) => {
+    const sec = nextSession.plan?.sections?.[nextSession.current_section_index];
+    const q = sec?.questions?.[nextSession.current_question_index];
+    const { hintLevel, hints } = extractTurnHintState(nextSession.current_turn, q?.hints);
+    setCurrentHintLevel(hintLevel);
+    setRevealedHints(hints);
+    setHintError(null);
+  }, []);
+
+  // Load session initially and hydrate consent / accessibility / inputMode / hints
   useEffect(() => {
     let alive = true;
     fetchInterviewSession(interviewId)
@@ -172,6 +216,7 @@ export default function InterviewLivePage() {
         if (!alive) return;
         setSession(data);
         setIsPaused(data.state === 'paused');
+        syncHintsFromSession(data);
 
         const totalMins = data.duration_minutes ?? data.plan?.total_duration_minutes ?? 45;
         const elapsed = data.elapsed_active_seconds ?? 0;
@@ -215,7 +260,7 @@ export default function InterviewLivePage() {
     return () => {
       alive = false;
     };
-  }, [interviewId]);
+  }, [interviewId, syncHintsFromSession]);
 
   const sessionId = session?.session_id ?? null;
   const isSessionInPrep = Boolean(session && PREP_STATES.has(session.state));
@@ -226,6 +271,105 @@ export default function InterviewLivePage() {
       sessionInputMode === 'mixed' ||
       Boolean(session?.voice_enabled)) &&
     (activeConsent?.mic_consent ?? true);
+
+  // Subscribe to SSE turn.updated / hint_revealed events during live session
+  useEffect(() => {
+    if (isLoading || !sessionId || isSessionInPrep || isSessionTerminal) {
+      return;
+    }
+
+    const unsubscribe = subscribeInterviewEvents(sessionId, (event) => {
+      const data = isRecord(event.data) ? event.data : {};
+
+      if (event.event_type === 'turn.updated') {
+        if (isRecord(data.turn)) {
+          const normalizedTurn = normalizeInterviewTurn(data.turn);
+          const incomingTurnId = normalizedTurn?.turn_id ?? asOptionalString(data.turn.turn_id ?? data.turn.id) ?? null;
+          const isNewTurn = Boolean(incomingTurnId && incomingTurnId !== currentTurnIdRef.current);
+          const turnState = extractTurnHintState(data.turn, currentQuestionHintsRef.current);
+
+          if (isNewTurn) {
+            setCurrentHintLevel(turnState.hintLevel);
+            setRevealedHints(turnState.hints);
+            setHintError(null);
+          } else {
+            setCurrentHintLevel((prev) => Math.max(prev, turnState.hintLevel));
+            if (turnState.hints.length > 0) {
+              setRevealedHints(turnState.hints);
+            }
+          }
+
+          if (normalizedTurn) {
+            setSession((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    state: typeof data.state === 'string' ? data.state : prev.state,
+                    current_turn: normalizedTurn,
+                  }
+                : prev
+            );
+          }
+        } else if (
+          data.action === 'hint' ||
+          data.hint_level !== undefined ||
+          data.hint_text !== undefined ||
+          data.hints_given !== undefined
+        ) {
+          const nextLevel = asOptionalNumber(data.hint_level);
+          const hintText = asOptionalString(data.hint_text) ?? asOptionalString(data.hint);
+          const hintsGiven = asStringArray(data.hints_given);
+          if (nextLevel !== undefined) {
+            setCurrentHintLevel((prev) => Math.max(prev, nextLevel));
+          }
+          if (hintsGiven.length > 0) {
+            setRevealedHints(hintsGiven);
+          } else if (hintText && hintText.trim()) {
+            setRevealedHints((prev) => {
+              const next = [...prev];
+              const idx = nextLevel !== undefined && nextLevel > 0 ? nextLevel - 1 : next.length;
+              next[idx] = hintText.trim();
+              return next;
+            });
+          }
+        }
+
+        if (typeof data.paused === 'boolean') {
+          setIsPaused(data.paused);
+        } else if (data.resumed === true) {
+          setIsPaused(false);
+        }
+        if (typeof data.state === 'string') {
+          const nextState = data.state;
+          setSession((prev) => (prev ? { ...prev, state: nextState } : prev));
+        }
+      } else if (event.event_type === 'hint_revealed') {
+        const nextLevel = asOptionalNumber(data.hint_level);
+        const hintText = asOptionalString(data.hint_text) ?? asOptionalString(data.hint);
+        const hintsGiven = asStringArray(data.hints_given);
+        if (nextLevel !== undefined) {
+          setCurrentHintLevel((prev) => Math.max(prev, nextLevel));
+        }
+        if (hintsGiven.length > 0) {
+          setRevealedHints(hintsGiven);
+        } else if (hintText && hintText.trim()) {
+          setRevealedHints((prev) => {
+            const next = [...prev];
+            const idx = nextLevel !== undefined && nextLevel > 0 ? nextLevel - 1 : next.length;
+            next[idx] = hintText.trim();
+            return next;
+          });
+        }
+      } else if (event.event_type === 'eval.completed') {
+        const nextState = asOptionalString(data.state) ?? 'report_ready';
+        setSession((prev) => (prev ? { ...prev, state: nextState } : prev));
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [isLoading, isSessionInPrep, isSessionTerminal, sessionId]);
 
   // Connect InterviewSpeechClient when entering live voice/mixed interview
   useEffect(() => {
@@ -447,6 +591,7 @@ export default function InterviewLivePage() {
     try {
       const updated = await skipPreparation(interviewId);
       setSession(updated);
+      syncHintsFromSession(updated);
       resetTurnSpeechState();
       if (warmupDraft.trim()) {
         setCandidateInput((prev) => (prev.trim() ? prev : warmupDraft.trim()));
@@ -454,13 +599,14 @@ export default function InterviewLivePage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not start the interview session.');
     }
-  }, [interviewId, resetTurnSpeechState, warmupDraft]);
+  }, [interviewId, resetTurnSpeechState, syncHintsFromSession, warmupDraft]);
 
   // Handle Skip Preparation
   const handleSkipPrep = useCallback(async () => {
     try {
       const updated = await skipPreparation(interviewId);
       setSession(updated);
+      syncHintsFromSession(updated);
       resetTurnSpeechState();
       if (warmupDraft.trim()) {
         setCandidateInput((prev) => (prev.trim() ? prev : warmupDraft.trim()));
@@ -468,7 +614,7 @@ export default function InterviewLivePage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not launch the interview session.');
     }
-  }, [interviewId, resetTurnSpeechState, warmupDraft]);
+  }, [interviewId, resetTurnSpeechState, syncHintsFromSession, warmupDraft]);
 
   // Voice capture controls (Toggle & Push-to-Talk)
   const startMicCaptureFlow = useCallback(async () => {
@@ -627,7 +773,7 @@ export default function InterviewLivePage() {
 
       setSession(updated);
       setCandidateInput('');
-      setCurrentHintLevel(0);
+      syncHintsFromSession(updated);
       resetTurnSpeechState();
     } catch (err) {
       toast.error(
@@ -647,6 +793,7 @@ export default function InterviewLivePage() {
     flaggedTranscription,
     turnConfidence,
     resetTurnSpeechState,
+    syncHintsFromSession,
   ]);
 
   // Handle keyboard shortcut (Cmd+Enter or Ctrl+Enter)
@@ -676,10 +823,69 @@ export default function InterviewLivePage() {
     }
   };
 
-  // Handle Hint Request
-  const handleRequestHint = () => {
-    setCurrentHintLevel((prev) => prev + 1);
-  };
+  // Handle Hint Request (server-authoritative POST /api/v1/interviews/{id}/hint)
+  const handleRequestHint = useCallback(async () => {
+    if (!session || isPaused || isRequestingHint || isSessionTerminal || isSessionInPrep) {
+      return;
+    }
+    const targetSessionId = session.session_id || interviewId;
+    const activeSec = session.plan?.sections?.[session.current_section_index];
+    const activeQ = activeSec?.questions?.[session.current_question_index];
+    setIsRequestingHint(true);
+    setHintError(null);
+    try {
+      const res = await requestQuestionHint(targetSessionId);
+      if (res.session) {
+        const nextSess = res.session;
+        setSession((prev) =>
+          prev
+            ? {
+                ...nextSess,
+                plan: nextSess.plan ?? prev.plan,
+                turns: nextSess.turns.length > 0 ? nextSess.turns : prev.turns,
+                current_turn: res.turn ?? nextSess.current_turn ?? prev.current_turn,
+              }
+            : nextSess
+        );
+      } else if (res.turn) {
+        const nextTurn = res.turn;
+        setSession((prev) => (prev ? { ...prev, current_turn: nextTurn } : prev));
+      }
+
+      const turnState = extractTurnHintState(
+        res.turn ?? res.session?.current_turn,
+        activeQ?.hints
+      );
+      const nextLevel = Math.max(res.hint_level ?? 0, turnState.hintLevel);
+      const hintText = (res.hint_text || res.hint || '').trim();
+
+      setCurrentHintLevel((prev) => Math.max(prev, nextLevel));
+      if (turnState.hints.length > 0) {
+        setRevealedHints(turnState.hints);
+      } else if (hintText) {
+        setRevealedHints((prev) => {
+          const next = [...prev];
+          const idx = Math.max(0, nextLevel - 1);
+          next[idx] = hintText;
+          return next;
+        });
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Could not request hint from server.';
+      setHintError(message);
+      toast.error(message);
+    } finally {
+      setIsRequestingHint(false);
+    }
+  }, [
+    interviewId,
+    isPaused,
+    isRequestingHint,
+    isSessionInPrep,
+    isSessionTerminal,
+    session,
+  ]);
 
   // Handle Pause / Resume
   const handleTogglePause = async () => {
@@ -744,6 +950,7 @@ export default function InterviewLivePage() {
           session
         );
         setSession(updated);
+        syncHintsFromSession(updated);
         resetTurnSpeechState();
       } catch (err) {
         toast.error(
@@ -755,7 +962,7 @@ export default function InterviewLivePage() {
         setIsSubmittingAnswer(false);
       }
     },
-    [interviewId, resetTurnSpeechState, session]
+    [interviewId, resetTurnSpeechState, session, syncHintsFromSession]
   );
 
   // Current active section and question
@@ -763,6 +970,32 @@ export default function InterviewLivePage() {
 
   const currentQuestion: QuestionCard | null =
     currentSection?.questions?.[session?.current_question_index ?? 0] ?? null;
+
+  const currentQuestionHints = currentQuestion?.hints;
+
+  useEffect(() => {
+    currentQuestionHintsRef.current = currentQuestionHints;
+    currentTurnIdRef.current = session?.current_turn?.turn_id ?? null;
+  }, [currentQuestionHints, session?.current_turn?.turn_id]);
+
+  const totalHintsAvailable = useMemo(() => {
+    const qHints = currentQuestionHints?.length ?? 0;
+    return Math.max(qHints > 0 ? qHints : 3, currentHintLevel, revealedHints.length);
+  }, [currentHintLevel, currentQuestionHints, revealedHints.length]);
+
+  const displayedHints = useMemo(() => {
+    const count = Math.max(currentHintLevel, revealedHints.length);
+    const items: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const text = revealedHints[i] ?? currentQuestionHints?.[i] ?? '';
+      if (text.trim()) {
+        items.push(text);
+      } else if (i < currentHintLevel) {
+        items.push(`Hint level ${i + 1} revealed (tracked by evaluator).`);
+      }
+    }
+    return items;
+  }, [currentHintLevel, currentQuestionHints, revealedHints]);
 
   const currentPromptText =
     session?.current_turn?.interviewer_prompt ||
@@ -1256,6 +1489,10 @@ export default function InterviewLivePage() {
               onSubmitSolution={handleCodingSolutionSubmit}
               onRequestHint={handleRequestHint}
               currentHintLevel={currentHintLevel}
+              revealedHints={revealedHints}
+              isRequestingHint={isRequestingHint}
+              hintError={hintError}
+              isPaused={isPaused}
             />
           </div>
         ) : (
@@ -1400,9 +1637,9 @@ export default function InterviewLivePage() {
               </div>
 
               {/* Revealed Hints (if any) */}
-              {currentHintLevel > 0 && currentQuestion?.hints && (
+              {displayedHints.length > 0 && (
                 <div className="space-y-2 pt-1">
-                  {currentQuestion.hints.slice(0, currentHintLevel).map((hint, i) => (
+                  {displayedHints.map((hint, i) => (
                     <div
                       key={i}
                       className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2"
@@ -1474,19 +1711,30 @@ export default function InterviewLivePage() {
                   </Button>
 
                   {/* Request Hint Button */}
-                  {currentQuestion?.hints && currentQuestion.hints.length > 0 && (
+                  {!isSessionTerminal && !isSessionInPrep && (
                     <Button
+                      type="button"
                       variant="outline"
                       size="sm"
-                      onClick={handleRequestHint}
-                      disabled={currentHintLevel >= currentQuestion.hints.length}
+                      onClick={() => void handleRequestHint()}
+                      disabled={
+                        isPaused ||
+                        isRequestingHint ||
+                        currentHintLevel >= totalHintsAvailable
+                      }
                       className="h-7 text-xs gap-1"
                     >
-                      <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                      {isRequestingHint ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
+                      ) : (
+                        <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                      )}
                       <span>
-                        {currentHintLevel >= currentQuestion.hints.length
-                          ? 'All Hints Revealed'
-                          : `Hint (${currentHintLevel}/${currentQuestion.hints.length})`}
+                        {isRequestingHint
+                          ? 'Requesting Hint...'
+                          : currentHintLevel >= totalHintsAvailable
+                            ? 'All Hints Revealed'
+                            : `Hint (${currentHintLevel}/${totalHintsAvailable})`}
                       </span>
                     </Button>
                   )}
@@ -1503,6 +1751,17 @@ export default function InterviewLivePage() {
                   </Button>
                 </div>
               </div>
+
+              {/* Hint Request Error Banner */}
+              {hintError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2"
+                >
+                  <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+                  <span>{hintError}</span>
+                </div>
+              )}
 
               {/* Low-ASR Confidence Warning */}
               {(isLowConfidence || flaggedTranscription) && (

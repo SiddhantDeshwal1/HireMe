@@ -239,6 +239,18 @@ def _store_token_record(
         store._speech_tokens[token] = record
 
 
+def has_active_mic_consent(session_id: str, username: str) -> bool:
+    """Return True only when mic_consent=True and consent has not been revoked."""
+    if not session_id or not username:
+        return False
+    consent = interview_db.get_consent(session_id, username)
+    return bool(
+        consent
+        and consent.get("revoked_at") is None
+        and bool(consent.get("mic_consent", False))
+    )
+
+
 def mint_ephemeral_speech_token(
     session_id: str,
     username: str,
@@ -257,8 +269,7 @@ def mint_ephemeral_speech_token(
     if ttl_seconds <= 0:
         raise ValueError("ttl_seconds must be positive")
 
-    consent = interview_db.get_consent(session_id, username)
-    if not consent or consent.get("revoked_at") is not None or not consent.get("mic_consent", False):
+    if not has_active_mic_consent(session_id, username):
         raise PermissionError("Microphone consent (mic_consent=True) is required to mint a speech token.")
 
     active_store = store or interview_store
@@ -323,7 +334,7 @@ def consume_ephemeral_speech_token(
     Returns the token metadata dict on first valid use, or None if missing,
     expired, already used, or bound to a different session.
     """
-    if not token or not session_id:
+    if not token or not session_id or not str(token).startswith("spt_"):
         return None
 
     active_store = store or interview_store

@@ -17,15 +17,23 @@ import {
   AlertTriangle,
   Lock,
   MessageSquare,
+  Code2,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   fetchInterviewSources,
+  fetchInterviewStatusRaw,
+  normalizeInterviewSession,
   PREPARATION_PHASES,
   subscribeInterviewEvents,
   updateInterviewConsent,
 } from '@/lib/interviewApi';
+import {
+  extractValidatedLeetCodeStudyLinks,
+  type DiscoveredLeetCodeStudyLink,
+} from '@/lib/interviews';
 import {
   playSpeakerCheckChime,
   runMicAndSpeakerCheck,
@@ -34,8 +42,11 @@ import {
 import type {
   AccessibilitySettings,
   AudioRetentionPolicy,
+  CompanyLeetCodeQuestion,
   ConsentSettings,
   InterviewInputMode,
+  InterviewSession,
+  SourceEvidenceItem,
   TranscriptRetentionPolicy,
 } from '@/types/interview';
 
@@ -48,6 +59,8 @@ interface PrepWindowPanelProps {
   initialAccessibility?: AccessibilitySettings;
   sessionState?: string;
   degradedFlags?: string[];
+  initialCompanyLeetCodeLinks?: CompanyLeetCodeQuestion[];
+  planMetadata?: Record<string, unknown>;
   onConsentUpdated?: (consent: ConsentSettings) => void;
   onWarmupDraftChange?: (draft: string) => void;
   onFallbackToText?: () => void;
@@ -79,6 +92,8 @@ export function PrepWindowPanel({
   initialAccessibility,
   sessionState = 'ready',
   degradedFlags = [],
+  initialCompanyLeetCodeLinks,
+  planMetadata,
   onConsentUpdated,
   onWarmupDraftChange,
   onFallbackToText,
@@ -115,6 +130,9 @@ export function PrepWindowPanel({
     sessionState === 'research_degraded' || degradedFlags.includes('research_degraded')
   );
   const [researchSourceCount, setResearchSourceCount] = useState<number>(0);
+  const [researchSources, setResearchSources] = useState<SourceEvidenceItem[]>([]);
+  const [sessionSnapshot, setSessionSnapshot] = useState<InterviewSession | null>(null);
+  const [sseMetadataRecords, setSseMetadataRecords] = useState<Array<Record<string, unknown>>>([]);
   const [researchStageText, setResearchStageText] = useState<string>(
     sessionState === 'ready'
       ? 'Interview plan, rubrics, and role prompts ready.'
@@ -160,18 +178,24 @@ export function PrepWindowPanel({
     return () => clearInterval(timer);
   }, [totalSeconds]);
 
-  // Fetch initial discovered sources count asynchronously
+  // Fetch initial discovered sources & session plan metadata asynchronously
   useEffect(() => {
     let alive = true;
-    fetchInterviewSources(interviewId)
-      .then((items) => {
-        if (alive && items.length > 0) {
-          setResearchSourceCount(items.length);
+    void Promise.allSettled([
+      fetchInterviewSources(interviewId),
+      fetchInterviewStatusRaw(interviewId),
+    ]).then(([sourcesRes, statusRes]) => {
+      if (!alive) return;
+      if (sourcesRes.status === 'fulfilled') {
+        setResearchSources(sourcesRes.value);
+        if (sourcesRes.value.length > 0) {
+          setResearchSourceCount(sourcesRes.value.length);
         }
-      })
-      .catch(() => {
-        // Non-blocking: SSE events also update discovered counts
-      });
+      }
+      if (statusRes.status === 'fulfilled') {
+        setSessionSnapshot(normalizeInterviewSession(statusRes.value));
+      }
+    });
     return () => {
       alive = false;
     };
@@ -179,6 +203,23 @@ export function PrepWindowPanel({
 
   // Connect to SSE stream (`prep.progress`, `prep.ready`, `research_degraded`)
   useEffect(() => {
+    const refreshPrepArtifacts = () => {
+      void Promise.allSettled([
+        fetchInterviewSources(interviewId),
+        fetchInterviewStatusRaw(interviewId),
+      ]).then(([sourcesRes, statusRes]) => {
+        if (sourcesRes.status === 'fulfilled') {
+          setResearchSources(sourcesRes.value);
+          if (sourcesRes.value.length > 0) {
+            setResearchSourceCount(sourcesRes.value.length);
+          }
+        }
+        if (statusRes.status === 'fulfilled') {
+          setSessionSnapshot(normalizeInterviewSession(statusRes.value));
+        }
+      });
+    };
+
     const unsubscribe = subscribeInterviewEvents(
       interviewId,
       (parsed) => {
@@ -199,6 +240,15 @@ export function PrepWindowPanel({
         };
         setLogs((prev) => [newLog, ...prev.slice(0, 7)]);
 
+        if (
+          'company_leetcode_links' in data ||
+          'company_leetcode_questions' in data ||
+          'leetcode_links' in data ||
+          'source_evidence' in data
+        ) {
+          setSseMetadataRecords((prev) => [...prev, data]);
+        }
+
         if (typeof data.progress === 'number' && Number.isFinite(data.progress)) {
           setPrepProgress(Math.max(0, Math.min(100, data.progress)));
         }
@@ -215,6 +265,12 @@ export function PrepWindowPanel({
 
         if (parsed.event_type === 'prep.progress') {
           setResearchStageText(message);
+          if (
+            data.stage === 'research_retrieved' ||
+            data.stage === 'plan_finalized'
+          ) {
+            refreshPrepArtifacts();
+          }
         }
 
         if (parsed.event_type === 'research_degraded' || data.degraded === true) {
@@ -228,13 +284,7 @@ export function PrepWindowPanel({
           if (Array.isArray(data.degraded_flags) && data.degraded_flags.includes('research_degraded')) {
             setIsResearchDegraded(true);
           }
-          fetchInterviewSources(interviewId)
-            .then((items) => {
-              if (items.length > 0) {
-                setResearchSourceCount(items.length);
-              }
-            })
-            .catch(() => {});
+          refreshPrepArtifacts();
         }
 
         if (
@@ -254,6 +304,31 @@ export function PrepWindowPanel({
       unsubscribe();
     };
   }, [interviewId]);
+
+  const discoveredLeetCodeLinks: DiscoveredLeetCodeStudyLink[] = useMemo(
+    () =>
+      extractValidatedLeetCodeStudyLinks({
+        sources: researchSources,
+        companyQuestions: [
+          ...(initialCompanyLeetCodeLinks ?? []),
+          ...(sessionSnapshot?.companyLeetCodeQuestions ?? []),
+          ...(sessionSnapshot?.company_leetcode_questions ?? []),
+        ],
+        metadataRecords: [
+          planMetadata,
+          sessionSnapshot?.metadata,
+          sessionSnapshot?.plan?.metadata,
+          ...sseMetadataRecords,
+        ],
+      }),
+    [
+      researchSources,
+      initialCompanyLeetCodeLinks,
+      sessionSnapshot,
+      planMetadata,
+      sseMetadataRecords,
+    ]
+  );
 
   const handleRunHardwareCheck = async () => {
     if (isTestingHardware) return;
@@ -917,6 +992,75 @@ export function PrepWindowPanel({
                 </Button>
               </div>
             </div>
+          )}
+
+          {/* Company-Asked LeetCode Self-Study Links */}
+          {discoveredLeetCodeLinks.length > 0 && (
+            <section
+              aria-labelledby="prep-leetcode-links-heading"
+              className="rounded-xl border border-border bg-card p-5 space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
+                <div>
+                  <h3
+                    id="prep-leetcode-links-heading"
+                    className="flex items-center gap-2 text-sm font-semibold text-foreground"
+                  >
+                    <Code2 className="h-4 w-4 text-primary" aria-hidden="true" />
+                    Company-Asked LeetCode Self-Study Links
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    DSA problems are provided as self-study links to solve independently on LeetCode — we do not ask live DSA quiz questions during this session.
+                  </p>
+                </div>
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-semibold text-primary">
+                  {discoveredLeetCodeLinks.length} Verified Link
+                  {discoveredLeetCodeLinks.length === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {discoveredLeetCodeLinks.map((item) => (
+                  <a
+                    key={item.slug}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex flex-col justify-between gap-1.5 rounded-lg border border-border/80 bg-muted/20 p-3 text-xs transition-colors hover:border-primary/40 hover:bg-muted/40"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {item.problemNumber !== undefined && (
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                            #{item.problemNumber}
+                          </span>
+                        )}
+                        {item.difficulty && (
+                          <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-secondary-foreground">
+                            {item.difficulty}
+                          </span>
+                        )}
+                        <span className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          {item.sourceBasis}
+                        </span>
+                      </div>
+                      <ExternalLink
+                        className="h-3.5 w-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className="font-semibold text-foreground group-hover:text-primary transition-colors">
+                      {item.title}
+                    </div>
+                    {item.roleRelevance && (
+                      <p className="text-[11px] text-muted-foreground line-clamp-2">
+                        {item.roleRelevance}
+                      </p>
+                    )}
+                  </a>
+                ))}
+              </div>
+            </section>
           )}
         </div>
 

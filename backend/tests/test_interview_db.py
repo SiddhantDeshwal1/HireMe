@@ -584,3 +584,104 @@ def test_cascading_full_session_deletion(test_users):
     assert interview_db.get_report(session_id, user_a) is None
     assert len(interview_db.get_audio_assets(session_id, user_a)) == 0
     assert interview_db.get_consent(session_id, user_a) is None
+
+
+def test_hints_json_persistence_migration_and_attempted_catalog_ids(test_users):
+    """Verify hints_json round-trip, legacy table ALTER TABLE migration, and attempted catalog IDs."""
+    import sqlite3
+
+    user_a, _ = test_users
+    sess = interview_db.create_session(user_a, CreateInterviewRequest(interview_mode="dsa"))
+    sid = sess["id"]
+
+    q_id = f"q_hint_{uuid.uuid4().hex[:6]}"
+    expected_hints = [
+        "Use a hash map for O(1) complement lookup.",
+        "Store value -> index as you iterate once.",
+        "Watch out for duplicate values like [3, 3] summing to 6.",
+    ]
+    interview_db.save_questions(
+        sid,
+        user_a,
+        [
+            {
+                "id": q_id,
+                "section_name": "coding_or_case",
+                "order_index": 0,
+                "prompt_text": "Find two indices adding to target.",
+                "catalog_problem_id": "dsa_pair_sum_lookup",
+                "hints": expected_hints,
+            }
+        ],
+    )
+
+    fetched_list = interview_db.get_questions(sid, user_a, include_evaluator_only=False)
+    assert len(fetched_list) == 1
+    assert fetched_list[0]["hints"] == expected_hints
+
+    fetched_single = interview_db.get_question(q_id, sid, user_a, include_evaluator_only=False)
+    assert fetched_single is not None
+    assert fetched_single["hints"] == expected_hints
+
+    attempted = interview_db.get_user_attempted_catalog_ids(user_a)
+    assert "dsa_pair_sum_lookup" in attempted
+
+    # Verify legacy SQLite table without hints_json upgrades seamlessly via init_interview_tables
+    legacy_conn = sqlite3.connect(":memory:")
+    legacy_conn.row_factory = sqlite3.Row
+    legacy_conn.execute(
+        """
+        CREATE TABLE users (
+            id TEXT PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL
+        );
+        """
+    )
+    legacy_conn.execute("INSERT INTO users (id, username) VALUES ('u1', 'legacy_user')")
+    legacy_conn.execute(
+        """
+        CREATE TABLE interview_sessions (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+            interview_mode TEXT NOT NULL,
+            duration_minutes INTEGER NOT NULL,
+            difficulty TEXT NOT NULL,
+            input_mode TEXT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'created',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    legacy_conn.execute(
+        """
+        CREATE TABLE interview_questions (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES interview_sessions(id) ON DELETE CASCADE,
+            username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+            plan_id TEXT,
+            section_name TEXT NOT NULL,
+            order_index INTEGER NOT NULL,
+            question_type TEXT NOT NULL,
+            competencies_json TEXT NOT NULL DEFAULT '[]',
+            difficulty TEXT NOT NULL,
+            prompt_text TEXT NOT NULL,
+            allowed_clarifications_json TEXT NOT NULL DEFAULT '[]',
+            expected_answer_elements_json TEXT NOT NULL DEFAULT '[]',
+            common_errors_json TEXT NOT NULL DEFAULT '[]',
+            follow_up_rules_json TEXT NOT NULL DEFAULT '[]',
+            maximum_follow_ups INTEGER NOT NULL DEFAULT 2,
+            time_limit_seconds INTEGER NOT NULL DEFAULT 300,
+            score_weights_json TEXT NOT NULL DEFAULT '{}',
+            weights_locked_at TEXT,
+            source_ids_json TEXT NOT NULL DEFAULT '[]',
+            source_confidence TEXT NOT NULL DEFAULT 'Generated',
+            catalog_problem_id TEXT,
+            answer_key_visibility TEXT NOT NULL DEFAULT 'hidden'
+        );
+        """
+    )
+    interview_db.init_interview_tables(legacy_conn)
+    cols = {r["name"] for r in legacy_conn.execute("PRAGMA table_info(interview_questions)").fetchall()}
+    assert "hints_json" in cols
+    legacy_conn.close()

@@ -37,6 +37,7 @@ from interview_speech import (
     delete_audio_file_safely,
     get_speech_status,
     handle_speech_gateway_fallback,
+    has_active_mic_consent,
     is_audio_encryption_configured,
     mint_ephemeral_speech_token,
     process_transcript_chunk,
@@ -207,6 +208,37 @@ def test_ephemeral_token_single_use_and_cross_session_block(speech_users, monkey
 
     # Replay attempt must be blocked
     assert consume_ephemeral_speech_token(token, sess1["id"], store=store) is None
+
+
+def test_has_active_mic_consent_and_non_spt_token_rejection(speech_users):
+    u1, _ = speech_users
+    sess, _ = _create_session_and_turn(u1, mic_consent=False)
+    store = InterviewSessionStore()
+
+    assert has_active_mic_consent(sess["id"], u1) is False
+
+    interview_db.save_consent(
+        sess["id"],
+        u1,
+        {"mic_consent": True, "recording_consent": False, "audio_retention_policy": "none"},
+    )
+    assert has_active_mic_consent(sess["id"], u1) is True
+
+    # Non-spt_ tokens (e.g., ordinary JWTs) must never be accepted by consume_ephemeral_speech_token
+    assert consume_ephemeral_speech_token("eyJhbGciOiJIUzI1NiJ9.fake.jwt", sess["id"], store=store) is None
+
+    # Revoking consent flips has_active_mic_consent to False
+    interview_db.save_consent(
+        sess["id"],
+        u1,
+        {
+            "mic_consent": True,
+            "recording_consent": False,
+            "audio_retention_policy": "none",
+            "revoked_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    assert has_active_mic_consent(sess["id"], u1) is False
 
 
 def test_ephemeral_token_60s_expiry(speech_users, monkeypatch):

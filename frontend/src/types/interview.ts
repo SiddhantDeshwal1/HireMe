@@ -126,6 +126,11 @@ export type ModelActionType =
 
 // ── DSA & Code Execution Contracts ───────────────────────────────────────────
 
+/**
+ * Client-side DSA test case contract.
+ * Holds only visible or user-authored custom test cases; hidden test cases and
+ * expectations remain server-only and are reported via `hidden_passed`/`hidden_total`.
+ */
 export interface DSATestCase {
   input: string;
   expected_output?: string;
@@ -290,6 +295,7 @@ export interface InterviewPlan {
   sections: InterviewSection[];
   competency_matrix?: CompetencyItem[];
   section_allocations?: SectionAllocation[];
+  company_leetcode_links?: LeetCodeRecommendation[];
   plan_version?: string;
   prompt_version?: string;
   model_id?: string;
@@ -309,6 +315,7 @@ export interface InterviewTurn {
   low_confidence_flag?: boolean;
   follow_up_count?: number;
   hint_level?: number;
+  hints_given?: string[];
   started_at: number;
   ended_at?: number | null;
   evaluation_notes?: Record<string, unknown> | null;
@@ -359,6 +366,7 @@ export interface CompanyLeetCodeQuestion {
   topic: string;
   role_relevance?: string;
   source_basis?: string;
+  verified_via?: string;
 }
 
 export interface InterviewSession {
@@ -405,18 +413,22 @@ export interface InterviewSession {
   accessibility?: AccessibilitySettings;
   company_leetcode_questions?: CompanyLeetCodeQuestion[];
   companyLeetCodeQuestions?: CompanyLeetCodeQuestion[];
+  company_leetcode_links?: LeetCodeRecommendation[];
   metadata?: Record<string, unknown>;
 }
 
 export type InterviewSessionStatus = InterviewSession;
 
-export interface QuestionHintResponse {
+export interface HintResponse {
   hint: string;
   hint_text: string;
   hint_level: number;
+  hints_given?: string[];
   turn?: InterviewTurn | null;
   session?: InterviewSession;
 }
+
+export type QuestionHintResponse = HintResponse;
 
 export interface BackendInterviewSessionResponse {
   id: string;
@@ -499,6 +511,7 @@ export interface InterviewReport {
   action_items: string[];
   company_leetcode_questions?: CompanyLeetCodeQuestion[];
   companyLeetCodeQuestions?: CompanyLeetCodeQuestion[];
+  company_leetcode_links?: LeetCodeRecommendation[];
 }
 
 export interface BackendInterviewReportResponse {
@@ -648,6 +661,7 @@ export interface LeetCodeRecommendation {
   topics: string[];
   whyRecommended: string;
   source_basis?: string;
+  verified_via?: string;
 }
 
 export interface PracticePlanDay {
@@ -701,6 +715,7 @@ export interface UIInterviewReport {
   leetCodeRecommendations: LeetCodeRecommendation[];
   companyLeetCodeQuestions?: CompanyLeetCodeQuestion[];
   company_leetcode_questions?: CompanyLeetCodeQuestion[];
+  company_leetcode_links?: LeetCodeRecommendation[];
   sevenDayPlan: PracticePlanDay[];
   replayDeltas?: AttemptComparisonItem[];
   sourceSummary?: SourceEvidenceItem[];
@@ -733,6 +748,7 @@ export interface UIInterviewSession {
   accessibility?: AccessibilitySettings;
   companyLeetCodeQuestions?: CompanyLeetCodeQuestion[];
   company_leetcode_questions?: CompanyLeetCodeQuestion[];
+  company_leetcode_links?: LeetCodeRecommendation[];
 }
 
 export interface CreateInterviewInput {
@@ -899,8 +915,9 @@ export interface AnalyticsReplaySummary {
 
 export interface CohortBenchmarkEntry {
   cohort: string;
-  sample_size: number;
-  count: number;
+  sample_size: number | null;
+  count: number | null;
+  sample_size_bucket?: string;
   sample_size_threshold: number;
   sample_size_sufficient: boolean;
   comparative_claims_allowed: boolean;
@@ -915,20 +932,27 @@ export interface CohortBenchmarkEntry {
 
 export interface CohortBenchmark {
   cohort_by: string;
-  total_consented_sessions: number;
+  total_consented_sessions: number | null;
+  sample_size_bucket?: string;
   excluded_opt_out_users_count: number;
   sample_size_threshold: number;
   sample_size_sufficient: boolean;
   has_insufficient_sample: boolean;
   comparative_claims_allowed: boolean;
   disclaimer: string | null;
+  mean_overall_score?: number | null;
+  median_overall_score?: number | null;
+  p25_score?: number | null;
+  p75_score?: number | null;
+  readiness_band_distribution?: Record<string, number>;
+  comparative_summary?: string | null;
   cohorts: Record<string, CohortBenchmarkEntry>;
 }
 
 export interface CandidateAnalyticsSummary {
   total_sessions: number;
   average_score: number;
-  overall_trajectory_delta: number;
+  overall_trajectory_delta?: number | null;
   strong_dimensions: DimensionAnalyticsItem[];
   weak_dimensions: DimensionAnalyticsItem[];
   dimension_trajectories: DimensionAnalyticsItem[];

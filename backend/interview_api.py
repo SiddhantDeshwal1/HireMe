@@ -24,7 +24,7 @@ import re
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional
 
 from fastapi import (
     APIRouter,
@@ -106,6 +106,7 @@ from interview_speech import (
     get_nvidia_speech_api_key,
     get_speech_status,
     handle_speech_gateway_fallback,
+    has_active_mic_consent,
     is_audio_encryption_configured,
     mint_ephemeral_speech_token,
     process_transcript_chunk,
@@ -294,20 +295,45 @@ def _db_questions_to_plan(
             )
             section_order.append(sec_name)
 
+        dsa_problem: Optional[Dict[str, Any]] = None
+        q_title = q.get("title") or sec_name.replace("_", " ").title()
+        cat_id = q.get("catalog_problem_id")
+        if cat_id and sec_name == InterviewState.CODING_OR_CASE.value:
+            try:
+                prob = interview_db.get_catalog_problem(cat_id, include_hidden_tests=False)
+                if prob:
+                    q_title = f"Live Coding: {prob['title']}"
+                    dsa_problem = {
+                        "id": prob["problem_id"],
+                        "problem_id": prob["problem_id"],
+                        "title": prob["title"],
+                        "difficulty": str(prob.get("difficulty", "medium")).title(),
+                        "description": prob.get("owned_prompt", ""),
+                        "constraints": prob.get("constraints", []),
+                        "examples": prob.get("examples", []),
+                        "starter_code": prob.get("starter_code", {}),
+                        "hints": list(q.get("hints") or []),
+                        "edge_cases": prob.get("edge_cases", []),
+                    }
+            except Exception:
+                dsa_problem = None
+
         q_card = QuestionCard(
             id=q["id"],
             section=sec_name,
-            title=q.get("title") or sec_name.replace("_", " ").title(),
+            title=q_title,
             question_text=q.get("prompt_text") or "Tell me about your approach.",
             expected_key_points=q.get("expected_answer_elements") or [],
             expected_answer_elements=q.get("expected_answer_elements") or [],
             common_errors=q.get("common_errors") or [],
             follow_up_rules=q.get("follow_up_rules") or [],
+            hints=list(q.get("hints") or []),
             max_follow_ups=int(q.get("maximum_follow_ups", 2)),
             time_limit_seconds=int(q.get("time_limit_seconds", 300)),
             source_confidence=q.get("source_confidence", "Generated"),
-            catalog_problem_id=q.get("catalog_problem_id"),
+            catalog_problem_id=cat_id,
             answer_key_visibility=q.get("answer_key_visibility", "hidden"),
+            dsa_problem=dsa_problem,
         )
         sections_by_name[sec_name].questions.append(q_card)
 
@@ -315,6 +341,8 @@ def _db_questions_to_plan(
         plan_id=(db_plan or {}).get("id") or f"plan_{uuid.uuid4().hex[:8]}",
         session_id=session_id,
         mode=mode,
+        role_title=db_sess.get("job_title") or "Software Engineer",
+        company_name=db_sess.get("company_name") or "Tech Corp",
         total_duration_minutes=duration,
         sections=[sections_by_name[name] for name in section_order],
         plan_version=(db_plan or {}).get("plan_version", "v1.0.0"),
@@ -336,6 +364,9 @@ def _hydrate_store_session(db_sess: Dict[str, Any], username: str) -> InterviewS
     db_plan = interview_db.get_plan(session_id, username)
     db_questions = interview_db.get_questions(session_id, username, include_evaluator_only=True)
     plan = _db_questions_to_plan(db_sess, db_plan, db_questions)
+    study_links = _collect_company_leetcode_links(session_id, username)
+    if study_links:
+        plan.metadata["company_leetcode_links"] = study_links
 
     db_turns = interview_db.list_turns(session_id, username)
     turn_states: List[TurnState] = []
@@ -473,6 +504,7 @@ def _persist_plan_and_questions(
                     "source_confidence": q.source_confidence,
                     "catalog_problem_id": cat_prob_id,
                     "answer_key_visibility": q.answer_key_visibility,
+                    "hints": list(q.hints or []),
                 }
             )
             order_idx += 1
@@ -501,9 +533,120 @@ def _ensure_turn_in_db(session_id: str, username: str, turn: TurnState) -> Dict[
             "transcript_confidence": turn.transcript_confidence if turn.transcript_confidence is not None else 1.0,
             "transcription_flagged_by_user": turn.low_confidence_flag,
             "candidate_code": turn.candidate_code,
+            "hints_given": list((turn.evaluation_notes or {}).get("hints_given") or []),
             "evaluation_status": "pending",
         },
     )
+
+
+def _collect_company_leetcode_links(
+    session_id: str,
+    username: str,
+    live: Optional[InterviewSession] = None,
+) -> List[Dict[str, Any]]:
+    """Collect active LeetCode study links from source_evidence and plan/session metadata."""
+    links: List[Dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    active_evidence_ids: set[str] = set()
+
+    try:
+        evidence_rows = interview_db.get_source_evidence(session_id, username)
+    except Exception:
+        evidence_rows = []
+
+    for ev in evidence_rows:
+        if ev.get("removal_status", "active") != "active":
+            continue
+        sid = ev.get("source_id") or ev.get("id")
+        if sid:
+            active_evidence_ids.add(str(sid))
+        url = str(ev.get("url") or "").strip()
+        provider = str(ev.get("provider") or "").lower()
+        source_type = str(ev.get("source_type") or "").lower()
+        if (
+            provider != "leetcode_discovery"
+            and source_type not in ("leetcode_problem_link", "leetcode_discuss_link")
+            and "leetcode.com/" not in url.lower()
+        ):
+            continue
+
+        slug_match = re.search(r"leetcode\.com/problems/([a-z0-9-]+)", url, re.IGNORECASE)
+        slug = slug_match.group(1).lower() if slug_match else None
+        dedup_key = (url or slug or str(ev.get("title") or "")).lower()
+        if not dedup_key or dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+
+        title = str(ev.get("title") or "LeetCode Practice Problem")
+        num_match = re.search(r"\b(\d{1,4})\b", title)
+        problem_number = int(num_match.group(1)) if num_match and slug else None
+        links.append(
+            {
+                "source_id": sid,
+                "problem_number": problem_number,
+                "title": title,
+                "slug": slug,
+                "url": url,
+                "difficulty": "Medium",
+                "topic": ev.get("interview_stage") or "Algorithms",
+                "reason": ev.get("short_excerpt")
+                or f"Company interview study link ({ev.get('company') or 'target company'})",
+                "confidence_label": ev.get("confidence_label", "Generated"),
+                "source_type": ev.get("source_type", "leetcode_problem_link"),
+                "source_basis": ev.get("provider", "leetcode_discovery"),
+                "surfaced_post_interview_only": True,
+            }
+        )
+
+    # Check if any source_ids were explicitly removed in DB so metadata copies cannot resurrect them
+    removed_source_ids: set[str] = set()
+    try:
+        conn = get_connection()
+        rem_rows = conn.execute(
+            "SELECT source_id FROM interview_source_evidence WHERE session_id = ? AND username = ? AND removal_status != 'active'",
+            (session_id, username),
+        ).fetchall()
+        removed_source_ids = {str(r["source_id"]) for r in rem_rows if r["source_id"]}
+    except Exception:
+        removed_source_ids = set()
+
+    meta_sources: List[Any] = []
+    if live is not None:
+        if live.plan and isinstance(live.plan.metadata, dict):
+            meta_sources.append(live.plan.metadata.get("company_leetcode_links"))
+            meta_sources.append(live.plan.metadata.get("company_leetcode_questions"))
+        if isinstance(live.metadata, dict):
+            meta_sources.append(live.metadata.get("company_leetcode_links"))
+            meta_sources.append(live.metadata.get("company_leetcode_questions"))
+
+    for src in meta_sources:
+        if not isinstance(src, list):
+            continue
+        for item in src:
+            if not isinstance(item, dict):
+                continue
+            item_sid = item.get("source_id")
+            if item_sid and str(item_sid) in removed_source_ids:
+                continue
+            url = str(item.get("url") or item.get("canonical_url") or item.get("leetcode_url") or "").strip()
+            slug = item.get("slug")
+            if not slug and url:
+                m = re.search(r"leetcode\.com/problems/([a-z0-9-]+)", url, re.IGNORECASE)
+                if m:
+                    slug = m.group(1).lower()
+            dedup_key = (url or str(slug or "") or str(item.get("title") or "")).lower()
+            if not dedup_key or dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+            entry = dict(item)
+            if url and "url" not in entry:
+                entry["url"] = url
+            if slug and "slug" not in entry:
+                entry["slug"] = slug
+            entry.setdefault("surfaced_post_interview_only", True)
+            links.append(entry)
+
+    return links
 
 
 def _serialize_session_response(
@@ -559,6 +702,11 @@ def _serialize_session_response(
             + (["model_degraded"] if live.is_degraded else [])
         )
     )
+    company_leetcode_links = _collect_company_leetcode_links(session_id, username, live)
+    if plan_dict is not None:
+        plan_dict["company_leetcode_links"] = company_leetcode_links
+        if isinstance(plan_dict.get("metadata"), dict) and company_leetcode_links:
+            plan_dict["metadata"]["company_leetcode_links"] = company_leetcode_links
 
     return {
         "id": session_id,
@@ -594,6 +742,8 @@ def _serialize_session_response(
         "current_turn": current_turn_out,
         "turns": turns_out,
         "plan": plan_dict,
+        "company_leetcode_links": company_leetcode_links,
+        "company_leetcode_questions": company_leetcode_links,
         "timing": timing,
         "progress": progress,
         "token_budget_used": db_sess.get("token_budget_used", 0),
@@ -712,46 +862,114 @@ def _normalize_create_payload(raw: Dict[str, Any]) -> tuple[CreateInterviewReque
 
 # ── Background Prep Enhancement & Evaluation Helpers ──────────────────────────
 
-def _enrich_plan_from_dsa_catalog(plan: InterviewPlan, difficulty: str) -> None:
-    """Optionally enrich coding questions with verified problems from `interview_dsa_catalog`."""
+def _build_catalog_problem_hints(prob: Dict[str, Any]) -> List[str]:
+    """Build 3 progressive hints tailored to a selected catalog DSA problem."""
+    topic = str(prob.get("topic") or "core data structures")
+    subtopics = [str(s) for s in (prob.get("subtopics") or []) if s][:2]
+    comp_targets = prob.get("complexity_targets") or {}
+    edge_cases = [str(e) for e in (prob.get("edge_cases") or []) if e][:2]
+
+    hint_1 = (
+        f"Start by identifying how {topic}"
+        + (f" ({', '.join(subtopics)})" if subtopics else "")
+        + " helps avoid redundant work."
+    )
+    if isinstance(comp_targets, dict) and (comp_targets.get("time") or comp_targets.get("space")):
+        hint_2 = (
+            f"Structure your algorithm to target {comp_targets.get('time', 'optimal')} time "
+            f"and {comp_targets.get('space', 'minimal')} auxiliary space."
+        )
+    else:
+        hint_2 = f"Trace a small concrete example and map out the key invariants for {topic}."
+    if edge_cases:
+        hint_3 = f"Verify boundary behavior and edge cases: {'; '.join(edge_cases)}."
+    else:
+        hint_3 = "Walk through empty, single-element, and boundary inputs before finalizing."
+    return [hint_1, hint_2, hint_3]
+
+
+def _enrich_plan_from_dsa_catalog(
+    plan: InterviewPlan,
+    difficulty: str,
+    *,
+    username: Optional[str] = None,
+    role_title: Optional[str] = None,
+    competencies: Optional[List[str]] = None,
+    company_pattern_tags: Optional[List[str]] = None,
+    exclude_ids: Optional[Iterable[str]] = None,
+) -> None:
+    """Enrich coding questions with context-matched, non-repetitive problems from `interview_dsa_catalog`."""
     try:
-        from interview_dsa_catalog import seed_dsa_catalog
-        seed_dsa_catalog()
+        import interview_dsa_catalog
+        interview_dsa_catalog.seed_dsa_catalog()
     except Exception:
         pass
 
     try:
-        diff_map = {"easy": "easy", "realistic": "medium", "stretch": "hard"}
-        target_diff = diff_map.get(difficulty, "medium")
-        catalog_items = interview_db.list_catalog_problems(difficulty=target_diff, limit=5)
-        if not catalog_items:
-            catalog_items = interview_db.list_catalog_problems(limit=5)
-        if not catalog_items:
+        import interview_dsa_catalog
+
+        excluded: set[str] = {str(x).strip() for x in (exclude_ids or []) if str(x).strip()}
+        if username:
+            try:
+                excluded.update(interview_db.get_user_attempted_catalog_ids(username))
+            except Exception as exc:
+                log.debug("Could not load prior catalog IDs for %s: %s", username, exc)
+
+        eff_role = role_title or plan.role_title or "Software Engineer"
+        eff_competencies = list(competencies or [])
+        if not eff_competencies and plan.competency_matrix:
+            eff_competencies = [c.name for c in plan.competency_matrix if getattr(c, "name", None)]
+        eff_company_tags = list(company_pattern_tags or [])
+        if not eff_company_tags and plan.company_name and plan.company_name not in ("Tech Corp", "Target Company"):
+            eff_company_tags = [plan.company_name]
+
+        selected_prob = interview_dsa_catalog.get_problem_for_interview(
+            difficulty=difficulty,
+            role_title=eff_role,
+            competencies=eff_competencies or None,
+            company_pattern_tags=eff_company_tags or None,
+            exclude_ids=excluded or None,
+            include_hidden_tests=False,
+        )
+        if not selected_prob:
             return
 
-        prob_summary = catalog_items[0]
-        full_prob = interview_db.get_catalog_problem(prob_summary["problem_id"], include_hidden_tests=True)
-        if not full_prob:
-            return
+        # Defensively strip any hidden tests or solution keys before attaching to plan/session
+        safe_prob = copy.deepcopy(selected_prob)
+        for secret_key in (
+            "hidden_tests",
+            "hidden_tests_json",
+            "solution_outline",
+            "solution_code",
+            "reference_solution",
+        ):
+            safe_prob.pop(secret_key, None)
+
+        prob_hints = (
+            list(safe_prob["hints"])
+            if isinstance(safe_prob.get("hints"), list) and safe_prob["hints"]
+            else _build_catalog_problem_hints(safe_prob)
+        )
 
         for sec in plan.sections:
             if sec.name == InterviewState.CODING_OR_CASE.value and sec.questions:
                 q = sec.questions[0]
                 if q.dsa_problem is not None:
-                    q.catalog_problem_id = full_prob["problem_id"]
-                    q.title = f"Live Coding: {full_prob['title']}"
-                    q.question_text = full_prob.get("owned_prompt") or q.question_text
+                    q.catalog_problem_id = safe_prob["problem_id"]
+                    q.title = f"Live Coding: {safe_prob['title']}"
+                    q.question_text = safe_prob.get("owned_prompt") or q.question_text
+                    q.hints = prob_hints
                     q.dsa_problem = {
-                        "id": full_prob["problem_id"],
-                        "problem_id": full_prob["problem_id"],
-                        "title": full_prob["title"],
-                        "difficulty": full_prob.get("difficulty", "medium").title(),
-                        "description": full_prob.get("owned_prompt", ""),
-                        "constraints": full_prob.get("constraints", []),
-                        "examples": full_prob.get("examples", []),
-                        "starter_code": full_prob.get("starter_code", {}),
-                        "hints": q.hints,
-                        "edge_cases": full_prob.get("edge_cases", []),
+                        "id": safe_prob["problem_id"],
+                        "problem_id": safe_prob["problem_id"],
+                        "title": safe_prob["title"],
+                        "difficulty": str(safe_prob.get("difficulty", "medium")).title(),
+                        "description": safe_prob.get("owned_prompt", ""),
+                        "constraints": safe_prob.get("constraints", []),
+                        "examples": safe_prob.get("examples", []),
+                        "starter_code": safe_prob.get("starter_code", {}),
+                        "hints": prob_hints,
+                        "edge_cases": safe_prob.get("edge_cases", []),
                     }
                     break
     except Exception as exc:
@@ -981,24 +1199,38 @@ def _build_report_from_session(
         company_name=live.company_name,
     )
 
-    # Enrich LeetCode links with catalog source links if available
+    # Enrich LeetCode links with catalog source links + active source_evidence study links
     leetcode_links = [lc.model_dump() for lc in report.leetcode_recommendations]
+    seen_lc_urls = {str(lc.get("url") or "").strip().lower() for lc in leetcode_links if lc.get("url")}
     for q in db_questions:
         cat_id = q.get("catalog_problem_id")
         if cat_id:
             prob = interview_db.get_catalog_problem(cat_id, include_hidden_tests=False)
             if prob and prob.get("source_links"):
                 for sl in prob["source_links"]:
+                    sl_url = str(sl.get("canonical_url") or "").strip()
+                    if sl_url and sl_url.lower() in seen_lc_urls:
+                        continue
+                    if sl_url:
+                        seen_lc_urls.add(sl_url.lower())
                     leetcode_links.append(
                         {
                             "title": prob.get("title", "Practice Problem"),
-                            "url": sl.get("canonical_url", ""),
+                            "url": sl_url,
                             "difficulty": sl.get("difficulty", "Medium").title(),
                             "topic": prob.get("topic", "Algorithms"),
                             "reason": sl.get("attribution_label", "Related verified practice problem"),
                             "surfaced_post_interview_only": True,
                         }
                     )
+
+    for sl_item in _collect_company_leetcode_links(session_id, username, live):
+        sl_url = str(sl_item.get("url") or "").strip()
+        if sl_url and sl_url.lower() in seen_lc_urls:
+            continue
+        if sl_url:
+            seen_lc_urls.add(sl_url.lower())
+        leetcode_links.append(sl_item)
 
     source_evidence = interview_db.get_source_evidence(session_id, username)
     source_summary = [report.company_pattern.model_dump()]
@@ -1187,7 +1419,14 @@ async def create_interview_endpoint(
         candidate_skills=context.candidate.resume_skills or None,
     )
     plan.total_duration_minutes = req.duration_minutes
-    _enrich_plan_from_dsa_catalog(plan, req.difficulty)
+    _enrich_plan_from_dsa_catalog(
+        plan,
+        req.difficulty,
+        username=username,
+        role_title=context.job.title,
+        competencies=context.job.skills or context.candidate.resume_skills or None,
+        company_pattern_tags=[context.job.company_name] if context.job.company_name else None,
+    )
     _persist_plan_and_questions(session_id, username, plan, req.difficulty)
 
     # 4. Initialize live session in store
@@ -1408,10 +1647,13 @@ async def get_calibration_dashboard_endpoint(
         prompt_version=prompt_version,
         evaluator_version=evaluator_version,
     )
-    review_count = int(dashboard.get("review_count", 0))
-    mae = float(dashboard.get("mean_absolute_error", 0.0))
-    mae_thresh = float(dashboard.get("mae_alert_threshold", 0.5))
-    if review_count > 0 and mae > mae_thresh:
+    review_count = int(dashboard.get("review_count") or 0)
+    mae_raw = dashboard.get("mean_absolute_error")
+    mae = float(mae_raw) if mae_raw is not None else None
+    mae_thresh = float(dashboard.get("mae_alert_threshold") or 0.5)
+    if dashboard.get("calibration_status"):
+        cal_status = str(dashboard["calibration_status"])
+    elif review_count > 0 and mae is not None and mae > mae_thresh:
         cal_status = "drift_alert"
     elif dashboard.get("sample_size_sufficient"):
         cal_status = "calibrated"
@@ -1421,7 +1663,7 @@ async def get_calibration_dashboard_endpoint(
     return {
         **dashboard,
         "total_reviews": review_count,
-        "within_half_point_rate": dashboard.get("exact_within_0_5_rate", 0.0),
+        "within_half_point_rate": dashboard.get("exact_within_0_5_rate"),
         "calibration_status": cal_status,
     }
 
@@ -1772,7 +2014,7 @@ async def submit_answer_endpoint(
         hint_text, live = interview_orchestrator.request_hint(session_id)
         db_turn = interview_db.get_turn(current_turn.turn_id, session_id, username) or {}
         hints_list = list(db_turn.get("hints_given") or [])
-        if hint_text:
+        if hint_text and hint_text not in hints_list:
             hints_list.append(hint_text)
         updated_db_turn = interview_db.update_turn(
             turn_id=current_turn.turn_id,
@@ -2186,7 +2428,13 @@ async def hint_question_endpoint(
     db_sess = _require_owned_db_session(session_id, username)
     live = _hydrate_store_session(db_sess, username)
 
-    if live.state in _TERMINAL_STATES or not live.current_turn:
+    if live.state in _TERMINAL_STATES:
+        raise HTTPException(status_code=409, detail=f"Session is already in terminal state '{live.state}'.")
+    if live.state == InterviewState.PAUSED.value:
+        raise HTTPException(status_code=409, detail="Session is paused; resume before requesting hints.")
+    if live.state in (InterviewState.CREATED.value, InterviewState.RESEARCHING.value, InterviewState.READY.value):
+        raise HTTPException(status_code=409, detail="Interview has not started yet; call /start first.")
+    if not live.current_turn:
         raise HTTPException(status_code=409, detail="No active question available for hints.")
 
     try:
@@ -2194,9 +2442,10 @@ async def hint_question_endpoint(
     except OrchestratorError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    _ensure_turn_in_db(session_id, username, live.current_turn)
     db_turn = interview_db.get_turn(live.current_turn.turn_id, session_id, username) or {}
     hints_list = list(db_turn.get("hints_given") or [])
-    if hint_text:
+    if hint_text and hint_text not in hints_list:
         hints_list.append(hint_text)
     updated_turn = interview_db.update_turn(
         turn_id=live.current_turn.turn_id,
@@ -2560,6 +2809,24 @@ async def get_interview_report_endpoint(
     ]
     report["sources"] = active_evidence
     report["source_summary"] = base_summary + active_evidence
+    company_links = _collect_company_leetcode_links(session_id, username, live)
+    report["company_leetcode_links"] = company_links
+    report["company_leetcode_questions"] = company_links
+
+    active_source_ids = {s.get("source_id") for s in active_evidence if s.get("source_id")}
+    existing_lc = [
+        lc for lc in (report.get("leetcode_practice_links") or [])
+        if isinstance(lc, dict) and (not lc.get("source_id") or lc.get("source_id") in active_source_ids)
+    ]
+    seen_urls = {str(lc.get("url") or "").strip().lower() for lc in existing_lc if lc.get("url")}
+    for cl in company_links:
+        cl_url = str(cl.get("url") or "").strip()
+        if cl_url and cl_url.lower() in seen_urls:
+            continue
+        if cl_url:
+            seen_urls.add(cl_url.lower())
+        existing_lc.append(cl)
+    report["leetcode_practice_links"] = existing_lc
     report["attempt_comparisons"] = build_attempt_comparison(session_id, username)
     return report
 
@@ -2818,37 +3085,23 @@ async def _handle_speech_websocket(
 ) -> None:
     """Shared WebSocket handler for `/{session_id}/live` and `/{session_id}/speech/ws`."""
     raw_token = _extract_ws_token(websocket, token)
-    if not raw_token:
-        await websocket.close(code=4401, reason="Authentication token required.")
+    if not raw_token or not raw_token.startswith("spt_"):
+        await websocket.close(code=4401, reason="Ephemeral speech token (spt_...) required.")
         return
 
-    username = ""
-    if raw_token.startswith("spt_"):
-        consumed = consume_ephemeral_speech_token(raw_token, session_id)
-        if not consumed:
-            await websocket.close(code=4401, reason="Invalid, expired, or already used speech token.")
-            return
-        username = str(consumed.get("username") or "")
-        if not username or not interview_db.get_session(session_id, username):
-            await websocket.close(code=4403, reason="Session access denied.")
-            return
-    else:
-        jwt_payload = decode_access_token(raw_token)
-        if not jwt_payload or not jwt_payload.get("sub"):
-            await websocket.close(code=4401, reason="Invalid authentication token.")
-            return
-        user = get_user_by_username(jwt_payload["sub"])
-        if not user:
-            await websocket.close(code=4401, reason="User not found.")
-            return
-        username = user["username"]
-        if not interview_db.get_session(session_id, username):
-            await websocket.close(code=4403, reason="Session access denied.")
-            return
+    consumed = consume_ephemeral_speech_token(raw_token, session_id)
+    if not consumed:
+        await websocket.close(code=4401, reason="Invalid, expired, or already used speech token.")
+        return
 
-    db_sess = interview_db.get_session(session_id, username)
+    username = str(consumed.get("username") or "")
+    db_sess = interview_db.get_session(session_id, username) if username else None
     if not db_sess:
         await websocket.close(code=4403, reason="Session access denied.")
+        return
+
+    if not has_active_mic_consent(session_id, username):
+        await websocket.close(code=4403, reason="Microphone consent is missing or has been revoked.")
         return
 
     await websocket.accept()
@@ -2903,6 +3156,22 @@ async def _handle_speech_websocket(
             }
         )
 
+    async def _require_ws_mic_consent() -> bool:
+        nonlocal audio_byte_count
+        if has_active_mic_consent(session_id, username):
+            return True
+        audio_byte_count = 0
+        await websocket.send_json(
+            {
+                "type": "error",
+                "code": "consent_revoked",
+                "message": "Microphone consent has been revoked.",
+                "recoverable": False,
+            }
+        )
+        await websocket.close(code=4403, reason="Microphone consent has been revoked.")
+        return False
+
     try:
         while True:
             message = await websocket.receive()
@@ -2910,6 +3179,8 @@ async def _handle_speech_websocket(
                 break
 
             if message.get("bytes") is not None:
+                if not await _require_ws_mic_consent():
+                    break
                 audio_byte_count += len(message["bytes"])
                 continue
 
@@ -2948,6 +3219,8 @@ async def _handle_speech_websocket(
                 await websocket.send_json({"type": "pong", "timestamp": time.time()})
 
             elif msg_type in ("audio.start", "mic.start"):
+                if not await _require_ws_mic_consent():
+                    break
                 audio_byte_count = 0
                 await websocket.send_json(
                     {
@@ -2971,6 +3244,8 @@ async def _handle_speech_websocket(
                 audio_byte_count = 0
 
             elif msg_type in ("transcript.partial", "transcript.final"):
+                if not await _require_ws_mic_consent():
+                    break
                 is_final = (msg_type == "transcript.final") or bool(frame.get("is_final", False))
                 raw_text = str(frame.get("text") or frame.get("raw_text") or "")
                 try:

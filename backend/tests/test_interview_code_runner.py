@@ -371,6 +371,91 @@ function climbStairs(n: number): number {
     assert ts_res["hidden_passed"] == 5
 
 
+def test_javascript_and_typescript_v8_rlimit_and_restricted_sandbox():
+    import json
+    import resource
+    import subprocess
+    import sys
+
+    _, host_as_hard = resource.getrlimit(resource.RLIMIT_AS)
+    _, host_data_hard = resource.getrlimit(resource.RLIMIT_DATA)
+
+    for lang, expected_min_as in (
+        ("javascript", 4 * 1024 * 1024 * 1024),
+        ("typescript", 12 * 1024 * 1024 * 1024),
+    ):
+        preexec = code_runner._make_preexec_limits(
+            cpu_seconds=3,
+            memory_mb=256,
+            language=lang,
+            is_compile=False,
+        )
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import json, resource; print(json.dumps({'as': resource.getrlimit(resource.RLIMIT_AS), 'data': resource.getrlimit(resource.RLIMIT_DATA)}))",
+            ],
+            capture_output=True,
+            text=True,
+            preexec_fn=preexec,
+            timeout=5.0,
+        )
+        assert proc.returncode == 0, proc.stderr
+        limits = json.loads(proc.stdout.strip())
+        expected_as = (
+            expected_min_as
+            if host_as_hard == resource.RLIM_INFINITY
+            else min(expected_min_as, host_as_hard)
+        )
+        assert limits["as"][0] == expected_as
+        assert limits["as"][1] == expected_as
+        assert limits["data"] == [host_data_hard, host_data_hard]
+
+    runtimes = code_runner.get_available_runtimes()
+    if not runtimes["javascript"]:
+        pytest.skip("node runtime unavailable")
+
+    js_res = code_runner.run_code(
+        problem_id="custom_v8_js_exec",
+        language="javascript",
+        source_code=(
+            "const fs = require('fs');\n"
+            "const raw = fs.readFileSync(0, 'utf8').trim();\n"
+            "const hasFlag = process.execArgv.includes('--max-old-space-size=256') || "
+            "(process.env.NODE_OPTIONS || '').includes('--max-old-space-size=256');\n"
+            "console.log(hasFlag ? String(Number(raw) * 2) : 'MISSING_FLAG');\n"
+        ),
+        is_submission=False,
+        custom_tests=[{"id": "js_stdin", "stdin": "21\n", "expected_stdout": "42"}],
+        sandbox_backend="restricted",
+    )
+    assert js_res["sandbox_backend"] == "restricted"
+    assert js_res["compile_ok"] is True, js_res["compile_output"]
+    assert js_res["visible_passed"] == 1, js_res["stderr"]
+    assert "CodeRange" not in js_res["stderr"]
+    assert "MemoryChunk" not in js_res["stderr"]
+
+    ts_res = code_runner.run_code(
+        problem_id="custom_v8_ts_exec",
+        language="typescript",
+        source_code=(
+            "import * as fs from 'fs';\n"
+            "const raw: string = fs.readFileSync(0, 'utf8').trim();\n"
+            "const val: number = Number(raw) + 8;\n"
+            "console.log(String(val));\n"
+        ),
+        is_submission=False,
+        custom_tests=[{"id": "ts_stdin", "stdin": "34\n", "expected_stdout": "42"}],
+        sandbox_backend="restricted",
+    )
+    assert ts_res["sandbox_backend"] == "restricted"
+    assert ts_res["compile_ok"] is True, ts_res["compile_output"]
+    assert ts_res["visible_passed"] == 1, ts_res["stderr"]
+    assert "CodeRange" not in ts_res["stderr"]
+    assert "MemoryChunk" not in ts_res["stderr"]
+
+
 def test_compiled_languages_cpp_java_go():
     runtimes = code_runner.get_available_runtimes()
 

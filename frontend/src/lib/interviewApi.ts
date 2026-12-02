@@ -39,6 +39,7 @@ import type {
   DSAProblem,
   DSAProblemExample,
   DSATestCase,
+  HintResponse,
   HumanReviewPayload,
   HumanReviewResponse,
   InterviewDifficulty,
@@ -59,7 +60,6 @@ import type {
   PrepEvent,
   PriorityCompetencyItem,
   ProgrammingLanguage,
-  QuestionHintResponse,
   ReadinessBand,
   ReplayTurnPayload,
   ReplayTurnRequest,
@@ -523,6 +523,7 @@ export function normalizeInterviewTurn(raw: unknown, index = 0): InterviewTurn |
           : confidence !== undefined && confidence < 0.55,
     follow_up_count: asNumber(raw.follow_up_count, followUps.length),
     hint_level: asNumber(raw.hint_level, hintsGiven.length),
+    hints_given: hintsGiven.length > 0 ? hintsGiven : undefined,
     started_at: parseTimestampSeconds(raw.started_at),
     ended_at:
       raw.ended_at !== undefined && raw.ended_at !== null
@@ -600,6 +601,7 @@ export function normalizeCompanyLeetCodeQuestions(
       topic: asString(item.topic, 'Algorithms'),
       role_relevance: asOptionalString(item.role_relevance),
       source_basis: asOptionalString(item.source_basis),
+      verified_via: asOptionalString(item.verified_via),
     };
   });
 }
@@ -948,15 +950,18 @@ function buildSubmitAnswerRequest(
   };
 }
 
-function buildCodeRunRequest(
+export function buildCodeRunRequest(
   payload: CodeRunPayload,
   isSubmission: boolean
 ): CodeRunRequest {
   let customTests: Array<Record<string, unknown>> | null = null;
   if (payload.custom_tests) {
-    const visibleCustom = payload.custom_tests.filter(
-      (tc) => !asBoolean(tc.is_hidden, false)
-    );
+    const visibleCustom = payload.custom_tests
+      .filter((tc) => !asBoolean(tc.is_hidden, false) && !asBoolean(tc.hidden, false))
+      .map((tc) => ({
+        ...tc,
+        is_hidden: false,
+      }));
     customTests = visibleCustom.length > 0 ? visibleCustom : null;
   } else if (payload.custom_input) {
     customTests = [{ input: payload.custom_input, expected_output: '', is_hidden: false }];
@@ -1377,7 +1382,7 @@ export async function requestClarification(
  */
 export async function requestQuestionHint(
   sessionId: string
-): Promise<QuestionHintResponse> {
+): Promise<HintResponse> {
   const response = await fetch(
     `${INTERVIEW_BASE}/${encodeURIComponent(sessionId)}/hint`,
     {
@@ -1395,11 +1400,22 @@ export async function requestQuestionHint(
   const rec = isRecord(raw) ? raw : {};
   const hint = asString(rec.hint ?? rec.hint_text);
   const hintText = asString(rec.hint_text ?? rec.hint, hint);
+  const turn = rec.turn ? normalizeInterviewTurn(rec.turn) : null;
+  const rawHintsGiven = asStringArray(rec.hints_given);
+  const hintsGiven =
+    rawHintsGiven.length > 0
+      ? rawHintsGiven
+      : turn?.hints_given && turn.hints_given.length > 0
+        ? turn.hints_given
+        : hintText
+          ? [hintText]
+          : [];
   return {
     hint,
     hint_text: hintText,
-    hint_level: asNumber(rec.hint_level, 1),
-    turn: rec.turn ? normalizeInterviewTurn(rec.turn) : null,
+    hint_level: asNumber(rec.hint_level, hintsGiven.length || 1),
+    hints_given: hintsGiven,
+    turn,
     session: isRecord(rec.session) ? normalizeInterviewSession(rec.session) : undefined,
   };
 }
@@ -1727,7 +1743,13 @@ export async function fetchSpeechToken(
   }
   const raw = (await response.json()) as unknown;
   const rec = isRecord(raw) ? raw : {};
-  const token = asString(rec.token);
+  const token = asString(rec.token).trim();
+  if (!token.startsWith('spt_') || token.length <= 4) {
+    throw new InterviewApiError(
+      'Server did not return a valid ephemeral spt_ speech token.',
+      502
+    );
+  }
   const defaultWsUrl = `${BACKEND_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')}/api/v1/interviews/${encodeURIComponent(sessionId)}/live`;
   return {
     token,
@@ -1935,12 +1957,20 @@ function normalizeCohortBenchmark(raw: unknown): CohortBenchmark | null {
   if (isRecord(raw.cohorts)) {
     for (const [key, val] of Object.entries(raw.cohorts)) {
       if (!isRecord(val)) continue;
-      const sampleSize = asNumber(val.sample_size ?? val.count, 0);
       const threshold = asNumber(val.sample_size_threshold, 20);
+      const rawSampleSize = asOptionalNumber(val.sample_size ?? val.count);
       const sufficient =
         typeof val.sample_size_sufficient === 'boolean'
           ? val.sample_size_sufficient
-          : sampleSize >= threshold;
+          : (rawSampleSize ?? 0) >= threshold;
+      const sampleSize =
+        !sufficient && (val.sample_size === null || val.sample_size === undefined)
+          ? null
+          : rawSampleSize ?? (sufficient ? 0 : null);
+      const count =
+        !sufficient && (val.count === null || val.count === undefined)
+          ? null
+          : asOptionalNumber(val.count ?? val.sample_size) ?? sampleSize;
       const dist: Record<string, number> = {};
       if (isRecord(val.readiness_band_distribution)) {
         for (const [bKey, bVal] of Object.entries(val.readiness_band_distribution)) {
@@ -1952,7 +1982,8 @@ function normalizeCohortBenchmark(raw: unknown): CohortBenchmark | null {
       cohorts[key] = {
         cohort: asString(val.cohort, key),
         sample_size: sampleSize,
-        count: asNumber(val.count ?? val.sample_size, sampleSize),
+        count,
+        sample_size_bucket: asOptionalString(val.sample_size_bucket),
         sample_size_threshold: threshold,
         sample_size_sufficient: sufficient,
         comparative_claims_allowed:
@@ -1961,11 +1992,11 @@ function normalizeCohortBenchmark(raw: unknown): CohortBenchmark | null {
             : sufficient,
         disclaimer:
           val.disclaimer === null ? null : asOptionalString(val.disclaimer) ?? null,
-        readiness_band_distribution: dist,
+        readiness_band_distribution: sufficient ? dist : {},
         mean_overall_score:
-          val.mean_overall_score === null
-            ? null
-            : asOptionalNumber(val.mean_overall_score) ?? null,
+          sufficient && val.mean_overall_score !== null
+            ? asOptionalNumber(val.mean_overall_score) ?? null
+            : null,
         median_overall_score:
           sufficient && val.median_overall_score !== null
             ? asOptionalNumber(val.median_overall_score) ?? null
@@ -1986,16 +2017,30 @@ function normalizeCohortBenchmark(raw: unknown): CohortBenchmark | null {
     }
   }
 
-  const totalConsented = asNumber(raw.total_consented_sessions, 0);
   const threshold = asNumber(raw.sample_size_threshold, 20);
+  const rawTotalConsented = asOptionalNumber(raw.total_consented_sessions);
   const sufficient =
     typeof raw.sample_size_sufficient === 'boolean'
       ? raw.sample_size_sufficient
-      : totalConsented >= threshold;
+      : (rawTotalConsented ?? 0) >= threshold;
+  const totalConsented =
+    !sufficient && (raw.total_consented_sessions === null || raw.total_consented_sessions === undefined)
+      ? null
+      : rawTotalConsented ?? (sufficient ? 0 : null);
+
+  const topDist: Record<string, number> | undefined = isRecord(raw.readiness_band_distribution)
+    ? Object.fromEntries(
+        Object.entries(raw.readiness_band_distribution).filter(
+          (entry): entry is [string, number] =>
+            typeof entry[1] === 'number' && Number.isFinite(entry[1])
+        )
+      )
+    : undefined;
 
   return {
     cohort_by: asString(raw.cohort_by, 'interview_mode'),
     total_consented_sessions: totalConsented,
+    sample_size_bucket: asOptionalString(raw.sample_size_bucket),
     excluded_opt_out_users_count: asNumber(raw.excluded_opt_out_users_count, 0),
     sample_size_threshold: threshold,
     sample_size_sufficient: sufficient,
@@ -2009,6 +2054,37 @@ function normalizeCohortBenchmark(raw: unknown): CohortBenchmark | null {
         : sufficient,
     disclaimer:
       raw.disclaimer === null ? null : asOptionalString(raw.disclaimer) ?? null,
+    mean_overall_score:
+      sufficient && raw.mean_overall_score !== undefined && raw.mean_overall_score !== null
+        ? asOptionalNumber(raw.mean_overall_score) ?? null
+        : raw.mean_overall_score === null
+          ? null
+          : undefined,
+    median_overall_score:
+      sufficient && raw.median_overall_score !== undefined && raw.median_overall_score !== null
+        ? asOptionalNumber(raw.median_overall_score) ?? null
+        : raw.median_overall_score === null
+          ? null
+          : undefined,
+    p25_score:
+      sufficient && raw.p25_score !== undefined && raw.p25_score !== null
+        ? asOptionalNumber(raw.p25_score) ?? null
+        : raw.p25_score === null
+          ? null
+          : undefined,
+    p75_score:
+      sufficient && raw.p75_score !== undefined && raw.p75_score !== null
+        ? asOptionalNumber(raw.p75_score) ?? null
+        : raw.p75_score === null
+          ? null
+          : undefined,
+    readiness_band_distribution: sufficient ? topDist : raw.readiness_band_distribution !== undefined ? {} : undefined,
+    comparative_summary:
+      sufficient && raw.comparative_summary !== undefined && raw.comparative_summary !== null
+        ? asOptionalString(raw.comparative_summary) ?? null
+        : raw.comparative_summary === null
+          ? null
+          : undefined,
     cohorts,
   };
 }

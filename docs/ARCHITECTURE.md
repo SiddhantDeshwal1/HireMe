@@ -52,13 +52,14 @@ HireMe is a job aggregator with direct employer adapters and curated ATS boards.
 
 ```
 HireMe/
+├── .env.example                    # Full environment variable template (auth, NIM, sandbox, speech, Reddit)
 ├── RULES.md                        # Project engineering rules and doc standards
 ├── PROGRESS.md                     # Roadmap, phase tracking & milestones
 ├── README.md                       # Repository overview and setup guide
 ├── start.sh                        # Unified dev starter script
 │
 ├── frontend/                       # Next.js 16 App Router (React 19)
-│   ├── Dockerfile                  # Production multi-stage frontend container
+│   ├── Dockerfile                  # Production multi-stage frontend container (NEXT_PUBLIC_BACKEND_URL build arg)
 │   └── src/
 │       ├── app/
 │       │   ├── page.tsx            # Landing page
@@ -66,8 +67,8 @@ HireMe/
 │       │   ├── dashboard/page.tsx  # Query-preserving redirect to /explore
 │       │   ├── admin/page.tsx      # Scraper telemetry & crawler control
 │       │   ├── history/page.tsx    # Application tracking, evidence & mock interview launch
-│       │   ├── career/page.tsx     # Account-owned confirmed career facts
-│       │   ├── resumes/page.tsx    # Reviewed resume versions & PDF/DOCX export
+│       │   ├── research/page.tsx   # Job-scoped & general company/salary research UI
+│       │   ├── resumes/page.tsx    # Reviewed resume versions, analyzer & PDF/DOCX export
 │       │   ├── alerts/page.tsx     # Saved search criteria & verified alert channels
 │       │   ├── interviews/
 │       │   │   ├── page.tsx        # AI Interview Hub, history & longitudinal analytics
@@ -76,38 +77,60 @@ HireMe/
 │       │   │   └── [id]/
 │       │   │       ├── page.tsx    # Live interview room, dialogue, hints & DSA IDE
 │       │   │       └── report/page.tsx # 0–4 coaching report, 7-day plan & question replay
-│       │   ├── profile/page.tsx    # Profile details, links, resume upload
+│       │   ├── profile/page.tsx    # Profile details, confirmed career facts, links, resume upload
 │       │   ├── onboarding/page.tsx # Candidate preference survey
-│       │   ├── saved-roles/page.tsx# Bookmarked jobs (/saved redirects here)
+│       │   ├── saved/page.tsx      # Redirects to /saved-roles
+│       │   ├── saved-roles/page.tsx# Bookmarked jobs
 │       │   └── jobs/[id]/page.tsx  # Dedicated job view & mock interview launch
-│       ├── components/             # Reusable UI, explore, layout & interview components
+│       ├── components/             # Reusable UI, auth, dashboard, layout, explore & interview components
+│       │   ├── auth/LoginModal.tsx # Sign-in & registration modal
 │       │   ├── chat/
 │       │   │   ├── ChatWidget.tsx  # Floating circular Copilot button & drawer UI
 │       │   │   └── ChatMarkdown.tsx# XSS-safe streaming Markdown renderer
 │       │   ├── explore/
 │       │   │   └── jobNavigation.test.mjs # Frontend navigation & return-URL unit tests
-│       │   └── interview/
-│       │       ├── PrepWindowPanel.tsx           # 2-min prep window & SSE log panel
-│       │       └── InterviewCodingWorkspace.tsx  # Multi-language DSA editor & test runner
-│       ├── context/                # PreferencesContext, Auth & ChatContext
+│       │   ├── interview/
+│       │   │   ├── PrepWindowPanel.tsx           # 2-min prep window & SSE log panel
+│       │   │   └── InterviewCodingWorkspace.tsx  # Multi-language DSA editor & test runner
+│       │   └── resumes/
+│       │       └── ResumeAnalyzerChat.tsx        # Interactive resume analyzer & tailoring assistant
+│       ├── context/                # PreferencesContext & ChatContext
 │       │   └── ChatContext.tsx     # Global Copilot state, SSE stream & active job context
-│       ├── lib/                    # api.ts, auth.ts, auth.test.mjs, interviewApi.ts, interviewSpeech.ts, interviews.ts, matchScore.ts
+│       ├── lib/                    # alerts.ts, api.ts, auth.ts, auth.test.mjs, career.ts, companyLogo.ts, currency.ts, deduplication.ts, experience.ts, interviewApi.ts, interviewSpeech.ts, interviews.ts, matchScore.ts, research.ts, resumes.ts, skills.ts, utils.ts
 │       └── types/                  # job.ts, interview.ts (strict TypeScript contracts)
 │
 ├── backend/                        # FastAPI REST API & Ingestion Engine
-│   ├── main.py                     # API router mounts (jobs, career, history, interview, research, resumes, saved_searches)
+│   ├── main.py                     # API router mounts (career, history, interview, research, resume_preparation, resume_studio, saved_searches) & /logos static mount
 │   ├── auth.py                     # JWT token issuance, bcrypt hashing & auth dependencies
+│   ├── bootstrap_admin.py          # Explicit CLI admin bootstrap (HIREME_BOOTSTRAP_ADMIN_*)
 │   ├── database.py                 # SQLite WAL schema, indexing & dedup
-│   ├── worker.py                   # Background scraper daemon & telemetry
+│   ├── applications.py             # Account-scoped application tracking helpers
+│   ├── career.py                   # Account-owned confirmed career facts store
+│   ├── career_api.py               # /api/v1/career/* router
+│   ├── history_api.py              # /api/v1/history/* observed listing history router
+│   ├── job_history.py              # Job observation & history event persistence
+│   ├── job_categorizer.py          # Deterministic role/domain categorization
+│   ├── skill_extractor.py          # Normalized skill extraction from job descriptions
+│   ├── enrich_db_skills.py         # Backfill skill extraction script
+│   ├── matching_engine.py          # Candidate-to-job match score computation
+│   ├── source_registry.py          # Curated source board registry & crawl intervals
+│   ├── logo_pipeline.py            # ATS & brand logo fetcher/cacher (/logos)
+│   ├── worker.py                   # Background scraper daemon, verifier, logo sync & retention purge
 │   ├── filters.py                  # Cursor-based pagination & query filtering
 │   ├── cache.py                    # Dual-mode query cache (Redis & In-Memory TTL)
-│   ├── notifications.py            # Discord/Telegram/Email webhook alert dispatcher
+│   ├── notifications.py            # Verified email/Telegram alert dispatcher & delivery log
+│   ├── research.py                 # Brave search & optional AI evidence organizer
+│   ├── research_api.py             # /api/v1/research/* router & daily quotas
 │   ├── resume_analyzer.py          # PyPDF extraction & skill analysis
+│   ├── resume_preparation.py       # Account-owned resume versions & PDF/DOCX export
+│   ├── resume_preparation_api.py   # /api/v1/resumes/prepare* router
+│   ├── resume_studio_api.py        # /api/v1/resumes/studio* router
+│   ├── saved_searches.py           # Saved search criteria & verified alert destinations
 │   ├── chat_agent.py               # NVIDIA NIM SSE & JSON client + live DB snapshot builder
 │   ├── chat_prompts.py             # HireMe Copilot persona & epistemic truthfulness prompt
 │   ├── chat_guardrails.py          # 3-layer input/output guardrails, PII scrubber, <think> filter, rate limiter
 │   ├── interview_api.py            # Account-scoped /api/v1/interviews REST, SSE & WS /live router
-│   ├── interview_db.py             # 16 SQLite WAL interview tables (14 core + 2 calibration), CRUD & scoped deletion
+│   ├── interview_db.py             # 14 core SQLite WAL interview tables, CRUD & scoped deletion
 │   ├── interview_store.py          # Dual-mode Redis / thread-safe in-memory session store & SSE pub/sub
 │   ├── interview_orchestrator.py   # Server-authoritative finite state machine & turn/hint/timer rules
 │   ├── interview_context.py        # Confirmed-facts context builder & PII/EEO redaction engine
@@ -116,13 +139,14 @@ HireMe/
 │   ├── interview_speech.py         # Ephemeral 60s speech tokens, WS barge-in & Fernet audio storage
 │   ├── interview_research.py       # Brave/Employer/OAuth Reddit/Link adapters, credibility scoring & purge
 │   ├── interview_prep_worker.py    # 5-stage 2-min progressive prep & non-mutation checkpoint
-│   ├── interview_calibration.py    # Human-AI MAE/Pearson calibration & longitudinal analytics
+│   ├── interview_calibration.py    # 2 calibration/analytics tables, Human-AI MAE/Pearson & cohort analytics
 │   ├── interview_fallbacks.py      # <100ms deterministic fallback plans across all 8 interview modes
 │   ├── interview_evaluator.py      # 0–4 anchored rubric scorer, deterministic overrides & 2nd-pass audit
 │   ├── interview_report.py         # Coaching report synthesizer, 7-day plan & question replay deltas
 │   ├── interview_dsa_catalog.py    # 26 HireMe-owned DSA problems across 11 patterns + embeddings
 │   ├── code_runner.py              # Isolated multi-language sandbox (bwrap/podman/docker/restricted)
 │   ├── requirements.txt            # Python dependencies
+│   ├── .dockerignore               # Excludes local DBs, caches, tests, .env & encrypted audio from image
 │   ├── models/
 │   │   ├── job.py                  # NormalizedJob dataclass
 │   │   ├── user.py                 # User, Token, and Webhook Pydantic models
@@ -141,13 +165,20 @@ HireMe/
 │   │   ├── greenhouse_scraper.py   # Generic Greenhouse ATS board adapter
 │   │   ├── lever_scraper.py        # Generic Lever ATS board adapter
 │   │   └── workday_scraper.py      # Generic Workday Jobs adapter
-│   ├── tests/                      # Automated pytest suite (Scrapers, Auth, Alerts, DB, Chat, Interviews)
+│   ├── tests/                      # Automated pytest suite (37 test modules + conftest.py)
+│   │   ├── conftest.py             # Shared test isolation & DB fixtures
+│   │   ├── test_account_endpoints.py, test_auth.py, test_platform_security.py, test_profile_defaults.py, test_saved_jobs.py
+│   │   ├── test_ashby.py, test_scrapers.py, test_source_registry.py, test_verifier.py, test_worker_outcomes.py
+│   │   ├── test_career.py, test_job_categorizer.py, test_job_history.py, test_logo_pipeline_and_studio.py
+│   │   ├── test_filters.py, test_filters_and_queries.py, test_foundational_repairs.py, test_models_and_database.py
+│   │   ├── test_notifications.py, test_research.py, test_resume_analysis.py, test_resume_endpoints.py, test_resume_preparation.py, test_resume_versions.py
 │   │   ├── test_chat_agent.py      # Unit & adversarial security tests for Copilot & guardrails
+│   │   ├── test_evaluation_benchmark.py       # Core evaluation benchmark tests
 │   │   ├── test_interview_api.py   # End-to-end /api/v1/interviews API & isolation tests
 │   │   ├── test_interview_benchmark.py        # Fairness, prompt-injection & override benchmarks
 │   │   ├── test_interview_calibration.py      # Human-AI calibration, drift & <20 cohort tests
 │   │   ├── test_interview_code_runner.py      # 26-problem catalog & multi-lang sandbox tests
-│   │   ├── test_interview_db.py               # Core SQLite WAL schema & scoped deletion tests
+│   │   ├── test_interview_db.py               # Core 14-table SQLite WAL schema & scoped deletion tests
 │   │   ├── test_interview_evaluation_report.py# 0–4 evaluator, report & replay delta tests
 │   │   ├── test_interview_evaluator.py        # Overrides, masking & 2nd-pass validation tests
 │   │   ├── test_interview_module.py           # Store, fallbacks & orchestrator tests
@@ -155,11 +186,12 @@ HireMe/
 │   │   ├── test_interview_phases_4_to_7.py    # Integrated Phases 4–7 security & WS/prep/calibration tests
 │   │   ├── test_interview_research.py         # External research adapters, scoring & takedown tests
 │   │   └── test_interview_speech.py           # Ephemeral tokens, WS barge-in & Fernet audio tests
-│   ├── Dockerfile                  # Production multi-stage backend container
+│   ├── Dockerfile                  # Production multi-stage backend container (6 sandbox toolchains + bwrap)
 │   ├── media/
 │   │   ├── logos/                  # Brand logo assets served via /logos
 │   │   └── interview_audio/        # Consent-gated Fernet-encrypted (.enc) audio storage
 │   └── sites/
+│       ├── curated_boards.json     # Curated ATS board seed definitions
 │       ├── links.txt               # Active tracked career URLs
 │       └── new_links.txt           # Pending URL queue
 │
@@ -169,6 +201,8 @@ HireMe/
     ├── ARCHITECTURE.md             # In-depth architectural specification
     ├── ARCHITECTURE_DIAGRAM.md     # Clean Mermaid system architecture diagrams
     ├── ARCHITECTURE.puml           # PlantUML system architecture diagram
+    ├── IMPLEMENTATION_STATUS.md    # Delivery gates & verification matrix
+    ├── UI_REDESIGN.md              # Frontend shell & redesign verification notes
     ├── screenshots/                # Application UI screenshots
     └── history/                    # Historical notes & previous iteration files
         ├── README.md               # Overview of archived assets
@@ -198,21 +232,23 @@ User adds URL  ──► Reverse Engineer ──► URL moved here
                    Worker auto-picks it up next cycle
 ```
 
-### 2. Periodic Scrape Flow (every 5 minutes)
+### 2. Periodic Scrape Flow (`SCRAPE_INTERVAL_SECONDS`, default 6 hours)
 
 ```
 periodic_worker()
   ↓
-read_links()           → reads links.txt
+due boards from source_registry (fallback: links.txt)
   ↓
-for each URL:
+for each board:
   get_scraper_for_url()  → looks up REGISTRY by hostname
     ↓
-  scraper.scrape_jobs(SearchFilters(max_pages=2))
+  scraper.scrape_jobs(SearchFilters(max_pages=SCRAPE_MAX_PAGES))
     ↓ (runs in thread pool, non-blocking curl_cffi)
   list[NormalizedJob]
     ↓
-  upsert_jobs()          → deduplication (48h window, fuzzy key)
+  upsert_jobs()          → deduplication (48h window, stable job key)
+    ↓
+  purge_expired_interview_assets_and_evidence()
     ↓
   cache.invalidate_all()
 ```
@@ -411,7 +447,7 @@ Supports `python`, `javascript`, `typescript`, `go`, `java`, and `cpp` across 4 
 
 ---
 
-## Running Locally
+## Running Locally & Production Containers
 
 ```bash
 # Recommended one-command startup:
@@ -423,7 +459,14 @@ cd backend && uvicorn main:app --reload --host 0.0.0.0 --port 8000
 
 # Frontend:
 cd frontend && pnpm dev
+
+# Production Docker Compose:
+docker compose up --build
 ```
+
+- **Backend Container (`backend/Dockerfile`)**: Multi-stage `python:3.12-slim` build installing all 6 code-sandbox runtimes in `runner` (`python3`, Node.js 22 with `--experimental-strip-types` + global `typescript`/`tsc`, `golang`, `default-jdk-headless`, `g++`) alongside `bubblewrap`, `curl`, and `ca-certificates`, running as unprivileged user `hireme`.
+- **Frontend Container (`frontend/Dockerfile`)**: Multi-stage `node:20-alpine` build accepting `ARG NEXT_PUBLIC_BACKEND_URL` (and setting `ENV NEXT_PUBLIC_BACKEND_URL`) before `pnpm build` so Next.js client bundles receive the configured API origin.
+- **Compose Persistence & Env Parity (`docker-compose.yml`, `.env.example`)**: Persists SQLite WAL via `backend_data:/app/data` (`HIREME_DB_PATH=/app/data/hireme_jobs.db`), Fernet-encrypted `.enc` interview audio via `interview_audio_data:/app/media/interview_audio`, and Redis state via `redis_data:/data` (`REDIS_URL=redis://redis:6379/0`), while forwarding `SCRAPE_INTERVAL_SECONDS`, `SCRAPE_MAX_PAGES`, `INTERVIEW_SESSION_TTL_SECS`, `REDDIT_ALLOW_LLM_PROSE`, and `NEXT_PUBLIC_BACKEND_URL`.
 
 
 ## UI and account behavior

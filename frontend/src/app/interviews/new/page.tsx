@@ -26,6 +26,7 @@ import {
   Lock,
   AlertCircle,
   Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -33,12 +34,22 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from 'cn';
 import {
+  fetchInterviewSources,
+  fetchInterviewStatusRaw,
+  isRecord,
+  normalizeInterviewSession,
+} from '@/lib/interviewApi';
+import {
   createInterview,
+  extractValidatedLeetCodeStudyLinks,
+  listInterviews,
   INTERVIEW_TYPES,
   INTERVIEW_DIFFICULTIES,
   INTERVIEWER_TONES,
   PROGRAMMING_LANGUAGES,
   type ConsentSettings,
+  type DiscoveredLeetCodeStudyLink,
+  type InterviewSession,
   type InterviewType,
   type InterviewDuration,
   type InterviewDifficulty,
@@ -124,6 +135,10 @@ function InterviewSetupContent() {
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [acknowledgedSimulation, setAcknowledgedSimulation] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [pastSessions, setPastSessions] = useState<InterviewSession[]>([]);
+  const [discoveredLeetCodeLinks, setDiscoveredLeetCodeLinks] = useState<
+    DiscoveredLeetCodeStudyLink[]
+  >([]);
 
   const handleSelectInputMode = (nextMode: InterviewInputMode) => {
     setInputMode(nextMode);
@@ -147,6 +162,19 @@ function InterviewSetupContent() {
       alive = false;
     };
   }, [preferences]);
+
+  // Load past sessions once so matching company/role LeetCode discoveries can be surfaced
+  useEffect(() => {
+    let alive = true;
+    void listInterviews().then((items) => {
+      if (alive) {
+        setPastSessions(items);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Handle URL jobId and/or applicationId if provided
   useEffect(() => {
@@ -266,6 +294,73 @@ function InterviewSetupContent() {
     }
     return selectedJob;
   }, [customJobMode, customRoleTitle, customCompanyName, selectedJob]);
+
+  const effectiveJobKey =
+    effectiveJob && effectiveJob.company.trim()
+      ? `${effectiveJob.id}:${effectiveJob.company.trim().toLowerCase()}`
+      : '';
+
+  // Discover company/role LeetCode self-study links from job metadata or prior matching session prep
+  useEffect(() => {
+    if (!effectiveJob || !effectiveJob.company.trim()) {
+      return;
+    }
+
+    let alive = true;
+    const jobObj = availableJobs.find((j) => j.id === effectiveJob.id);
+    const jobMetadata = isRecord(jobObj) ? jobObj : undefined;
+    const companyLower = effectiveJob.company.trim().toLowerCase();
+    const matchedSession = pastSessions.find(
+      (s) =>
+        (effectiveJob.id !== 'custom-role' && s.jobId === effectiveJob.id) ||
+        (companyLower !== 'tech company' &&
+          s.companyName.trim().toLowerCase() === companyLower)
+    );
+
+    const timer = setTimeout(() => {
+      if (!matchedSession) {
+        if (alive) {
+          setDiscoveredLeetCodeLinks(
+            extractValidatedLeetCodeStudyLinks({
+              metadataRecords: [jobMetadata],
+            })
+          );
+        }
+        return;
+      }
+
+      void Promise.allSettled([
+        fetchInterviewStatusRaw(matchedSession.id),
+        fetchInterviewSources(matchedSession.id),
+      ]).then(([statusRes, sourcesRes]) => {
+        if (!alive) return;
+        const live =
+          statusRes.status === 'fulfilled'
+            ? normalizeInterviewSession(statusRes.value)
+            : null;
+        const sources = sourcesRes.status === 'fulfilled' ? sourcesRes.value : [];
+        const links = extractValidatedLeetCodeStudyLinks({
+          sources,
+          companyQuestions: [
+            ...(matchedSession.companyLeetCodeQuestions ?? []),
+            ...(live?.companyLeetCodeQuestions ?? []),
+            ...(live?.company_leetcode_questions ?? []),
+          ],
+          metadataRecords: [jobMetadata, live?.metadata, live?.plan?.metadata],
+        });
+        setDiscoveredLeetCodeLinks(links);
+      });
+    }, 250);
+
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [effectiveJob, availableJobs, pastSessions]);
+
+  const visibleDiscoveredLeetCodeLinks = effectiveJobKey
+    ? discoveredLeetCodeLinks
+    : [];
 
   const canSubmit = Boolean(
     effectiveJob &&
@@ -507,6 +602,61 @@ function InterviewSetupContent() {
                 )}
               </div>
             )}
+            {visibleDiscoveredLeetCodeLinks.length > 0 && (
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                      <Code2 className="size-4 text-primary" aria-hidden="true" />
+                      Company-Asked LeetCode Self-Study Links
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      DSA problems are provided as LeetCode-only self-study links to solve independently—not asked as live DSA quiz prompts during the round.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                    {visibleDiscoveredLeetCodeLinks.length} Verified
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {visibleDiscoveredLeetCodeLinks.map((item) => (
+                    <a
+                      key={item.slug}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs transition-colors hover:border-primary/40"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {item.problemNumber !== undefined && (
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                              #{item.problemNumber}
+                            </span>
+                          )}
+                          {item.difficulty && (
+                            <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-secondary-foreground">
+                              {item.difficulty}
+                            </span>
+                          )}
+                          <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            {item.sourceBasis}
+                          </span>
+                        </div>
+                        <div className="truncate font-semibold text-foreground group-hover:text-primary transition-colors">
+                          {item.title}
+                        </div>
+                      </div>
+                      <ExternalLink
+                        className="size-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Step 2: Resume Version Selector & Reviewed Text Preview */}
@@ -616,6 +766,13 @@ function InterviewSetupContent() {
               <p className="text-xs text-muted-foreground mt-0.5">
                 Choose the round archetype you want to simulate.
               </p>
+            </div>
+
+            <div className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground flex items-start gap-2">
+              <Code2 className="size-3.5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                <strong className="text-foreground">Independent DSA Self-Study:</strong> Discovered company-asked DSA problems are surfaced as canonical LeetCode problem links during prep and in your coaching report so you can solve them independently on your own schedule.
+              </span>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

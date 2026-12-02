@@ -48,6 +48,7 @@ import {
   type DeleteInterviewScope,
   type InterviewReport,
   type InterviewSession,
+  type LeetCodeRecommendation,
   type QuestionReview,
   type SourceEvidenceItem,
 } from '@/lib/interviews';
@@ -64,6 +65,55 @@ function safeHttpUrl(rawUrl?: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+function safeLeetCodeProblemUrl(rawUrl?: string | null): string | null {
+  const httpUrl = safeHttpUrl(rawUrl);
+  if (!httpUrl) return null;
+  try {
+    const parsed = new URL(httpUrl);
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname !== 'leetcode.com' && hostname !== 'www.leetcode.com') {
+      return null;
+    }
+    const lowerPath = parsed.pathname.toLowerCase();
+    if (!lowerPath.startsWith('/problems/')) {
+      return null;
+    }
+    const slugPart = parsed.pathname.slice('/problems/'.length).replace(/^\/+/, '');
+    if (!slugPart) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function getLeetCodeRecommendationMeta(item: LeetCodeRecommendation): {
+  problemNumber?: number;
+  sourceBasis?: string;
+  verifiedVia?: string;
+} {
+  const unknownItem: unknown = item;
+  const rec = isRecord(unknownItem) ? unknownItem : {};
+  const problemNumber =
+    typeof item.problem_number === 'number' && Number.isFinite(item.problem_number)
+      ? item.problem_number
+      : typeof rec.problem_number === 'number' && Number.isFinite(rec.problem_number)
+        ? rec.problem_number
+        : undefined;
+  const sourceBasis =
+    typeof item.source_basis === 'string' && item.source_basis.trim()
+      ? item.source_basis.trim()
+      : typeof rec.source_basis === 'string' && rec.source_basis.trim()
+        ? rec.source_basis.trim()
+        : undefined;
+  const verifiedVia =
+    typeof rec.verified_via === 'string' && rec.verified_via.trim()
+      ? rec.verified_via.trim()
+      : undefined;
+  return { problemNumber, sourceBasis, verifiedVia };
 }
 
 const CONFIDENCE_BADGE_CLASSES: Record<SourceConfidenceLabel, string> = {
@@ -960,61 +1010,104 @@ function ReportContent() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 pt-1">
-            {report.leetCodeRecommendations.map((item) => {
-              let diffBadge = 'bg-blue-500/10 text-blue-600 dark:text-blue-400';
-              if (item.difficulty === 'Medium') {
-                diffBadge = 'bg-amber-500/10 text-amber-600 dark:text-amber-400';
-              } else if (item.difficulty === 'Hard') {
-                diffBadge = 'bg-red-500/10 text-red-600 dark:text-red-400';
-              }
+          {report.leetCodeRecommendations.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border bg-muted/20 p-4 text-xs text-muted-foreground">
+              No LeetCode practice recommendations are available for this session. Review the question-by-question feedback and 7-day plan below for targeted drills.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 pt-1">
+              {report.leetCodeRecommendations.map((item, idx) => {
+                let diffBadge = 'bg-blue-500/10 text-blue-600 dark:text-blue-400';
+                if (item.difficulty === 'Medium') {
+                  diffBadge = 'bg-amber-500/10 text-amber-600 dark:text-amber-400';
+                } else if (item.difficulty === 'Hard') {
+                  diffBadge = 'bg-red-500/10 text-red-600 dark:text-red-400';
+                }
 
-              return (
-                <div
-                  key={item.slug}
-                  className="group flex flex-col justify-between rounded-lg border border-border bg-card p-4 shadow-2xs hover:border-primary/40 transition-all space-y-3"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${diffBadge}`}
-                      >
-                        {item.difficulty}
-                      </span>
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                      >
-                        <span>Solve on LeetCode</span>
-                        <ExternalLink className="size-3" />
-                      </a>
+                const validatedUrl = safeLeetCodeProblemUrl(item.url || item.leetcode_url);
+                const { problemNumber, sourceBasis, verifiedVia } =
+                  getLeetCodeRecommendationMeta(item);
+
+                return (
+                  <div
+                    key={`${item.slug}-${idx}`}
+                    className="group flex flex-col justify-between rounded-lg border border-border bg-card p-4 shadow-2xs hover:border-primary/40 transition-all space-y-3"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          {problemNumber !== undefined && (
+                            <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-foreground">
+                              #{problemNumber}
+                            </span>
+                          )}
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${diffBadge}`}
+                          >
+                            {item.difficulty}
+                          </span>
+                        </div>
+                        {validatedUrl ? (
+                          <a
+                            href={validatedUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                          >
+                            <span>Solve on LeetCode</span>
+                            <ExternalLink className="size-3" />
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">
+                            Canonical URL unavailable
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
+                        {problemNumber !== undefined &&
+                        !item.title.trim().startsWith(`#${problemNumber}`) &&
+                        !item.title.trim().startsWith(`${problemNumber}.`)
+                          ? `#${problemNumber} ${item.title}`
+                          : item.title}
+                      </h3>
+
+                      {(sourceBasis || verifiedVia) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {verifiedVia && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              <ShieldCheck className="size-3" aria-hidden="true" />
+                              Verified ({verifiedVia.replace(/_/g, ' ')})
+                            </span>
+                          )}
+                          {sourceBasis && (
+                            <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              {sourceBasis.replace(/_/g, ' ')}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-1">
+                        {item.topics.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-secondary-foreground"
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+
+                      <p className="text-xs text-muted-foreground leading-relaxed pt-1">
+                        {item.whyRecommended}
+                      </p>
                     </div>
-
-                    <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
-                      {item.title}
-                    </h3>
-
-                    <div className="flex flex-wrap gap-1">
-                      {item.topics.map((t) => (
-                        <span
-                          key={t}
-                          className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-secondary-foreground"
-                        >
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-
-                    <p className="text-xs text-muted-foreground leading-relaxed pt-1">
-                      {item.whyRecommended}
-                    </p>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* 6. Personalized 7-Day Practice Plan */}
@@ -1044,11 +1137,32 @@ function ReportContent() {
                       Day {dayPlan.day}: {dayPlan.focusArea}
                     </h3>
                   </div>
-                  {dayPlan.leetCodeSlug && (
-                    <span className="text-[11px] font-mono text-primary">
-                      Practice: {dayPlan.leetCodeSlug}
-                    </span>
-                  )}
+                  {(() => {
+                    const dayLeetCodeUrl = safeLeetCodeProblemUrl(dayPlan.leetcode_url);
+                    const practiceLabel = dayPlan.leetCodeSlug
+                      ? dayPlan.problem_number !== undefined
+                        ? `#${dayPlan.problem_number} ${dayPlan.leetCodeSlug}`
+                        : dayPlan.leetCodeSlug
+                      : dayLeetCodeUrl
+                        ? 'LeetCode Practice'
+                        : null;
+                    if (!practiceLabel) return null;
+                    return dayLeetCodeUrl ? (
+                      <a
+                        href={dayLeetCodeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-primary hover:underline"
+                      >
+                        <span>Practice: {practiceLabel}</span>
+                        <ExternalLink className="size-3" aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <span className="text-[11px] font-mono text-primary">
+                        Practice: {practiceLabel}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-2 text-xs text-muted-foreground pt-1">

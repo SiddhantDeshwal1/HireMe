@@ -21,60 +21,17 @@ import { Input } from '@/components/ui/input';
 import { cn } from 'cn';
 import { usePreferences } from '@/context/PreferencesContext';
 import {
-  asNumber,
-  asOptionalNumber,
-  asOptionalString,
-  asRecordArray,
-  asString,
   fetchCalibrationDashboard,
-  isRecord,
   submitHumanReview,
 } from '@/lib/interviewApi';
 import type {
+  CalibrationBreakdownMetrics,
   CalibrationDimensionAlignment,
+  CalibrationDriftAlert,
   CalibrationSummary,
   HumanReviewPayload,
   HumanReviewResponse,
 } from '@/types/interview';
-
-interface VersionBreakdownMetrics {
-  review_count: number;
-  mean_absolute_error: number;
-  exact_within_0_5_rate: number;
-  pearson_correlation: number | null;
-  band_agreement_rate: number | null;
-}
-
-interface DriftAlertItem {
-  code: string;
-  severity: 'critical' | 'warning' | 'info';
-  message: string;
-}
-
-interface CalibrationWorkbenchView {
-  review_count: number;
-  mean_absolute_error: number;
-  exact_within_0_5_rate: number;
-  pearson_correlation: number | null;
-  band_agreement_rate: number | null;
-  calibration_status?: string;
-  disclaimer?: string;
-  dimension_alignment: Record<string, CalibrationDimensionAlignment>;
-  by_rubric_version: Record<string, VersionBreakdownMetrics>;
-  by_prompt_version: Record<string, VersionBreakdownMetrics>;
-  by_evaluator_version: Record<string, VersionBreakdownMetrics>;
-  by_question_type: Record<string, VersionBreakdownMetrics>;
-  alerts: DriftAlertItem[];
-  recent_reviews: Array<{
-    session_id: string;
-    turn_id: string;
-    ai_score: number;
-    human_score: number;
-    delta: number;
-    notes?: string;
-    reviewed_at: string;
-  }>;
-}
 
 const DEFAULT_DIMENSIONS: Array<{ key: string; label: string }> = [
   { key: 'technical_accuracy', label: 'Technical Accuracy' },
@@ -83,85 +40,6 @@ const DEFAULT_DIMENSIONS: Array<{ key: string; label: string }> = [
   { key: 'edge_cases_and_testing', label: 'Edge Cases & Testing' },
   { key: 'complexity_analysis', label: 'Complexity Analysis' },
 ];
-
-function parseBreakdownMap(
-  raw: unknown
-): Record<string, VersionBreakdownMetrics> {
-  if (!isRecord(raw)) return {};
-  const result: Record<string, VersionBreakdownMetrics> = {};
-  for (const [key, val] of Object.entries(raw)) {
-    if (!isRecord(val)) continue;
-    result[key] = {
-      review_count: asNumber(val.review_count ?? val.count, 0),
-      mean_absolute_error: asNumber(val.mean_absolute_error ?? val.mae, 0),
-      exact_within_0_5_rate: asNumber(
-        val.exact_within_0_5_rate ?? val.within_half_point_rate,
-        0
-      ),
-      pearson_correlation: asOptionalNumber(val.pearson_correlation) ?? null,
-      band_agreement_rate: asOptionalNumber(val.band_agreement_rate) ?? null,
-    };
-  }
-  return result;
-}
-
-function normalizeCalibrationView(
-  summary: CalibrationSummary
-): CalibrationWorkbenchView {
-  const rawUnknown: unknown = summary;
-  const rec = isRecord(rawUnknown) ? rawUnknown : {};
-
-  const reviewCount =
-    asOptionalNumber(rec.review_count) ?? summary.total_reviews;
-  const mae = summary.mean_absolute_error;
-  const withinHalfRate =
-    asOptionalNumber(rec.exact_within_0_5_rate) ??
-    summary.within_half_point_rate;
-  const pearson = asOptionalNumber(rec.pearson_correlation) ?? null;
-  const bandAgreement = asOptionalNumber(rec.band_agreement_rate) ?? null;
-
-  const alerts: DriftAlertItem[] = asRecordArray(rec.alerts).map((item) => {
-    const rawSeverity = asString(item.severity, 'warning').toLowerCase();
-    const severity: 'critical' | 'warning' | 'info' =
-      rawSeverity === 'critical'
-        ? 'critical'
-        : rawSeverity === 'info'
-          ? 'info'
-          : 'warning';
-    return {
-      code: asString(item.code, 'calibration_alert'),
-      severity,
-      message: asString(item.message, 'Calibration alert triggered.'),
-    };
-  });
-
-  if (alerts.length === 0 && reviewCount > 0 && mae > 0.75) {
-    alerts.push({
-      code: 'mae_threshold_exceeded',
-      severity: 'critical',
-      message: `Overall calibration MAE (${mae.toFixed(3)}) exceeds the 0.75 drift threshold.`,
-    });
-  }
-
-  return {
-    review_count: reviewCount,
-    mean_absolute_error: mae,
-    exact_within_0_5_rate: withinHalfRate,
-    pearson_correlation: pearson,
-    band_agreement_rate: bandAgreement,
-    calibration_status: summary.calibration_status,
-    disclaimer:
-      summary.disclaimer ??
-      asOptionalString(rec.disclaimer),
-    dimension_alignment: summary.dimension_alignment ?? {},
-    by_rubric_version: parseBreakdownMap(rec.by_rubric_version),
-    by_prompt_version: parseBreakdownMap(rec.by_prompt_version),
-    by_evaluator_version: parseBreakdownMap(rec.by_evaluator_version),
-    by_question_type: parseBreakdownMap(rec.by_question_type),
-    alerts,
-    recent_reviews: summary.recent_reviews ?? [],
-  };
-}
 
 function formatPercent(rate: number | null): string {
   if (rate === null) return 'N/A';
@@ -173,7 +51,7 @@ export default function InterviewCalibrationPage() {
   const { currentUser, isHydrated } = usePreferences();
   const isAdmin = isHydrated && currentUser?.role === 'admin';
 
-  const [dashboard, setDashboard] = useState<CalibrationWorkbenchView | null>(null);
+  const [dashboard, setDashboard] = useState<CalibrationSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -210,7 +88,7 @@ export default function InterviewCalibrationPage() {
     setLoadError(null);
     try {
       const summary = await fetchCalibrationDashboard();
-      setDashboard(normalizeCalibrationView(summary));
+      setDashboard(summary);
     } catch (err) {
       setLoadError(
         err instanceof Error
@@ -229,7 +107,7 @@ export default function InterviewCalibrationPage() {
     void fetchCalibrationDashboard()
       .then((summary) => {
         if (!active) return;
-        setDashboard(normalizeCalibrationView(summary));
+        setDashboard(summary);
         setLoadError(null);
         setLoading(false);
       })
@@ -283,6 +161,31 @@ export default function InterviewCalibrationPage() {
     }
   }
 
+  const sampleThreshold = dashboard?.sample_size_threshold || 20;
+  const maeAlertThreshold = dashboard?.mae_alert_threshold || 0.5;
+  const isSampleSufficient = Boolean(
+    dashboard &&
+      dashboard.sample_size_sufficient &&
+      dashboard.review_count >= sampleThreshold
+  );
+
+  const effectiveAlerts: CalibrationDriftAlert[] = useMemo(() => {
+    if (!dashboard) return [];
+    const alerts = [...dashboard.alerts];
+    if (
+      isSampleSufficient &&
+      dashboard.mean_absolute_error > maeAlertThreshold &&
+      !alerts.some((a) => a.code === 'mae_threshold_exceeded')
+    ) {
+      alerts.push({
+        code: 'mae_threshold_exceeded',
+        severity: 'critical',
+        message: `Overall calibration MAE (${dashboard.mean_absolute_error.toFixed(3)}) exceeds the ${maeAlertThreshold.toFixed(2)} drift threshold.`,
+      });
+    }
+    return alerts;
+  }, [dashboard, isSampleSufficient, maeAlertThreshold]);
+
   if (!isHydrated) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-8">
@@ -325,19 +228,19 @@ export default function InterviewCalibrationPage() {
 
   const breakdownSections: Array<{
     title: string;
-    data: Record<string, VersionBreakdownMetrics>;
+    data: Record<string, CalibrationBreakdownMetrics>;
   }> = dashboard
     ? [
+        { title: 'By Question Type', data: dashboard.by_question_type },
         { title: 'By Rubric Version', data: dashboard.by_rubric_version },
         { title: 'By Prompt Version', data: dashboard.by_prompt_version },
         { title: 'By Evaluator Version', data: dashboard.by_evaluator_version },
-        { title: 'By Question Type', data: dashboard.by_question_type },
+        { title: 'By Version Pair (Rubric | Prompt | Evaluator)', data: dashboard.by_version_pair },
       ].filter((section) => Object.keys(section.data).length > 0)
     : [];
 
-  const dimensionAlignmentEntries = dashboard
-    ? Object.entries(dashboard.dimension_alignment)
-    : [];
+  const dimensionAlignmentEntries: Array<[string, CalibrationDimensionAlignment]> =
+    dashboard ? Object.entries(dashboard.dimension_alignment) : [];
 
   return (
     <div className="min-h-screen bg-background text-foreground pb-20">
@@ -412,7 +315,7 @@ export default function InterviewCalibrationPage() {
         ) : dashboard ? (
           <>
             {/* Explicit <20 sample disclaimer */}
-            {dashboard.review_count < 20 && (
+            {!isSampleSufficient && (
               <div
                 role="status"
                 className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-100"
@@ -423,11 +326,11 @@ export default function InterviewCalibrationPage() {
                 />
                 <div className="space-y-1">
                   <p className="font-bold">
-                    Insufficient Calibration Sample (&lt; 20 reviews: {dashboard.review_count} / 20)
+                    Insufficient Calibration Sample (&lt; {sampleThreshold} reviews: {dashboard.review_count} / {sampleThreshold})
                   </p>
                   <p className="text-amber-800 dark:text-amber-200 leading-relaxed">
                     {dashboard.disclaimer ||
-                      'Sample size is below 20 paired human-AI reviews. Agreement statistics (MAE, Pearson r, band agreement) are preliminary and should not trigger rubric or prompt weight changes yet.'}
+                      `Sample size is below ${sampleThreshold} paired human-AI reviews. Agreement statistics (MAE, ≤0.5 rate, Pearson r, band agreement) are suppressed until ${sampleThreshold} reviews are recorded.`}
                   </p>
                 </div>
               </div>
@@ -443,9 +346,9 @@ export default function InterviewCalibrationPage() {
                   {dashboard.review_count}
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  {dashboard.review_count >= 20
-                    ? 'Sufficient sample (≥20)'
-                    : `${20 - dashboard.review_count} more for baseline`}
+                  {isSampleSufficient
+                    ? `Sufficient sample (≥ ${sampleThreshold})`
+                    : `${Math.max(0, sampleThreshold - dashboard.review_count)} more for baseline`}
                 </p>
               </div>
 
@@ -453,11 +356,24 @@ export default function InterviewCalibrationPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Mean Absolute Error
                 </span>
-                <div className="mt-2 text-3xl font-extrabold font-mono text-foreground">
-                  {dashboard.mean_absolute_error.toFixed(3)}
+                <div
+                  className={cn(
+                    'mt-2 font-extrabold font-mono',
+                    !isSampleSufficient
+                      ? 'text-lg text-muted-foreground'
+                      : dashboard.mean_absolute_error > maeAlertThreshold
+                        ? 'text-3xl text-destructive'
+                        : 'text-3xl text-foreground'
+                  )}
+                >
+                  {isSampleSufficient
+                    ? dashboard.mean_absolute_error.toFixed(3)
+                    : 'Suppressed'}
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Target ≤ 0.50 on 0–4 scale
+                  {isSampleSufficient
+                    ? `Target ≤ ${maeAlertThreshold.toFixed(2)} on 0–4 scale`
+                    : `Requires ≥ ${sampleThreshold} reviews`}
                 </p>
               </div>
 
@@ -465,11 +381,20 @@ export default function InterviewCalibrationPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Within 0.5 pts Rate
                 </span>
-                <div className="mt-2 text-3xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400">
-                  {formatPercent(dashboard.exact_within_0_5_rate)}
+                <div
+                  className={cn(
+                    'mt-2 font-extrabold font-mono',
+                    isSampleSufficient
+                      ? 'text-3xl text-emerald-600 dark:text-emerald-400'
+                      : 'text-lg text-muted-foreground'
+                  )}
+                >
+                  {isSampleSufficient
+                    ? formatPercent(dashboard.exact_within_0_5_rate)
+                    : 'Suppressed'}
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  |AI − Human| ≤ 0.50
+                  {isSampleSufficient ? '|AI − Human| ≤ 0.50' : `Suppressed (< ${sampleThreshold})`}
                 </p>
               </div>
 
@@ -477,13 +402,20 @@ export default function InterviewCalibrationPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Pearson Correlation
                 </span>
-                <div className="mt-2 text-3xl font-extrabold font-mono text-foreground">
-                  {dashboard.pearson_correlation !== null
-                    ? dashboard.pearson_correlation.toFixed(3)
-                    : 'N/A'}
+                <div
+                  className={cn(
+                    'mt-2 font-extrabold font-mono',
+                    isSampleSufficient ? 'text-3xl text-foreground' : 'text-lg text-muted-foreground'
+                  )}
+                >
+                  {!isSampleSufficient
+                    ? 'Suppressed'
+                    : dashboard.pearson_correlation !== null
+                      ? dashboard.pearson_correlation.toFixed(3)
+                      : 'N/A'}
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Linear score alignment (r)
+                  {isSampleSufficient ? 'Linear score alignment (r)' : `Suppressed (< ${sampleThreshold})`}
                 </p>
               </div>
 
@@ -491,11 +423,18 @@ export default function InterviewCalibrationPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Band Agreement Rate
                 </span>
-                <div className="mt-2 text-3xl font-extrabold font-mono text-primary">
-                  {formatPercent(dashboard.band_agreement_rate)}
+                <div
+                  className={cn(
+                    'mt-2 font-extrabold font-mono',
+                    isSampleSufficient ? 'text-3xl text-primary' : 'text-lg text-muted-foreground'
+                  )}
+                >
+                  {isSampleSufficient
+                    ? formatPercent(dashboard.band_agreement_rate)
+                    : 'Suppressed'}
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Exact readiness band match
+                  {isSampleSufficient ? 'Exact readiness band match' : `Suppressed (< ${sampleThreshold})`}
                 </p>
               </div>
             </section>
@@ -507,21 +446,26 @@ export default function InterviewCalibrationPage() {
                   <ShieldAlert className="size-5 text-primary" aria-hidden="true" />
                   Drift &amp; Sample Alerts
                 </h2>
-                {dashboard.calibration_status && (
-                  <span className="rounded-md bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground capitalize">
-                    Status: {dashboard.calibration_status.replace(/_/g, ' ')}
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md border border-border bg-muted/40 px-2.5 py-0.5 text-[11px] font-mono text-muted-foreground">
+                    MAE Threshold: {maeAlertThreshold.toFixed(2)}
                   </span>
-                )}
+                  {dashboard.calibration_status && (
+                    <span className="rounded-md bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground capitalize">
+                      Status: {dashboard.calibration_status.replace(/_/g, ' ')}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              {dashboard.alerts.length === 0 ? (
+              {effectiveAlerts.length === 0 ? (
                 <div className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
                   <CheckCircle2 className="size-4 text-emerald-600 shrink-0" aria-hidden="true" />
                   <span>No prompt, rubric, or evaluator MAE drift alerts detected.</span>
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {dashboard.alerts.map((alert, idx) => (
+                  {effectiveAlerts.map((alert, idx) => (
                     <div
                       key={`${alert.code}-${idx}`}
                       className={cn(
@@ -571,27 +515,60 @@ export default function InterviewCalibrationPage() {
                               <th className="py-2 px-2 font-semibold">Reviews</th>
                               <th className="py-2 px-2 font-semibold">MAE</th>
                               <th className="py-2 px-2 font-semibold">≤0.5 Rate</th>
+                              <th className="py-2 px-2 font-semibold">Pearson r</th>
                               <th className="py-2 pl-2 font-semibold">Band Match</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/70">
-                            {Object.entries(section.data).map(([bucket, m]) => (
-                              <tr key={bucket}>
-                                <td className="py-2.5 pr-3 font-mono font-semibold text-foreground">
-                                  {bucket}
-                                </td>
-                                <td className="py-2.5 px-2 font-mono">{m.review_count}</td>
-                                <td className="py-2.5 px-2 font-mono">
-                                  {m.mean_absolute_error.toFixed(3)}
-                                </td>
-                                <td className="py-2.5 px-2 font-mono">
-                                  {formatPercent(m.exact_within_0_5_rate)}
-                                </td>
-                                <td className="py-2.5 pl-2 font-mono">
-                                  {formatPercent(m.band_agreement_rate)}
-                                </td>
-                              </tr>
-                            ))}
+                            {Object.entries(section.data).map(([bucket, m]) => {
+                              const rowSufficient =
+                                m.sample_size_sufficient ??
+                                m.review_count >= sampleThreshold;
+                              const rowExceeded =
+                                rowSufficient &&
+                                m.mean_absolute_error > maeAlertThreshold;
+
+                              return (
+                                <tr key={bucket}>
+                                  <td className="py-2.5 pr-3 font-mono font-semibold text-foreground">
+                                    {bucket}
+                                  </td>
+                                  <td className="py-2.5 px-2 font-mono">{m.review_count}</td>
+                                  {!rowSufficient ? (
+                                    <td
+                                      colSpan={4}
+                                      className="py-2.5 pl-2 text-muted-foreground"
+                                    >
+                                      <span className="inline-flex items-center rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                                        Suppressed (&lt; {sampleThreshold} reviews)
+                                      </span>
+                                    </td>
+                                  ) : (
+                                    <>
+                                      <td
+                                        className={cn(
+                                          'py-2.5 px-2 font-mono',
+                                          rowExceeded && 'font-bold text-destructive'
+                                        )}
+                                      >
+                                        {m.mean_absolute_error.toFixed(3)}
+                                      </td>
+                                      <td className="py-2.5 px-2 font-mono">
+                                        {formatPercent(m.exact_within_0_5_rate)}
+                                      </td>
+                                      <td className="py-2.5 px-2 font-mono">
+                                        {m.pearson_correlation !== null
+                                          ? m.pearson_correlation.toFixed(3)
+                                          : 'N/A'}
+                                      </td>
+                                      <td className="py-2.5 pl-2 font-mono">
+                                        {formatPercent(m.band_agreement_rate)}
+                                      </td>
+                                    </>
+                                  )}
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -829,7 +806,7 @@ export default function InterviewCalibrationPage() {
             </section>
 
             {/* Recent Reviews Log */}
-            {dashboard.recent_reviews.length > 0 && (
+            {dashboard.recent_reviews && dashboard.recent_reviews.length > 0 && (
               <section className="rounded-xl border border-border bg-card p-6 shadow-xs space-y-3">
                 <h2 className="text-base font-bold text-foreground">
                   Recent Calibration Reviews

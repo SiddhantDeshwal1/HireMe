@@ -687,3 +687,167 @@ class TestOwnershipAndDeletion:
         assert interview_db.get_session(sid, alice["username"]) is None
         assert interview_db.list_turns(sid, alice["username"]) == []
         assert interview_db.get_report(sid, alice["username"]) is None
+
+    def test_hint_blocks_prestart_and_paused_and_persists_across_hydration(self, client: TestClient, users):
+        alice = users["alice"]
+        headers = _auth_headers(alice["token"])
+
+        created = client.post(
+            "/api/v1/interviews",
+            headers=headers,
+            json={"interview_mode": "dsa", "duration_minutes": 30, "difficulty": "realistic"},
+        )
+        assert created.status_code == 201, created.text
+        sid = created.json()["session_id"]
+
+        # 1. Pre-start state (READY) must reject /hint with 409
+        pre_hint = client.post(f"/api/v1/interviews/{sid}/hint", headers=headers)
+        assert pre_hint.status_code == 409
+
+        # 2. Start session -> live turn exists; ensure /hint persists even if DB turn row was missing
+        started = client.post(f"/api/v1/interviews/{sid}/start", headers=headers).json()
+        turn_id = started["current_turn"]["turn_id"]
+        q_id = started["active_question"]["id"]
+        expected_hints = list(started["active_question"]["hints"])
+        assert len(expected_hints) >= 2
+
+        # Delete turn row directly to verify _ensure_turn_in_db runs before get_turn/update_turn
+        import database as _db_mod
+        conn = _db_mod.get_connection()
+        with conn:
+            conn.execute("DELETE FROM interview_turns WHERE id = ? AND session_id = ?", (turn_id, sid))
+        assert interview_db.get_turn(turn_id, sid, alice["username"]) is None
+
+        hint1 = client.post(f"/api/v1/interviews/{sid}/hint", headers=headers)
+        assert hint1.status_code == 200, hint1.text
+        h1_body = hint1.json()
+        assert h1_body["hint_level"] == 1
+        assert h1_body["hint_text"] == expected_hints[0]
+        assert h1_body["turn"]["hints_given"] == [expected_hints[0]]
+
+        db_turn_1 = interview_db.get_turn(turn_id, sid, alice["username"])
+        assert db_turn_1 is not None
+        assert db_turn_1["hints_given"] == [expected_hints[0]]
+
+        # 3. Pause session -> /hint must be blocked (409)
+        assert client.post(f"/api/v1/interviews/{sid}/pause", headers=headers).status_code == 200
+        paused_hint = client.post(f"/api/v1/interviews/{sid}/hint", headers=headers)
+        assert paused_hint.status_code == 409
+
+        # Resume session
+        assert client.post(f"/api/v1/interviews/{sid}/resume", headers=headers).status_code == 200
+
+        # 4. Evict live store session to force SQLite hydration (verifying hints_json hydration!)
+        interview_store.delete_session(sid)
+        hint2 = client.post(f"/api/v1/interviews/{sid}/hint", headers=headers)
+        assert hint2.status_code == 200, hint2.text
+        h2_body = hint2.json()
+        assert h2_body["hint_level"] == 2
+        assert h2_body["hint_text"] == expected_hints[1]
+        assert h2_body["hint_text"] != "Think about the problem's inputs, expected outputs, and any natural invariants."
+        assert h2_body["turn"]["hints_given"] == [expected_hints[0], expected_hints[1]]
+        assert h2_body["session"]["active_question"]["id"] == q_id
+
+    def test_dsa_catalog_non_static_selection_exclude_ids_and_study_links(self, client: TestClient, users):
+        alice = users["alice"]
+        headers = _auth_headers(alice["token"])
+
+        # 1. Create two consecutive DSA sessions with identical role & difficulty
+        resp1 = client.post(
+            "/api/v1/interviews",
+            headers=headers,
+            json={
+                "interview_mode": "dsa",
+                "duration_minutes": 30,
+                "difficulty": "realistic",
+                "role_title": "Backend Engineer",
+                "company_name": "Stripe",
+            },
+        )
+        assert resp1.status_code == 201, resp1.text
+        s1 = resp1.json()
+        _assert_no_answer_keys(s1)
+
+        s1_coding_q = next(
+            sec["questions"][0]
+            for sec in s1["plan"]["sections"]
+            if sec["name"] == InterviewState.CODING_OR_CASE.value
+        )
+        cat_id_1 = s1_coding_q["catalog_problem_id"]
+        assert cat_id_1 is not None
+
+        resp2 = client.post(
+            "/api/v1/interviews",
+            headers=headers,
+            json={
+                "interview_mode": "dsa",
+                "duration_minutes": 30,
+                "difficulty": "realistic",
+                "role_title": "Backend Engineer",
+                "company_name": "Stripe",
+            },
+        )
+        assert resp2.status_code == 201, resp2.text
+        s2 = resp2.json()
+        _assert_no_answer_keys(s2)
+
+        s2_coding_q = next(
+            sec["questions"][0]
+            for sec in s2["plan"]["sections"]
+            if sec["name"] == InterviewState.CODING_OR_CASE.value
+        )
+        cat_id_2 = s2_coding_q["catalog_problem_id"]
+        assert cat_id_2 is not None
+        assert cat_id_2 != cat_id_1
+
+        # 2. Seed source_evidence LeetCode study links on session 1 and verify preservation across plan/session/report
+        sid1 = s1["session_id"]
+        interview_db.save_source_evidence(
+            sid1,
+            alice["username"],
+            [
+                {
+                    "id": "evi_lc_stripe_1",
+                    "source_id": "src_lc_stripe_1",
+                    "provider": "leetcode_discovery",
+                    "source_type": "leetcode_problem_link",
+                    "url": "https://leetcode.com/problems/lru-cache/",
+                    "title": "LeetCode 146. LRU Cache",
+                    "company": "Stripe",
+                    "role": "Backend Engineer",
+                    "interview_stage": "coding",
+                    "short_excerpt": "Frequently reported Stripe backend coding pattern.",
+                    "confidence_score": 0.85,
+                    "confidence_label": "High",
+                    "usage_permission": "discovery_only",
+                }
+            ],
+        )
+
+        # Session & plan responses preserve company_leetcode_links
+        status_s1 = client.get(f"/api/v1/interviews/{sid1}", headers=headers)
+        assert status_s1.status_code == 200
+        status_body = status_s1.json()
+        _assert_no_answer_keys(status_body)
+        assert any(
+            lnk.get("url") == "https://leetcode.com/problems/lru-cache/"
+            for lnk in status_body.get("company_leetcode_links", [])
+        )
+        assert any(
+            lnk.get("url") == "https://leetcode.com/problems/lru-cache/"
+            for lnk in status_body["plan"].get("company_leetcode_links", [])
+        )
+
+        # End session and verify report preserves company_leetcode_links + leetcode_practice_links
+        assert client.post(f"/api/v1/interviews/{sid1}/end", headers=headers).status_code == 200
+        rep_resp = client.get(f"/api/v1/interviews/{sid1}/report", headers=headers)
+        assert rep_resp.status_code == 200, rep_resp.text
+        rep_body = rep_resp.json()
+        assert any(
+            lnk.get("url") == "https://leetcode.com/problems/lru-cache/"
+            for lnk in rep_body.get("company_leetcode_links", [])
+        )
+        assert any(
+            lnk.get("url") == "https://leetcode.com/problems/lru-cache/"
+            for lnk in rep_body.get("leetcode_practice_links", [])
+        )

@@ -9,8 +9,8 @@ services:
       - "8000:8000"
     environment:
       - PORT=8000
-      - HIREME_DB_PATH=/app/data/hireme_jobs.db
-      - REDIS_URL=redis://redis:6379/0
+      - HIREME_DB_PATH=${HIREME_DB_PATH:-/app/data/hireme_jobs.db}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - APP_ENV=production
       - JWT_SECRET=${JWT_SECRET:?Set a unique JWT_SECRET of at least 32 characters}
       - BRAVE_SEARCH_API_KEY=${BRAVE_SEARCH_API_KEY:-}

@@ -26,6 +26,10 @@ import {
   ArrowDownRight,
   Minus,
   Info,
+  ExternalLink,
+  Calendar,
+  Users,
+  Layers,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -34,17 +38,21 @@ import { cn } from 'cn';
 import { usePreferences } from '@/context/PreferencesContext';
 import {
   fetchCandidateAnalytics,
-  isRecord,
-  asOptionalNumber,
+  fetchInterviewSources,
+  fetchInterviewStatusRaw,
+  normalizeInterviewSession,
 } from '@/lib/interviewApi';
 import {
   listInterviews,
   deleteInterview,
   calculateHubStatistics,
+  extractValidatedLeetCodeStudyLinks,
   READINESS_BANDS,
   INTERVIEW_TYPES,
   INTERVIEW_DIFFICULTIES,
   type CandidateAnalyticsSummary,
+  type CohortBenchmarkEntry,
+  type DiscoveredLeetCodeStudyLink,
   type InterviewSession,
   type InterviewType,
   type InterviewStatus,
@@ -57,12 +65,23 @@ function formatDelta(value: number): string {
   return '0.0';
 }
 
+function formatCohortLabel(raw: string): string {
+  return raw
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 export default function InterviewHubPage() {
   const { currentUser, isHydrated } = usePreferences();
   const [sessions, setSessions] = useState<InterviewSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState<CandidateAnalyticsSummary | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [recentLeetCodeLinks, setRecentLeetCodeLinks] = useState<DiscoveredLeetCodeStudyLink[]>([]);
+  const [recentLeetCodeContext, setRecentLeetCodeContext] = useState<{
+    roleTitle: string;
+    companyName: string;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | InterviewStatus>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | InterviewType>('all');
@@ -105,20 +124,57 @@ export default function InterviewHubPage() {
 
   const stats = useMemo(() => calculateHubStatistics(sessions), [sessions]);
 
-  const trajectoryTrendDelta = useMemo(() => {
-    if (!analytics) return null;
-    const rawUnknown: unknown = analytics;
-    if (isRecord(rawUnknown)) {
-      const directDelta = asOptionalNumber(rawUnknown.overall_trajectory_delta);
-      if (directDelta !== undefined) return directDelta;
+  const trajectoryTrendDelta =
+    analytics && typeof analytics.overall_trajectory_delta === 'number'
+      ? analytics.overall_trajectory_delta
+      : null;
+
+  useEffect(() => {
+    if (sessions.length === 0) {
+      return;
     }
-    if (analytics.trajectory.length >= 2) {
-      const first = analytics.trajectory[0].score;
-      const latest = analytics.trajectory[analytics.trajectory.length - 1].score;
-      return latest - first;
-    }
-    return 0;
-  }, [analytics]);
+
+    let active = true;
+    const latestSession = sessions[0];
+
+    void Promise.allSettled([
+      fetchInterviewStatusRaw(latestSession.id),
+      fetchInterviewSources(latestSession.id),
+    ]).then(([statusRes, sourcesRes]) => {
+      if (!active) return;
+      const live =
+        statusRes.status === 'fulfilled'
+          ? normalizeInterviewSession(statusRes.value)
+          : null;
+      const sources = sourcesRes.status === 'fulfilled' ? sourcesRes.value : [];
+      const extracted = extractValidatedLeetCodeStudyLinks({
+        sources,
+        companyQuestions: [
+          ...(latestSession.companyLeetCodeQuestions ?? []),
+          ...(live?.companyLeetCodeQuestions ?? []),
+          ...(live?.company_leetcode_questions ?? []),
+        ],
+        metadataRecords: [live?.metadata, live?.plan?.metadata],
+      });
+      setRecentLeetCodeLinks(extracted);
+      setRecentLeetCodeContext(
+        extracted.length > 0
+          ? {
+              roleTitle: live?.role_title || latestSession.jobTitle,
+              companyName: live?.company_name || latestSession.companyName,
+            }
+          : null
+      );
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [sessions]);
+
+  const visibleRecentLeetCodeLinks = sessions.length > 0 ? recentLeetCodeLinks : [];
+  const visibleRecentLeetCodeContext =
+    sessions.length > 0 ? recentLeetCodeContext : null;
 
   const filteredSessions = useMemo(() => {
     return sessions.filter((s) => {
@@ -152,14 +208,29 @@ export default function InterviewHubPage() {
     }
   }
 
-  const avgBandInfo = READINESS_BANDS[stats.averageReadinessBand] ?? READINESS_BANDS.developing;
+  const avgBandInfo = stats.averageReadinessBand
+    ? READINESS_BANDS[stats.averageReadinessBand]
+    : null;
   const isAdmin = isHydrated && currentUser?.role === 'admin';
   const strongDimensions = analytics?.strong_dimensions ?? [];
   const weakDimensions = analytics?.weak_dimensions ?? [];
-  const priorityFocusAreas =
+  const dimensionTrajectories = analytics?.dimension_trajectories ?? [];
+  const priorityCompetencies = analytics?.priority_competencies ?? [];
+  const sevenDayPlan = analytics?.seven_day_priority_plan ?? [];
+  const replaySummary = analytics?.replay_summary;
+  const cohortBenchmark = analytics?.cohort_benchmark ?? null;
+  const topPracticeItems: Array<{ key: string; label: string; score?: number | null }> =
     weakDimensions.length > 0
-      ? weakDimensions
-      : stats.areasToPractice;
+      ? weakDimensions.map((dim) => ({
+          key: dim.dimension,
+          label: dim.dimension_name,
+          score: dim.latest_score,
+        }))
+      : priorityCompetencies.map((comp) => ({
+          key: comp.dimension,
+          label: comp.dimension_name,
+          score: comp.latest_score,
+        }));
 
   return (
     <div className="min-h-screen bg-background text-foreground pb-20">
@@ -176,7 +247,7 @@ export default function InterviewHubPage() {
                 Interview Hub & History
               </h1>
               <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
-                Simulate calibrated technical screenings, DSA problem sets, and system design rounds.
+                Simulate calibrated technical screenings and system design rounds, with company-asked LeetCode self-study links for independent DSA practice.
                 Receive coaching reports with 0–4 rubrics for personal practice—no employer scoring or fabricated hiring probabilities.
               </p>
             </div>
@@ -236,38 +307,55 @@ export default function InterviewHubPage() {
                 </span>
               </div>
               <div className="mt-3 flex items-center gap-2">
-                <span
-                  className={`inline-flex items-center rounded-md border px-2.5 py-1 text-sm font-semibold ${avgBandInfo.badgeClass}`}
-                >
-                  {avgBandInfo.label}
-                </span>
+                {avgBandInfo ? (
+                  <span
+                    className={`inline-flex items-center rounded-md border px-2.5 py-1 text-sm font-semibold ${avgBandInfo.badgeClass}`}
+                  >
+                    {avgBandInfo.label}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-md border border-border bg-secondary px-2.5 py-1 text-sm font-semibold text-secondary-foreground">
+                    Baseline Pending
+                  </span>
+                )}
               </div>
               <p className="mt-2 text-xs text-muted-foreground line-clamp-2">
-                {avgBandInfo.description}
+                {avgBandInfo
+                  ? avgBandInfo.description
+                  : 'Complete an evaluated mock interview to establish your readiness band.'}
               </p>
             </div>
 
-            {/* Strong Skills */}
+            {/* Strong Dimensions */}
             <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Strong Skills
+                  Strong Dimensions
                 </span>
                 <span className="flex size-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
                   <Sparkles className="size-4" aria-hidden="true" />
                 </span>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {(strongDimensions.length > 0 ? strongDimensions : stats.strongSkills)
-                  .slice(0, 3)
-                  .map((skill) => (
+                {strongDimensions.length > 0 ? (
+                  strongDimensions.slice(0, 3).map((dim) => (
                     <span
-                      key={skill}
-                      className="inline-flex items-center rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
+                      key={dim.dimension}
+                      className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
                     >
-                      {skill}
+                      <span>{dim.dimension_name}</span>
+                      <span className="font-mono text-[11px] text-primary">
+                        {dim.latest_score.toFixed(1)}
+                      </span>
                     </span>
-                  ))}
+                  ))
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {analyticsLoading
+                      ? 'Loading analytics...'
+                      : 'No dimensions ≥ 3.0 recorded yet.'}
+                  </span>
+                )}
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
                 Consistently scored 3.0+ across evaluation rubrics.
@@ -285,14 +373,27 @@ export default function InterviewHubPage() {
                 </span>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {priorityFocusAreas.slice(0, 2).map((area) => (
-                  <span
-                    key={area}
-                    className="inline-flex items-center rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
-                  >
-                    {area}
+                {topPracticeItems.length > 0 ? (
+                  topPracticeItems.slice(0, 2).map((area) => (
+                    <span
+                      key={area.key}
+                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                    >
+                      <span>{area.label}</span>
+                      {area.score !== undefined && area.score !== null && (
+                        <span className="font-mono text-[11px]">
+                          {area.score.toFixed(1)}
+                        </span>
+                      )}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {analyticsLoading
+                      ? 'Loading focus areas...'
+                      : 'No recurring weak areas flagged yet.'}
                   </span>
-                ))}
+                )}
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
                 Recommended focus areas highlighted in coaching reports.
@@ -357,28 +458,37 @@ export default function InterviewHubPage() {
                 ))}
               </div>
             ) : !analytics || analytics.total_sessions === 0 ? (
-              <div className="mt-4 flex flex-col gap-2 rounded-xl border border-dashed border-border bg-muted/20 p-5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                  <div className="space-y-1">
-                    <p className="text-sm font-medium text-foreground">
-                      {!currentUser
-                        ? 'Sign in to track your longitudinal skill trajectory'
-                        : 'Complete your first evaluated mock interview to unlock trajectory analytics'}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {!currentUser
-                        ? 'Guest sessions are temporary. Signed-in accounts track dimension deltas across completed rounds and question replays.'
-                        : 'Once at least one session reaches report_ready, this panel charts your strong dimensions, recurring weak spots, and replay gains.'}
-                    </p>
+              <div className="mt-4 space-y-4">
+                <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border bg-muted/20 p-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">
+                        {!currentUser
+                          ? 'Sign in to track your longitudinal skill trajectory'
+                          : 'Complete your first evaluated mock interview to unlock trajectory analytics'}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {!currentUser
+                          ? 'Guest sessions are temporary. Signed-in accounts track dimension deltas across completed rounds and question replays.'
+                          : 'Once at least one session reaches report_ready, this panel charts your strong dimensions, recurring weak spots, replay gains, and 7-day priority plan.'}
+                      </p>
+                    </div>
                   </div>
+                  <Link
+                    href="/interviews/new"
+                    className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'shrink-0 self-start sm:self-center')}
+                  >
+                    Launch Practice Round
+                  </Link>
                 </div>
-                <Link
-                  href="/interviews/new"
-                  className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'shrink-0 self-start sm:self-center')}
-                >
-                  Launch Practice Round
-                </Link>
+
+                {analytics && cohortBenchmark && (
+                  <CohortBenchmarkPanel
+                    benchmark={cohortBenchmark}
+                    fallbackDisclaimer={analytics.cohort_sample_disclaimer}
+                  />
+                )}
               </div>
             ) : (
               <div className="mt-5 space-y-5">
@@ -400,10 +510,18 @@ export default function InterviewHubPage() {
                           {strongDimensions.length > 0 ? (
                             strongDimensions.map((dim) => (
                               <span
-                                key={dim}
-                                className="inline-flex items-center rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                                key={dim.dimension}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                               >
-                                {dim}
+                                <span>{dim.dimension_name}</span>
+                                <span className="font-mono text-[11px]">
+                                  {dim.latest_score.toFixed(1)}
+                                </span>
+                                {Math.abs(dim.trajectory_delta) > 0.05 && (
+                                  <span className="font-mono text-[10px] opacity-80">
+                                    ({formatDelta(dim.trajectory_delta)})
+                                  </span>
+                                )}
                               </span>
                             ))
                           ) : (
@@ -421,10 +539,18 @@ export default function InterviewHubPage() {
                           {weakDimensions.length > 0 ? (
                             weakDimensions.map((dim) => (
                               <span
-                                key={dim}
-                                className="inline-flex items-center rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                                key={dim.dimension}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
                               >
-                                {dim}
+                                <span>{dim.dimension_name}</span>
+                                <span className="font-mono text-[11px]">
+                                  {dim.latest_score.toFixed(1)}
+                                </span>
+                                {Math.abs(dim.trajectory_delta) > 0.05 && (
+                                  <span className="font-mono text-[10px] opacity-80">
+                                    ({formatDelta(dim.trajectory_delta)})
+                                  </span>
+                                )}
                               </span>
                             ))
                           ) : (
@@ -437,7 +563,7 @@ export default function InterviewHubPage() {
                     </div>
                   </div>
 
-                  {/* Replay Improvements Summary */}
+                  {/* Replay Improvements Summary (`replay_summary`) */}
                   <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -448,7 +574,7 @@ export default function InterviewHubPage() {
                     <div className="flex items-baseline gap-3">
                       <div>
                         <div className="text-2xl font-extrabold font-mono text-foreground">
-                          {analytics.replays_completed}
+                          {replaySummary?.replayed_turns_count ?? analytics.replays_completed}
                         </div>
                         <div className="text-[11px] text-muted-foreground">
                           replayed turns
@@ -459,57 +585,159 @@ export default function InterviewHubPage() {
                         <div
                           className={cn(
                             'text-2xl font-extrabold font-mono',
-                            analytics.avg_replay_delta > 0
+                            (replaySummary?.average_improvement_delta ?? analytics.avg_replay_delta) > 0
                               ? 'text-emerald-600 dark:text-emerald-400'
-                              : analytics.avg_replay_delta < 0
+                              : (replaySummary?.average_improvement_delta ?? analytics.avg_replay_delta) < 0
                                 ? 'text-red-600 dark:text-red-400'
                                 : 'text-foreground'
                           )}
                         >
-                          {formatDelta(analytics.avg_replay_delta)}
+                          {formatDelta(
+                            replaySummary?.average_improvement_delta ?? analytics.avg_replay_delta
+                          )}
                         </div>
                         <div className="text-[11px] text-muted-foreground">
                           avg replay delta
                         </div>
                       </div>
+                      {replaySummary && replaySummary.total_replay_attempts > 0 && (
+                        <>
+                          <div className="h-8 w-px bg-border" />
+                          <div>
+                            <div className="text-2xl font-extrabold font-mono text-foreground">
+                              {replaySummary.improved_turns_count}/{replaySummary.replayed_turns_count}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              improved ({replaySummary.total_replay_attempts} attempts)
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      {analytics.replays_completed > 0
-                        ? `Across ${analytics.replays_completed} re-attempted question(s), revised answers shifted rubric scores by ${formatDelta(analytics.avg_replay_delta)} points on average.`
+                      {(replaySummary?.replayed_turns_count ?? analytics.replays_completed) > 0
+                        ? `Across ${replaySummary?.replayed_turns_count ?? analytics.replays_completed} re-attempted turn(s), revised answers shifted rubric scores by ${formatDelta(replaySummary?.average_improvement_delta ?? analytics.avg_replay_delta)} points on average.`
                         : 'Open any completed report and use "Replay Question" to iterate on weak answers and measure rubric gains.'}
                     </p>
                   </div>
 
-                  {/* Priority Focus Areas */}
+                  {/* Priority Competencies (`priority_competencies`) */}
                   <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        Priority Focus Areas
+                        Priority Competencies
                       </h3>
                       <Target className="size-4 text-amber-500" aria-hidden="true" />
                     </div>
-                    <ul className="space-y-2">
-                      {priorityFocusAreas.slice(0, 3).map((area, index) => (
-                        <li
-                          key={area}
-                          className="flex items-center justify-between rounded-lg border border-border/70 bg-card px-3 py-2 text-xs"
-                        >
-                          <span className="font-medium text-foreground">{area}</span>
-                          <span
-                            className={cn(
-                              'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
-                              index === 0
-                                ? 'bg-red-500/10 text-red-700 dark:text-red-300'
-                                : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                            )}
+                    {priorityCompetencies.length > 0 ? (
+                      <ul className="space-y-2">
+                        {priorityCompetencies.slice(0, 3).map((comp) => (
+                          <li
+                            key={comp.dimension}
+                            className="rounded-lg border border-border/70 bg-card px-3 py-2 text-xs space-y-1"
                           >
-                            {index === 0 ? 'High Priority' : 'Focus'}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-foreground">
+                                {comp.dimension_name}
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {comp.latest_score !== null && (
+                                  <span className="font-mono text-[11px] text-muted-foreground">
+                                    {comp.latest_score.toFixed(1)}/4.0
+                                  </span>
+                                )}
+                                <span
+                                  className={cn(
+                                    'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
+                                    comp.priority.toLowerCase() === 'high'
+                                      ? 'bg-red-500/10 text-red-700 dark:text-red-300'
+                                      : comp.priority.toLowerCase() === 'medium'
+                                        ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                        : 'bg-secondary text-secondary-foreground'
+                                  )}
+                                >
+                                  {comp.priority}
+                                </span>
+                              </div>
+                            </div>
+                            {comp.recommended_focus && (
+                              <p className="text-[11px] text-muted-foreground line-clamp-2">
+                                {comp.recommended_focus}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        No priority competency gaps flagged.
+                      </p>
+                    )}
                   </div>
                 </div>
+
+                {/* Dimension Trajectories (`dimension_trajectories`) */}
+                {dimensionTrajectories.length > 0 && (
+                  <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        <Layers className="size-3.5 text-primary" aria-hidden="true" />
+                        Dimension Trajectories ({dimensionTrajectories.length})
+                      </h3>
+                      <span className="text-[11px] font-mono text-muted-foreground">
+                        First → Latest (0.0 – 4.0)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {dimensionTrajectories.map((dim) => (
+                        <div
+                          key={dim.dimension}
+                          className="rounded-lg border border-border bg-card p-3 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-foreground truncate">
+                              {dim.dimension_name}
+                            </span>
+                            <span
+                              className={cn(
+                                'rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize shrink-0',
+                                dim.trend === 'improving'
+                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                  : dim.trend === 'declining'
+                                    ? 'bg-red-500/10 text-red-700 dark:text-red-300'
+                                    : 'bg-secondary text-secondary-foreground'
+                              )}
+                            >
+                              {dim.trend}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                            <span>
+                              {dim.first_score.toFixed(1)} → {dim.latest_score.toFixed(1)} (avg{' '}
+                              {dim.average_score.toFixed(1)})
+                            </span>
+                            <span
+                              className={cn(
+                                'font-semibold',
+                                dim.trajectory_delta > 0.05
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : dim.trajectory_delta < -0.05
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-muted-foreground'
+                              )}
+                            >
+                              {formatDelta(dim.trajectory_delta)}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-muted-foreground">
+                            {dim.sessions_count} session{dim.sessions_count === 1 ? '' : 's'} •{' '}
+                            {dim.attempts_count} attempt{dim.attempts_count === 1 ? '' : 's'}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Session Score Trajectory Timeline */}
                 {analytics.trajectory.length > 0 && (
@@ -563,15 +791,129 @@ export default function InterviewHubPage() {
                   </div>
                 )}
 
-                {analytics.cohort_sample_disclaimer && (
+                {/* 7-Day Priority Practice Plan (`seven_day_priority_plan`) */}
+                {sevenDayPlan.length > 0 && (
+                  <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        <Calendar className="size-3.5 text-primary" aria-hidden="true" />
+                        7-Day Priority Practice Plan
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground">
+                        Tailored to your recurring competency gaps
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                      {sevenDayPlan.map((dayItem) => (
+                        <div
+                          key={dayItem.day}
+                          className="rounded-lg border border-border bg-card p-3 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
+                              Day {dayItem.day}
+                            </span>
+                            {dayItem.competency && (
+                              <span className="truncate text-[10px] font-medium text-muted-foreground">
+                                {formatCohortLabel(dayItem.competency)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-semibold text-foreground">
+                            {dayItem.theme}
+                          </div>
+                          {dayItem.objective && (
+                            <p className="text-[11px] text-muted-foreground leading-snug">
+                              {dayItem.objective}
+                            </p>
+                          )}
+                          {dayItem.drill && (
+                            <p className="border-t border-border/60 pt-1.5 text-[11px] text-foreground/90 leading-snug">
+                              <span className="font-semibold">Drill:</span> {dayItem.drill}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Consented Cohort Benchmark (`cohort_benchmark`) */}
+                {cohortBenchmark ? (
+                  <CohortBenchmarkPanel
+                    benchmark={cohortBenchmark}
+                    fallbackDisclaimer={analytics.cohort_sample_disclaimer}
+                  />
+                ) : analytics.cohort_sample_disclaimer ? (
                   <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
                     <Info className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>{analytics.cohort_sample_disclaimer}</span>
                   </p>
-                )}
+                ) : null}
               </div>
             )}
           </section>
+
+          {/* Discovered Company-Asked LeetCode Self-Study Links */}
+          {visibleRecentLeetCodeLinks.length > 0 && (
+            <section
+              aria-labelledby="hub-leetcode-study-heading"
+              className="mt-6 rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3"
+            >
+              <div className="flex flex-col gap-1 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2
+                    id="hub-leetcode-study-heading"
+                    className="flex items-center gap-2 text-sm font-bold text-foreground"
+                  >
+                    <Code2 className="size-4 text-primary" aria-hidden="true" />
+                    Company-Asked LeetCode Self-Study Links
+                    {visibleRecentLeetCodeContext && (
+                      <span className="text-xs font-normal text-muted-foreground">
+                        ({visibleRecentLeetCodeContext.roleTitle} @ {visibleRecentLeetCodeContext.companyName})
+                      </span>
+                    )}
+                  </h2>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    DSA problems are provided as LeetCode-only self-study links to solve independently—not asked as live quiz questions.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleRecentLeetCodeLinks.slice(0, 6).map((item) => (
+                  <a
+                    key={item.slug}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex flex-col justify-between gap-2 rounded-xl border border-border bg-background/60 p-3 text-xs transition-colors hover:border-primary/40"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {item.problemNumber !== undefined && (
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                            #{item.problemNumber}
+                          </span>
+                        )}
+                        {item.difficulty && (
+                          <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-secondary-foreground">
+                            {item.difficulty}
+                          </span>
+                        )}
+                        <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          {item.sourceBasis}
+                        </span>
+                      </div>
+                      <ExternalLink className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    </div>
+                    <div className="font-semibold text-foreground group-hover:text-primary transition-colors">
+                      {item.title}
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </div>
 
@@ -852,6 +1194,122 @@ export default function InterviewHubPage() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function CohortBenchmarkPanel({
+  benchmark,
+  fallbackDisclaimer,
+}: {
+  benchmark: NonNullable<CandidateAnalyticsSummary['cohort_benchmark']>;
+  fallbackDisclaimer?: string;
+}) {
+  const threshold = benchmark.sample_size_threshold || 20;
+  const cohortEntries: CohortBenchmarkEntry[] = Object.values(benchmark.cohorts ?? {});
+  const isSufficient = Boolean(benchmark.sample_size_sufficient);
+
+  return (
+    <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          <Users className="size-3.5 text-primary" aria-hidden="true" />
+          Consented Cohort Benchmark ({formatCohortLabel(benchmark.cohort_by)})
+        </h3>
+        <span className="rounded-md border border-border bg-card px-2 py-0.5 text-[10px] font-mono text-muted-foreground">
+          {isSufficient
+            ? `n = ${benchmark.total_consented_sessions} consented sessions (≥ ${threshold})`
+            : `Suppressed (< ${threshold} consented sessions)`}
+        </span>
+      </div>
+
+      {!isSufficient ? (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-100"
+        >
+          <Info className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-semibold">
+              Comparative Cohort Benchmarks Suppressed (&lt; {threshold} Sample Threshold)
+            </p>
+            <p className="text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+              {benchmark.disclaimer ||
+                fallbackDisclaimer ||
+                `Fewer than ${threshold} consented sessions are available for this cohort, so comparative scores and readiness distributions are withheld to avoid misleading small-sample claims.`}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {cohortEntries.map((entry) => (
+            <div
+              key={entry.cohort}
+              className="rounded-lg border border-border bg-card p-3.5 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">
+                  {formatCohortLabel(entry.cohort)}
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {entry.sample_size_sufficient
+                    ? `n = ${entry.sample_size}`
+                    : `< ${entry.sample_size_threshold || threshold} (suppressed)`}
+                </span>
+              </div>
+
+              {!entry.sample_size_sufficient ? (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  {entry.disclaimer ||
+                    `Suppressed (< ${entry.sample_size_threshold || threshold} consented sessions in cohort).`}
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-baseline gap-4 text-xs">
+                    <div>
+                      <span className="text-muted-foreground">Mean: </span>
+                      <span className="font-mono font-bold text-foreground">
+                        {entry.mean_overall_score !== null
+                          ? `${entry.mean_overall_score.toFixed(2)} / 4.0`
+                          : 'N/A'}
+                      </span>
+                    </div>
+                    {entry.median_overall_score !== null && (
+                      <div>
+                        <span className="text-muted-foreground">Median: </span>
+                        <span className="font-mono font-semibold text-foreground">
+                          {entry.median_overall_score.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {Object.keys(entry.readiness_band_distribution ?? {}).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {Object.entries(entry.readiness_band_distribution).map(
+                        ([band, count]) => (
+                          <span
+                            key={band}
+                            className="rounded-md bg-secondary px-2 py-0.5 text-[10px] font-medium text-secondary-foreground"
+                          >
+                            {band}: {count}
+                          </span>
+                        )
+                      )}
+                    </div>
+                  )}
+
+                  {entry.comparative_summary && (
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      {entry.comparative_summary}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -30,7 +30,11 @@ if _BACKEND_DIR not in sys.path:
     sys.path.insert(0, _BACKEND_DIR)
 
 import interview_db
-from interview_research import run_company_interview_research
+from interview_dsa_catalog import DSA_CATALOG_PROBLEMS
+from interview_research import (
+    discover_company_leetcode_problems,
+    run_company_interview_research,
+)
 from interview_store import interview_store
 from models.interview import (
     CompetencyItem,
@@ -538,6 +542,79 @@ async def run_two_minute_prep_pipeline(
         if "research_degraded" not in degraded_flags:
             degraded_flags.append("research_degraded")
 
+    # Discover company/role LeetCode-only self-study links (cross-verified across Brave/NIM/catalog)
+    company_leetcode_links: List[Dict[str, Any]] = []
+    try:
+        extra_lc = research_bundle.get("company_leetcode_links") if isinstance(research_bundle, dict) else None
+        discovered_lc = await asyncio.wait_for(
+            discover_company_leetcode_problems(
+                company=ctx_summary["company"],
+                role=ctx_summary["title"],
+                level=ctx_summary["experience_level"],
+                research_snippets=research_bundle.get("evidence_items"),
+                catalog_items=DSA_CATALOG_PROBLEMS,
+                session_id=session_id,
+                username=username,
+                adapter=nim,
+            ),
+            timeout=20.0,
+        )
+        seen_lc_slugs: set[str] = set()
+        for lc_item in (list(extra_lc or []) + list(discovered_lc or [])):
+            if isinstance(lc_item, dict) and lc_item.get("slug") and lc_item.get("url"):
+                slug_key = str(lc_item["slug"]).lower()
+                if slug_key not in seen_lc_slugs:
+                    seen_lc_slugs.add(slug_key)
+                    company_leetcode_links.append(lc_item)
+    except Exception as exc:
+        log.warning("Company LeetCode discovery degraded for %s: %s", session_id, exc)
+
+    if company_leetcode_links:
+        try:
+            external_lc_links = [
+                lc
+                for lc in company_leetcode_links
+                if lc.get("source_basis") in ("web_search", "llm_knowledge")
+                or lc.get("verified_via") in ("web_search", "llm_suggested")
+            ]
+            if external_lc_links and interview_db.get_session(session_id, username):
+                lc_evidence_rows: List[Dict[str, Any]] = []
+                for lc in external_lc_links:
+                    slug = str(lc.get("slug") or "")
+                    num = lc.get("problem_number")
+                    title_str = str(lc.get("title") or slug.replace("-", " ").title())
+                    display_title = f"#{num}. {title_str}" if num else title_str
+                    diff = str(lc.get("difficulty") or "Medium")
+                    topic = str(lc.get("topic") or "Algorithms & Data Structures")
+                    source_basis = str(lc.get("source_basis") or "catalog")
+                    verified_via = str(lc.get("verified_via") or "catalog")
+                    role_rel = str(lc.get("role_relevance") or "")
+                    conf_score = 0.85 if verified_via == "catalog" else (0.78 if verified_via == "web_search" else 0.55)
+                    conf_label = "High" if verified_via in ("catalog", "web_search") else "Medium"
+                    lc_evidence_rows.append(
+                        {
+                            "id": f"evi_lc_{session_id[:8]}_{slug[:24]}",
+                            "source_id": f"lc_prob_{slug}",
+                            "provider": "company_leetcode_discovery",
+                            "source_type": "leetcode_problem_link",
+                            "url": lc["url"],
+                            "title": display_title,
+                            "author_or_community": f"LeetCode ({verified_via})",
+                            "date_kind": "unknown",
+                            "company": ctx_summary["company"],
+                            "role": ctx_summary["title"],
+                            "interview_stage": "coding",
+                            "short_excerpt": f"[{diff} | {topic} | source_basis={source_basis} | verified_via={verified_via}] {role_rel}"[:350],
+                            "confidence_score": conf_score,
+                            "confidence_label": conf_label,
+                            "usage_permission": "discovery_only",
+                            "removal_status": "active",
+                        }
+                    )
+                interview_db.save_source_evidence(session_id, username, lc_evidence_rows)
+        except Exception as exc:
+            log.debug("Could not persist company LeetCode evidence for %s: %s", session_id, exc)
+
     stages_completed.append("research_retrieved")
     _publish_progress(
         session_id=session_id,
@@ -548,6 +625,7 @@ async def run_two_minute_prep_pipeline(
         extra={
             "evidence_count": len(research_bundle.get("evidence_items") or []),
             "patterns_count": len(research_bundle.get("patterns") or []),
+            "company_leetcode_count": len(company_leetcode_links),
             "date_window_months": research_bundle.get("date_window_months", 18),
             "expanded_to_36m": bool(research_bundle.get("expanded_to_36m", False)),
             "degraded": "research_degraded" in degraded_flags,
@@ -559,6 +637,7 @@ async def run_two_minute_prep_pipeline(
     working_base.competency_matrix = competencies
     working_base.metadata["competencies_source"] = competencies_source
     working_base.metadata["research_patterns_count"] = len(research_bundle.get("patterns") or [])
+    working_base.metadata["company_leetcode_links"] = list(company_leetcode_links)
 
     candidate_sections, q_source_map = _build_enriched_sections(
         base_plan=working_base,
@@ -615,6 +694,7 @@ async def run_two_minute_prep_pipeline(
         final_state = InterviewState.READY.value
         if live:
             live.plan = merged_plan
+            live.metadata["company_leetcode_links"] = list(company_leetcode_links)
             existing_flags = list(live.metadata.get("degraded_flags") or [])
             for fl in degraded_flags:
                 if fl not in existing_flags:
@@ -694,6 +774,7 @@ async def run_two_minute_prep_pipeline(
                 "degraded_flags": list(degraded_flags),
                 "evidence_count": len(research_bundle.get("evidence_items") or []),
                 "patterns_count": len(research_bundle.get("patterns") or []),
+                "company_leetcode_count": len(company_leetcode_links),
                 "preserved_asked_count": len(preserved_ids),
                 "updated_questions_count": len(updated_ids),
                 "message": (
@@ -712,6 +793,8 @@ async def run_two_minute_prep_pipeline(
         "degraded_flags": degraded_flags,
         "evidence_count": len(research_bundle.get("evidence_items") or []),
         "patterns_count": len(research_bundle.get("patterns") or []),
+        "company_leetcode_count": len(company_leetcode_links),
+        "company_leetcode_links": company_leetcode_links,
         "preserved_question_ids": preserved_ids,
         "updated_question_ids": updated_ids,
         "plan": merged_plan,

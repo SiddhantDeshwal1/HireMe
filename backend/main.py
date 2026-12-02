@@ -1136,11 +1136,34 @@ async def chat_status_endpoint():
     return get_chat_status()
 
 
+def _derive_chat_client_id(request: Request, current_user: dict[str, Any] | None) -> str:
+    """Derive chat rate-limit key from authenticated username, falling back to forwarded/client IP."""
+    if current_user and isinstance(current_user, dict):
+        username = str(current_user.get("username") or "").strip().lower()
+        if username:
+            return f"user:{username}"
+
+    forwarded_for = (request.headers.get("x-forwarded-for") or "").strip()
+    if forwarded_for:
+        leftmost_ip = forwarded_for.split(",", 1)[0].strip()
+        if leftmost_ip:
+            return f"ip:{leftmost_ip}"
+
+    if request.client and request.client.host:
+        return f"ip:{request.client.host}"
+
+    return "anonymous"
+
+
 @app.post("/api/v1/chat/stream")
-async def chat_stream_endpoint(payload: ChatRequest, request: Request):
+async def chat_stream_endpoint(
+    payload: ChatRequest,
+    request: Request,
+    current_user: dict | None = Depends(get_current_user_optional),
+):
     """Stream AI copilot responses over Server-Sent Events (SSE)."""
-    client_ip = request.client.host if request.client else "anonymous"
-    allowed, retry_after = check_rate_limit(client_ip)
+    client_id = _derive_chat_client_id(request, current_user)
+    allowed, retry_after = check_rate_limit(client_id)
     if not allowed:
         raise HTTPException(
             status_code=429,
@@ -1148,7 +1171,7 @@ async def chat_stream_endpoint(payload: ChatRequest, request: Request):
             headers={"Retry-After": str(retry_after)},
         )
     return StreamingResponse(
-        stream_nvidia_chat(payload, client_id=client_ip),
+        stream_nvidia_chat(payload, client_id=client_id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -1159,17 +1182,21 @@ async def chat_stream_endpoint(payload: ChatRequest, request: Request):
 
 
 @app.post("/api/v1/chat")
-async def chat_complete_endpoint(payload: ChatRequest, request: Request):
+async def chat_complete_endpoint(
+    payload: ChatRequest,
+    request: Request,
+    current_user: dict | None = Depends(get_current_user_optional),
+):
     """Non-streaming AI copilot completion endpoint."""
-    client_ip = request.client.host if request.client else "anonymous"
-    allowed, retry_after = check_rate_limit(client_ip)
+    client_id = _derive_chat_client_id(request, current_user)
+    allowed, retry_after = check_rate_limit(client_id)
     if not allowed:
         raise HTTPException(
             status_code=429,
             detail=f"Rate limit exceeded. Try again in {retry_after}s.",
             headers={"Retry-After": str(retry_after)},
         )
-    return await complete_nvidia_chat(payload, client_id=client_ip)
+    return await complete_nvidia_chat(payload, client_id=client_id)
 
 
 

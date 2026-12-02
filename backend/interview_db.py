@@ -881,8 +881,9 @@ def save_questions(
     with db:
         for q in questions:
             qid = q.get("id") or f"q_{uuid.uuid4().hex[:10]}"
+            has_hints = 1 if "hints" in q else 0
             db.execute("""
-                INSERT OR REPLACE INTO interview_questions (
+                INSERT INTO interview_questions (
                     id, session_id, username, plan_id, section_name, order_index,
                     question_type, competencies_json, difficulty, prompt_text,
                     allowed_clarifications_json, expected_answer_elements_json,
@@ -891,6 +892,30 @@ def save_questions(
                     source_ids_json, source_confidence, catalog_problem_id,
                     answer_key_visibility, hints_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    plan_id = excluded.plan_id,
+                    section_name = excluded.section_name,
+                    order_index = excluded.order_index,
+                    question_type = excluded.question_type,
+                    competencies_json = excluded.competencies_json,
+                    difficulty = excluded.difficulty,
+                    prompt_text = excluded.prompt_text,
+                    allowed_clarifications_json = excluded.allowed_clarifications_json,
+                    expected_answer_elements_json = excluded.expected_answer_elements_json,
+                    common_errors_json = excluded.common_errors_json,
+                    follow_up_rules_json = excluded.follow_up_rules_json,
+                    maximum_follow_ups = excluded.maximum_follow_ups,
+                    time_limit_seconds = excluded.time_limit_seconds,
+                    score_weights_json = excluded.score_weights_json,
+                    weights_locked_at = excluded.weights_locked_at,
+                    source_ids_json = excluded.source_ids_json,
+                    source_confidence = excluded.source_confidence,
+                    catalog_problem_id = excluded.catalog_problem_id,
+                    answer_key_visibility = excluded.answer_key_visibility,
+                    hints_json = CASE
+                        WHEN ? THEN excluded.hints_json
+                        ELSE interview_questions.hints_json
+                    END
             """, (
                 qid,
                 session_id,
@@ -915,6 +940,7 @@ def save_questions(
                 q.get("catalog_problem_id"),
                 q.get("answer_key_visibility", "hidden"),
                 _dumps_list(q.get("hints", [])),
+                has_hints,
             ))
 
     return get_questions(session_id, username, include_evaluator_only=True, conn=conn)

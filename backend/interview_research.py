@@ -31,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import html
+import inspect
 import logging
 import os
 import re
@@ -55,10 +56,22 @@ from cache import cache
 from database import get_connection
 import interview_db
 try:
-    from interview_dsa_catalog import DSA_CATALOG_PROBLEMS
+    from interview_dsa_catalog import (
+        DSA_CATALOG_PROBLEMS,
+        _ROLE_TOPIC_HINTS,
+        get_catalog_leetcode_entries,
+    )
 except ImportError:
-    from backend.interview_dsa_catalog import DSA_CATALOG_PROBLEMS
-from nvidia_adapter import NvidiaAdapter, is_nvidia_adapter_configured
+    from backend.interview_dsa_catalog import (
+        DSA_CATALOG_PROBLEMS,
+        _ROLE_TOPIC_HINTS,
+        get_catalog_leetcode_entries,
+    )
+from nvidia_adapter import (
+    NvidiaAdapter,
+    is_nvidia_adapter_configured,
+    normalize_leetcode_problem_entry,
+)
 from research import safe_source_url
 
 log = logging.getLogger(__name__)
@@ -941,6 +954,67 @@ class MediumLinkDiscoveryAdapter:
         return results
 
 
+def _normalize_leetcode_problem_url(url: Optional[str]) -> Optional[Tuple[str, str]]:
+    """
+    Strictly validate and canonicalize a LeetCode problem URL to
+    `(slug, 'https://leetcode.com/problems/<slug>/')`.
+    Rejects non-LeetCode platforms, /discuss/ URLs, reserved slugs, and SSRF-unsafe URLs.
+    """
+    if not url or not isinstance(url, str):
+        return None
+    raw = url.strip()
+    # Allow http://leetcode.com/... during normalization if safe_source_url blocks http?
+    # Keep SSRF safety: require https:// (consistent with safe_source_url).
+    safe = safe_source_url(raw)
+    if not safe:
+        return None
+    parsed = urlsplit(safe)
+    host = (parsed.hostname or "").lower()
+    if host not in ("leetcode.com", "www.leetcode.com"):
+        return None
+    m = re.match(r"^/problems/([a-z0-9]+(?:-[a-z0-9]+)*)(?:/.*)?$", parsed.path or "", re.IGNORECASE)
+    if not m:
+        return None
+    slug = m.group(1).lower()
+    if slug in _RESERVED_LC_PROBLEM_SLUGS or not _LEETCODE_SLUG_RE.match(slug):
+        return None
+    return slug, f"https://leetcode.com/problems/{slug}/"
+
+
+normalize_leetcode_problem_url = _normalize_leetcode_problem_url
+
+
+def _extract_lc_number_and_title(title: str, desc: str, slug: str) -> Tuple[Optional[int], str, str]:
+    """Extract problem_number, clean title, and difficulty from search result title/snippet."""
+    raw_title = (title or "").strip()
+    raw_desc = (desc or "").strip()
+    combined = f"{raw_title} {raw_desc}"
+
+    num: Optional[int] = None
+    m_lead = re.match(r"^\s*(\d{1,4})\s*\.\s+(.+)$", raw_title)
+    if m_lead:
+        num = int(m_lead.group(1))
+        clean_title = m_lead.group(2).strip()
+    else:
+        clean_title = raw_title
+        m_ref = re.search(r"\b(?:LeetCode|LC)\s*#?\s*(\d{1,4})\b", combined, re.IGNORECASE)
+        if not m_ref:
+            m_ref = re.search(r"(?:^|\s)#(\d{1,4})\b", combined)
+        if m_ref:
+            num = int(m_ref.group(1))
+
+    clean_title = re.sub(r"\s*[-|–]\s*LeetCode.*$", "", clean_title, flags=re.IGNORECASE).strip()
+    if not clean_title or clean_title.lower() in ("leetcode", "problem", "problems"):
+        clean_title = slug.replace("-", " ").title()
+
+    diff = "Medium"
+    m_diff = re.search(r"\b(Easy|Medium|Hard)\b", combined, re.IGNORECASE)
+    if m_diff:
+        diff = m_diff.group(1).capitalize()
+
+    return num, clean_title, diff
+
+
 class LeetCodeLinkDiscoveryAdapter:
     """
     Discovers public LeetCode Discuss and LeetCode problem URLs via Brave Search
@@ -962,62 +1036,92 @@ class LeetCodeLinkDiscoveryAdapter:
     def _is_problem_url(url: str) -> bool:
         return _normalize_leetcode_problem_url(url) is not None
 
+    @staticmethod
+    def extract_inline_problem_urls(text: str) -> List[Tuple[str, str]]:
+        """Extract all canonical `(slug, url)` LeetCode problem links embedded in text."""
+        found: List[Tuple[str, str]] = []
+        seen: set[str] = set()
+        for match in _LEETCODE_INLINE_URL_RE.finditer(text or ""):
+            norm = _normalize_leetcode_problem_url(match.group(0))
+            if norm and norm[0] not in seen:
+                seen.add(norm[0])
+                found.append(norm)
+        return found
+
     async def discover_problems(
         self,
         company: str,
         role: str,
         freshness: Optional[str] = None,
         count: int = 8,
+        include_discuss_inline: bool = True,
     ) -> List[Dict[str, Any]]:
-        """Discover canonical `https://leetcode.com/problems/<slug>/` links via Brave Search."""
+        """
+        Discover canonical `https://leetcode.com/problems/<slug>/` links via Brave Search,
+        querying both `site:leetcode.com/problems` and (optionally) `site:leetcode.com/discuss`
+        for inline problem links and problem numbers mentioned in titles/snippets.
+        """
         c = _sanitize_query_term(company) or "Software"
         r = _sanitize_query_term(role)
-        queries = [f'site:leetcode.com/problems "{c}" "{r}"'.strip()]
+        queries: List[str] = [f'site:leetcode.com/problems "{c}" "{r}"'.strip()]
+        if include_discuss_inline:
+            queries.append(f'site:leetcode.com/discuss "{c}" "{r}"'.strip())
         if r:
             queries.append(f'site:leetcode.com/problems "{c}"')
 
         results: List[Dict[str, Any]] = []
         seen_slugs: set[str] = set()
         for idx, query in enumerate(queries):
-            if idx > 0 and len(results) >= 2:
+            if idx >= 2 and len(results) >= 2:
                 break
             hits = await self.search_provider.search(query, count=count, freshness=freshness)
             for hit in hits:
-                norm = _normalize_leetcode_problem_url(hit.get("url"))
-                if not norm:
-                    continue
-                slug, canonical_problem_url = norm
-                if slug in seen_slugs:
-                    continue
-                seen_slugs.add(slug)
-
                 raw_title = sanitize_research_text(hit.get("title") or "", max_len=180)
                 raw_desc = sanitize_research_text(hit.get("description") or "", max_len=280)
-                num, clean_title, difficulty = _extract_lc_number_and_title(raw_title, raw_desc, slug)
-                hint_summary = f"LeetCode problem link for {c} {r or 'engineering'}: {clean_title}"[:240]
                 published_at, claimed_at, date_kind = classify_and_parse_dates(hit)
-                results.append(
-                    {
-                        "source_id": f"lcp_{compute_content_hash(clean_title, slug, canonical_problem_url)[:12]}",
-                        "provider": "leetcode_discovery",
-                        "source_type": "leetcode_problem_link",
-                        "url": canonical_problem_url,
-                        "slug": slug,
-                        "problem_number": num,
-                        "difficulty": difficulty,
-                        "title": clean_title,
-                        "author_or_community": "LeetCode Problems (public link)",
-                        "published_at": published_at,
-                        "claimed_interview_at": claimed_at,
-                        "date_kind": date_kind,
-                        "company": company,
-                        "role": role,
-                        "interview_stage": "coding",
-                        "short_excerpt": raw_desc or hint_summary,
-                        "usage_permission": "discovery_only",
-                        "no_model_training": False,
-                    }
-                )
+
+                candidate_norms: List[Tuple[str, str]] = []
+                direct_norm = _normalize_leetcode_problem_url(hit.get("url"))
+                if direct_norm:
+                    candidate_norms.append(direct_norm)
+                elif "site:leetcode.com/discuss" in query or self._is_public_discuss_url(str(hit.get("url") or "")):
+                    candidate_norms.extend(self.extract_inline_problem_urls(f"{raw_title} {raw_desc}"))
+
+                for slug, canonical_problem_url in candidate_norms:
+                    if slug in seen_slugs:
+                        continue
+                    seen_slugs.add(slug)
+                    num, clean_title, difficulty = _extract_lc_number_and_title(raw_title, raw_desc, slug)
+                    if not direct_norm:
+                        clean_title = slug.replace("-", " ").title()
+                        if len(candidate_norms) > 1:
+                            # Avoid falsely assigning a single mentioned LC # to multiple inline slugs
+                            num = None
+                    hint_summary = f"LeetCode problem link for {c} {r or 'engineering'}: {clean_title}"[:240]
+                    results.append(
+                        {
+                            "source_id": f"lcp_{compute_content_hash(clean_title, slug, canonical_problem_url)[:12]}",
+                            "provider": "leetcode_discovery",
+                            "source_type": "leetcode_problem_link",
+                            "url": canonical_problem_url,
+                            "slug": slug,
+                            "problem_number": num,
+                            "difficulty": difficulty,
+                            "title": clean_title,
+                            "author_or_community": "LeetCode Problems (public link)",
+                            "published_at": published_at,
+                            "claimed_interview_at": claimed_at,
+                            "date_kind": date_kind,
+                            "company": company,
+                            "role": role,
+                            "interview_stage": "coding",
+                            "short_excerpt": raw_desc or hint_summary,
+                            "usage_permission": "discovery_only",
+                            "no_model_training": False,
+                            "verified_via": "web_search",
+                            "source_basis": "web_search",
+                        }
+                    )
         return results
 
     async def discover(
@@ -1026,7 +1130,7 @@ class LeetCodeLinkDiscoveryAdapter:
         role: str,
         freshness: Optional[str] = None,
         count: int = 5,
-        include_problems: Optional[bool] = None,
+        include_problems: bool = False,
     ) -> List[Dict[str, Any]]:
         query = f'site:leetcode.com/discuss "{_sanitize_query_term(company)}" "{_sanitize_query_term(role)}" interview'
         hits = await self.search_provider.search(query, count=count, freshness=freshness)
@@ -1060,12 +1164,7 @@ class LeetCodeLinkDiscoveryAdapter:
                 }
             )
 
-        should_discover_problems = (
-            include_problems
-            if include_problems is not None
-            else bool(os.getenv("BRAVE_SEARCH_API_KEY", "").strip())
-        )
-        if should_discover_problems:
+        if include_problems:
             prob_items = await self.discover_problems(
                 company=company,
                 role=role,
@@ -1075,6 +1174,313 @@ class LeetCodeLinkDiscoveryAdapter:
             results.extend(prob_items)
 
         return results
+
+
+async def discover_company_leetcode_problems(
+    company: str,
+    role: str,
+    level: str = "",
+    research_snippets: Optional[List[Any]] = None,
+    catalog_items: Optional[List[Dict[str, Any]]] = None,
+    session_id: Optional[str] = None,
+    username: str = "anonymous",
+    search_provider: Optional[SearchProvider] = None,
+    adapter: Optional[Any] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Discover and cross-verify LeetCode-only problem links for `(company, role, level)`:
+      1) Brave Search (`site:leetcode.com/problems` & `site:leetcode.com/discuss`) when configured
+      2) NVIDIA NIM `discover_company_leetcode_questions()` when configured
+      3) Cross-verification against `DSA_CATALOG_PROBLEMS` / `question_source_links` (`verified_via: "catalog"`),
+         Brave Search (`verified_via: "web_search"`), and validated LLM suggestions (`verified_via: "llm_suggested"`).
+
+    Strictly filters and normalizes every entry to `https://leetcode.com/problems/<slug>/`.
+    """
+    safe_company = (company or "Tech Corp").strip() or "Tech Corp"
+    safe_role = (role or "Software Engineer").strip() or "Software Engineer"
+    safe_level = (level or "mid").strip() or "mid"
+
+    # 1. Build verified catalog lookup index by canonical slug
+    catalog_entries = get_catalog_leetcode_entries()
+    catalog_by_slug: Dict[str, Dict[str, Any]] = {e["slug"]: dict(e) for e in catalog_entries}
+    for extra in (catalog_items or []):
+        if not isinstance(extra, dict):
+            continue
+        links = extra.get("canonical_practice_links") or extra.get("source_links") or []
+        if isinstance(links, list) and links:
+            for lnk in links:
+                if not isinstance(lnk, dict):
+                    continue
+                norm = _normalize_leetcode_problem_url(lnk.get("canonical_url") or lnk.get("url"))
+                if norm:
+                    slug, url = norm
+                    catalog_by_slug.setdefault(
+                        slug,
+                        {
+                            "problem_id": extra.get("problem_id"),
+                            "problem_number": lnk.get("problem_number"),
+                            "title": extra.get("title") or slug.replace("-", " ").title(),
+                            "slug": slug,
+                            "url": url,
+                            "difficulty": str(lnk.get("difficulty") or extra.get("difficulty") or "Medium").capitalize(),
+                            "topic": extra.get("topic") or "Algorithms & Data Structures",
+                            "source_basis": "catalog",
+                            "verified_via": "catalog",
+                        },
+                    )
+        else:
+            norm = _normalize_leetcode_problem_url(extra.get("url") or extra.get("canonical_url"))
+            if norm:
+                slug, url = norm
+                catalog_by_slug.setdefault(
+                    slug,
+                    {
+                        "problem_id": extra.get("problem_id"),
+                        "problem_number": extra.get("problem_number"),
+                        "title": extra.get("title") or slug.replace("-", " ").title(),
+                        "slug": slug,
+                        "url": url,
+                        "difficulty": str(extra.get("difficulty") or "Medium").capitalize(),
+                        "topic": extra.get("topic") or "Algorithms & Data Structures",
+                        "source_basis": "catalog",
+                        "verified_via": "catalog",
+                    },
+                )
+
+    # 2. Extract inline LeetCode problem links from provided research snippets
+    web_by_slug: Dict[str, Dict[str, Any]] = {}
+    for sn in (research_snippets or []):
+        if isinstance(sn, dict):
+            if sn.get("no_model_training") or sn.get("usage_permission") == "no_model_training":
+                continue
+            cand_urls: List[Tuple[str, str]] = []
+            direct = _normalize_leetcode_problem_url(sn.get("url"))
+            if direct:
+                cand_urls.append(direct)
+            txt = f"{sn.get('title') or ''} {sn.get('short_excerpt') or sn.get('description') or ''}"
+            cand_urls.extend(LeetCodeLinkDiscoveryAdapter.extract_inline_problem_urls(txt))
+            for slug, canon_url in cand_urls:
+                if slug not in web_by_slug:
+                    num, clean_title, diff = _extract_lc_number_and_title(
+                        str(sn.get("title") or ""),
+                        str(sn.get("short_excerpt") or sn.get("description") or ""),
+                        slug,
+                    )
+                    if not direct:
+                        clean_title = slug.replace("-", " ").title()
+                    web_by_slug[slug] = {
+                        "problem_number": sn.get("problem_number") or num,
+                        "title": clean_title,
+                        "slug": slug,
+                        "url": canon_url,
+                        "difficulty": str(sn.get("difficulty") or diff).capitalize(),
+                        "topic": str(sn.get("topic") or "Algorithms & Data Structures"),
+                        "role_relevance": f"Referenced in {safe_company} {safe_role} interview research.",
+                        "source_basis": "web_search",
+                        "verified_via": "web_search",
+                    }
+        elif isinstance(sn, str):
+            for slug, canon_url in LeetCodeLinkDiscoveryAdapter.extract_inline_problem_urls(sn):
+                if slug not in web_by_slug:
+                    num, clean_title, diff = _extract_lc_number_and_title("", sn, slug)
+                    web_by_slug[slug] = {
+                        "problem_number": num,
+                        "title": clean_title,
+                        "slug": slug,
+                        "url": canon_url,
+                        "difficulty": diff,
+                        "topic": "Algorithms & Data Structures",
+                        "role_relevance": f"Referenced in {safe_company} {safe_role} interview research.",
+                        "source_basis": "web_search",
+                        "verified_via": "web_search",
+                    }
+
+    # 3. Query Brave Search (when configured or custom search_provider injected)
+    brave_configured = bool(os.getenv("BRAVE_SEARCH_API_KEY", "").strip())
+    if search_provider is not None or brave_configured:
+        sp = search_provider or BraveSearchDiscoveryAdapter()
+        lc_adapter = LeetCodeLinkDiscoveryAdapter(sp)
+        try:
+            discovered_web = await lc_adapter.discover_problems(
+                company=safe_company,
+                role=safe_role,
+                count=8,
+                include_discuss_inline=True,
+            )
+            for item in discovered_web:
+                norm = _normalize_leetcode_problem_url(item.get("url"))
+                if not norm:
+                    continue
+                slug, canon_url = norm
+                if slug not in web_by_slug:
+                    web_by_slug[slug] = {
+                        "problem_number": item.get("problem_number"),
+                        "title": item.get("title") or slug.replace("-", " ").title(),
+                        "slug": slug,
+                        "url": canon_url,
+                        "difficulty": str(item.get("difficulty") or "Medium").capitalize(),
+                        "topic": "Algorithms & Data Structures",
+                        "role_relevance": f"Discovered via public LeetCode search for {safe_company} {safe_role}.",
+                        "source_basis": "web_search",
+                        "verified_via": "web_search",
+                    }
+        except Exception as exc:
+            log.warning("LeetCode Brave Search discovery failed: %s", exc)
+
+    # 4. Query NVIDIA NIM LLM discovery when configured
+    llm_items: List[Dict[str, Any]] = []
+    should_call_llm = False
+    target_adapter = adapter
+    if target_adapter is not None:
+        is_conf = getattr(target_adapter, "is_configured", False)
+        fn = getattr(target_adapter, "discover_company_leetcode_questions", None)
+        if isinstance(is_conf, bool) and is_conf and inspect.iscoroutinefunction(fn):
+            should_call_llm = True
+    elif is_nvidia_adapter_configured():
+        target_adapter = NvidiaAdapter()
+        should_call_llm = True
+
+    if should_call_llm and target_adapter is not None:
+        try:
+            raw_llm = await target_adapter.discover_company_leetcode_questions(
+                company=safe_company,
+                role=safe_role,
+                level=safe_level,
+                research_snippets=research_snippets,
+                catalog_items=catalog_entries,
+                session_id=session_id,
+                username=username,
+            )
+            for raw in raw_llm or []:
+                norm_item = normalize_leetcode_problem_entry(
+                    raw,
+                    default_company=safe_company,
+                    default_role=safe_role,
+                    default_source_basis="llm_knowledge",
+                )
+                if norm_item and _normalize_leetcode_problem_url(norm_item.get("url")):
+                    llm_items.append(norm_item)
+        except Exception as exc:
+            log.warning("LLM company LeetCode discovery failed: %s", exc)
+
+    # 5. Cross-verify and merge (catalog > web_search > llm_suggested)
+    merged_by_slug: Dict[str, Dict[str, Any]] = {}
+
+    def _merge_entry(entry: Dict[str, Any], origin: str) -> None:
+        norm = _normalize_leetcode_problem_url(entry.get("url"))
+        if not norm:
+            return
+        slug, canon_url = norm
+        cat_match = catalog_by_slug.get(slug)
+        web_match = web_by_slug.get(slug)
+
+        if cat_match is not None:
+            verified_via = "catalog"
+            source_basis = "catalog" if origin == "catalog" else origin
+        elif web_match is not None:
+            verified_via = "web_search"
+            source_basis = "web_search"
+        else:
+            verified_via = "llm_suggested"
+            source_basis = str(entry.get("source_basis") or "llm_knowledge")
+
+        num = (
+            (cat_match or {}).get("problem_number")
+            or entry.get("problem_number")
+            or (web_match or {}).get("problem_number")
+        )
+        title = (
+            (cat_match or {}).get("title")
+            or entry.get("title")
+            or (web_match or {}).get("title")
+            or slug.replace("-", " ").title()
+        )
+        diff = str(
+            (cat_match or {}).get("difficulty")
+            or entry.get("difficulty")
+            or (web_match or {}).get("difficulty")
+            or "Medium"
+        ).strip().capitalize()
+        if diff not in ("Easy", "Medium", "Hard"):
+            diff = "Medium"
+        topic = str(
+            entry.get("topic")
+            or (cat_match or {}).get("topic")
+            or "Algorithms & Data Structures"
+        ).strip()
+        role_rel = str(
+            entry.get("role_relevance")
+            or entry.get("why_recommended")
+            or f"Aligned with {safe_company} {safe_role} ({safe_level}) algorithmic preparation."
+        ).strip()
+
+        existing = merged_by_slug.get(slug)
+        if existing is None:
+            merged_by_slug[slug] = {
+                "problem_number": num,
+                "title": title,
+                "slug": slug,
+                "url": canon_url,
+                "difficulty": diff,
+                "topic": topic,
+                "role_relevance": role_rel,
+                "source_basis": source_basis,
+                "verified_via": verified_via,
+                "company": safe_company,
+                "role": safe_role,
+            }
+        else:
+            # Upgrade verification / fill missing metadata
+            rank = {"catalog": 3, "web_search": 2, "llm_suggested": 1}
+            if rank.get(verified_via, 0) > rank.get(existing.get("verified_via", ""), 0):
+                existing["verified_via"] = verified_via
+            if existing.get("problem_number") is None and num is not None:
+                existing["problem_number"] = num
+            if existing.get("topic") == "Algorithms & Data Structures" and topic != "Algorithms & Data Structures":
+                existing["topic"] = topic
+
+    for web_it in web_by_slug.values():
+        _merge_entry(web_it, "web_search")
+
+    for llm_it in llm_items:
+        _merge_entry(llm_it, "llm_knowledge")
+
+    # 6. Supplement with role/company-calibrated verified catalog items if fewer than 4
+    if len(merged_by_slug) < 4:
+        role_tokens = [tok for tok in re.split(r"[^a-z0-9]+", safe_role.lower()) if tok]
+        boosted_topics: set[str] = set()
+        for tok in role_tokens:
+            for t_name in _ROLE_TOPIC_HINTS.get(tok, []):
+                boosted_topics.add(t_name.lower())
+        comp_low = safe_company.lower()
+
+        def _cat_rank(entry: Dict[str, Any]) -> Tuple[float, int, str]:
+            score = 0.0
+            if entry.get("topic", "").lower() in boosted_topics:
+                score += 3.0
+            role_tags = {str(t).lower() for t in entry.get("role_tags", [])}
+            comp_tags = {str(t).lower() for t in entry.get("company_pattern_tags", [])}
+            score += 1.5 * sum(1 for tok in role_tokens if tok in role_tags or tok in comp_tags)
+            if comp_low in comp_tags:
+                score += 2.0
+            if safe_level.lower() in ("senior", "staff", "principal", "lead") and entry.get("difficulty") in ("Medium", "Hard"):
+                score += 1.0
+            elif safe_level.lower() in ("junior", "entry", "intern", "new_grad") and entry.get("difficulty") in ("Easy", "Medium"):
+                score += 1.0
+            return (-score, int(entry.get("problem_number") or 9999), entry["slug"])
+
+        for cat_entry in sorted(catalog_entries, key=_cat_rank):
+            if len(merged_by_slug) >= 6:
+                break
+            if cat_entry["slug"] in merged_by_slug:
+                continue
+            enriched = dict(cat_entry)
+            enriched["role_relevance"] = (
+                f"Role-matched {cat_entry['topic']} practice for {safe_role} at {safe_company}."
+            )
+            _merge_entry(enriched, "catalog")
+
+    return list(merged_by_slug.values())[:8]
 
 
 # ── Credibility Scoring, Deduplication & Pattern Normalization ────────────────
@@ -1555,7 +1961,13 @@ async def _collect_window_evidence(
     adapter_statuses["medium_discovery"] = "ok"
 
     # 4. LeetCode Discuss link discovery (links/pattern hints only)
-    lc_hits = await leetcode_adapter.discover(company=company, role=role, freshness=freshness, count=5)
+    lc_hits = await leetcode_adapter.discover(
+        company=company,
+        role=role,
+        freshness=freshness,
+        count=5,
+        include_problems=bool(os.getenv("BRAVE_SEARCH_API_KEY", "").strip()),
+    )
     raw_items.extend(lc_hits)
     adapter_statuses["leetcode_discovery"] = "ok"
 

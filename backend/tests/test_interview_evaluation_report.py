@@ -13,6 +13,9 @@ Validates:
 9. Company pattern source badges and limitations disclaimer
 10. Question replay comparison deltas
 """
+import asyncio
+import re
+from unittest.mock import MagicMock
 import pytest
 from backend.interview_evaluator import (
     RUBRIC_ANCHORS,
@@ -443,16 +446,25 @@ def test_coaching_report_generation_and_markdown():
     assert isinstance(report, ComprehensiveInterviewReport)
     assert report.session_id == "session_test_99"
     assert report.company_name == "Google"
-    assert "Verified 2025/2026 Engineering Loop" in report.company_pattern.confidence_badge
+    assert "Verified 2025/2026 Engineering Loop" not in report.company_pattern.confidence_badge
+    assert report.company_pattern.confidence_badge == "General Engineering Loop (unverified offline baseline)"
 
-    # Check that LeetCode recommendations are present and post-interview only
+    # Check that LeetCode recommendations are present, LeetCode-only, and post-interview only
     assert len(report.leetcode_recommendations) > 0
     assert all(r.surfaced_post_interview_only is True for r in report.leetcode_recommendations)
+    assert all(re.match(r"^https://leetcode\.com/problems/[a-z0-9-]+/$", r.url) for r in report.leetcode_recommendations)
+    assert all(bool(r.why_recommended) and bool(r.source_basis) for r in report.leetcode_recommendations)
+    assert any(r.problem_number is not None for r in report.leetcode_recommendations)
 
-    # Check 7-day practice plan
+    # Check 7-day practice plan and valid LeetCode URLs on coding days
     assert len(report.practice_plan_7day) == 7
     days = [d.day for d in report.practice_plan_7day]
     assert days == [1, 2, 3, 4, 5, 6, 7]
+    coded_days = [d for d in report.practice_plan_7day if d.leetcode_url]
+    assert len(coded_days) >= 3
+    for d in coded_days:
+        assert d.leetcode_slug
+        assert d.leetcode_url == f"https://leetcode.com/problems/{d.leetcode_slug}/"
 
     # Check resume suggestions
     assert len(report.resume_suggestions) > 0
@@ -473,6 +485,7 @@ def test_coaching_report_generation_and_markdown():
     assert db_data["overall_score"] == report.overall_score
     assert len(db_data["seven_day_plan"]) == 7
     assert len(db_data["leetcode_practice_links"]) > 0
+    assert all("why_recommended" in item and "source_basis" in item for item in db_data["leetcode_practice_links"])
 
 
 # ── 8. Question Replay Support & Delta Comparison ─────────────────────────────
@@ -665,4 +678,224 @@ def test_integration_with_interview_session_turn_model():
     assert report.company_name == "Stripe"
     assert "Stripe" in report.company_pattern.company_name
     assert report.overall_score >= 2.5
+
+
+# ── 10. Dynamic Company Pattern & Gap+Company LeetCode Pipeline ───────────────
+
+def test_dynamic_company_pattern_from_persisted_evidence_and_no_fake_strings():
+    # Ensure no fake "Verified 2025/2026 Engineering Loop" badges remain anywhere in COMPANY_PATTERNS
+    for key, pat in COMPANY_PATTERNS.items():
+        assert "Verified 2025/2026" not in pat["confidence_badge"], f"Fake badge in COMPANY_PATTERNS[{key}]"
+        assert "unverified offline baseline" in pat["confidence_badge"].lower()
+
+    evaluator = InterviewEvaluator()
+    generator = InterviewReportGenerator()
+    q1 = evaluator.evaluate_question_answer(
+        question_id="q_dyn_1",
+        question_text="Design a distributed rate limiter.",
+        candidate_response="Use Redis with sliding window counters and API gateway local burst caches.",
+        category="system_design",
+    )
+    full_eval = evaluator.evaluate_full_interview("sess_dyn_pattern", [q1])
+
+    # Offline fallback for unknown company
+    offline_report = generator.generate_report(
+        full_evaluation=full_eval,
+        role_title="Staff Infrastructure Engineer",
+        company_name="Cloudflare",
+    )
+    assert offline_report.company_pattern.confidence_badge == "General Engineering Loop (unverified offline baseline)"
+
+    # With persisted source_evidence + normalized research patterns -> dynamically synthesized
+    evidence = [
+        {
+            "source_id": "src_cf_1",
+            "provider": "employer_careers",
+            "source_type": "employer_careers",
+            "url": "https://cloudflare.com/careers/engineering-interview",
+            "title": "Cloudflare Engineering Interview Guide",
+            "interview_stage": "coding",
+            "confidence_label": "High",
+            "confidence_score": 0.9,
+            "removal_status": "active",
+        },
+        {
+            "source_id": "src_cf_2",
+            "provider": "brave_search",
+            "source_type": "web",
+            "url": "https://blog.example.com/cloudflare-systems",
+            "title": "Cloudflare Distributed Systems Onsite",
+            "interview_stage": "system_design",
+            "confidence_label": "Medium",
+            "confidence_score": 0.65,
+            "removal_status": "active",
+        },
+    ]
+    patterns = [
+        {
+            "topic": "Edge Networking & Rate Limiting",
+            "stage": "system_design",
+            "abstract_concept": "Anycast routing, token-bucket rate limiting, and failure isolation.",
+        },
+        {
+            "topic": "Concurrency & Caching",
+            "stage": "coding",
+            "abstract_concept": "Thread-safe LRU eviction and interval scheduling.",
+        },
+    ]
+
+    dynamic_report = generator.generate_report(
+        full_evaluation=full_eval,
+        role_title="Staff Infrastructure Engineer",
+        company_name="Cloudflare",
+        source_evidence=evidence,
+        research_patterns=patterns,
+    )
+    assert "High Confidence: Synthesized from 2 research source(s)" == dynamic_report.company_pattern.confidence_badge
+    assert "Coding / DSA" in dynamic_report.company_pattern.loop_structure
+    assert "System Design" in dynamic_report.company_pattern.loop_structure
+    assert any("Edge Networking & Rate Limiting" in p for p in dynamic_report.company_pattern.key_pillars)
+
+
+def test_gap_and_company_leetcode_recommendations_no_hardcoded_4_link_stub():
+    evaluator = InterviewEvaluator()
+    generator = InterviewReportGenerator()
+
+    # Case A: Candidate struggled with Graphs / Topological Sort & edge cases at Stripe
+    q_graph = evaluator.evaluate_question_answer(
+        question_id="q_graph_weak",
+        question_text="Given course prerequisites, determine a valid topological ordering.",
+        candidate_response="Maybe loop over edges.",
+        category="dsa",
+        code_result=DeterministicCodeResult(
+            tests_passed=1,
+            tests_total=5,
+            hidden_tests_passed=0,
+            hidden_tests_total=5,
+            all_passed=False,
+            syntax_valid=True,
+        ),
+    )
+    eval_graph = evaluator.evaluate_full_interview("sess_gap_graph", [q_graph])
+    report_graph = generator.generate_report(
+        full_evaluation=eval_graph,
+        role_title="Backend Engineer",
+        company_name="Stripe",
+        company_leetcode_links=[
+            {
+                "problem_number": 588,
+                "title": "Design In-Memory File System",
+                "slug": "design-in-memory-file-system",
+                "url": "https://leetcode.com/problems/design-in-memory-file-system/",
+                "difficulty": "Hard",
+                "topic": "Trie / Design",
+                "role_relevance": "Filesystem hierarchy design common in Stripe practical rounds.",
+                "source_basis": "web_search",
+                "verified_via": "web_search",
+            },
+            {
+                # Non-LeetCode URL MUST be stripped/rejected!
+                "problem_number": 999,
+                "title": "Bad GFG Link",
+                "slug": "bad-gfg-link",
+                "url": "https://www.geeksforgeeks.org/design-file-system/",
+                "difficulty": "Medium",
+                "topic": "Design",
+                "source_basis": "web_search",
+                "verified_via": "web_search",
+            },
+        ],
+    )
+
+    urls_graph = [r.url for r in report_graph.leetcode_recommendations]
+    # Must NOT return the old hardcoded 4-link stub [two-sum, 3sum, binary-tree-level-order-traversal, merge-intervals]
+    assert urls_graph != [
+        "https://leetcode.com/problems/two-sum/",
+        "https://leetcode.com/problems/3sum/",
+        "https://leetcode.com/problems/binary-tree-level-order-traversal/",
+        "https://leetcode.com/problems/merge-intervals/",
+    ]
+    assert "https://leetcode.com/problems/design-in-memory-file-system/" in urls_graph
+    assert all(re.match(r"^https://leetcode\.com/problems/[a-z0-9-]+/$", u) for u in urls_graph)
+    assert all("geeksforgeeks" not in u for u in urls_graph)
+
+    fs_rec = next(r for r in report_graph.leetcode_recommendations if r.slug == "design-in-memory-file-system")
+    assert fs_rec.problem_number == 588
+    assert fs_rec.source_basis == "web_search"
+    assert "Stripe" in fs_rec.why_recommended
+
+    # Case B: System Design focus with trade_offs / capacity gaps -> different recommendations
+    q_sd = evaluator.evaluate_question_answer(
+        question_id="q_sd_weak",
+        question_text="Design a distributed LRU cache and streaming analytics pipeline.",
+        candidate_response="We can put a server in front of a database.",
+        category="system_design",
+    )
+    eval_sd = evaluator.evaluate_full_interview("sess_gap_sd", [q_sd])
+    report_sd = generator.generate_report(
+        full_evaluation=eval_sd,
+        role_title="ML Platform Engineer",
+        company_name="Databricks",
+    )
+    urls_sd = [r.url for r in report_sd.leetcode_recommendations]
+    assert urls_sd != urls_graph
+    assert all(re.match(r"^https://leetcode\.com/problems/[a-z0-9-]+/$", u) for u in urls_sd)
+    assert all(r.problem_number is not None and r.why_recommended and r.source_basis for r in report_sd.leetcode_recommendations)
+
+
+def test_report_generator_with_llm_filters_non_leetcode_links():
+    evaluator = InterviewEvaluator()
+    generator = InterviewReportGenerator()
+    q1 = evaluator.evaluate_question_answer(
+        question_id="q_llm_rep",
+        question_text="Implement an LRU Cache.",
+        candidate_response="I use a doubly linked list and hash map for O(1) get and put.",
+        category="dsa",
+    )
+    full_eval = evaluator.evaluate_full_interview("sess_llm_rep", [q1])
+
+    fake_nim = MagicMock()
+    fake_nim.is_configured = True
+
+    async def fake_gen_report(**kwargs):
+        return {
+            "leetcode_practice_links": [
+                {
+                    "problem_number": 460,
+                    "title": "LFU Cache",
+                    "slug": "lfu-cache",
+                    "url": "https://leetcode.com/problems/lfu-cache/",
+                    "difficulty": "Hard",
+                    "topic": "Linked List/Design",
+                    "why_recommended": "Extends LRU Cache eviction to frequency-bucket O(1) tracking.",
+                    "source_basis": "llm_knowledge",
+                },
+                {
+                    "problem_number": 100,
+                    "title": "Non-LeetCode",
+                    "slug": "bad-link",
+                    "url": "https://www.interviewbit.com/problems/lru-cache/",
+                    "difficulty": "Medium",
+                    "topic": "Design",
+                    "why_recommended": "Should be filtered out.",
+                    "source_basis": "llm_knowledge",
+                },
+            ]
+        }
+
+    fake_nim.generate_coaching_report = fake_gen_report
+
+    report = asyncio.run(
+        generator.generate_report_with_llm(
+            full_evaluation=full_eval,
+            role_title="Backend Engineer",
+            company_name="Uber",
+            adapter=fake_nim,
+        )
+    )
+
+    slugs = [r.slug for r in report.leetcode_recommendations]
+    assert "lfu-cache" in slugs
+    assert "bad-link" not in slugs
+    assert all(re.match(r"^https://leetcode\.com/problems/[a-z0-9-]+/$", r.url) for r in report.leetcode_recommendations)
 
