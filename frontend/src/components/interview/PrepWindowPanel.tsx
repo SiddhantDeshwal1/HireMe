@@ -438,7 +438,7 @@ export function PrepWindowPanel({
                 Live Session Calibration
               </span>
               <span className="text-xs text-muted-foreground">• 2-Minute Preparation Window</span>
-              <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground capitalize">
+              <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground capitalize">
                 {inputMode} mode
               </span>
             </div>
@@ -488,7 +488,7 @@ export function PrepWindowPanel({
           </div>
 
           {/* Interactive Phase Tabs */}
-          <div className="grid grid-cols-5 gap-1.5 pt-1 text-[11px]">
+          <div className="grid grid-cols-5 gap-1.5 pt-1 text-xs">
             {PREPARATION_PHASES.map((phase, idx) => {
               const isSelected = idx === displayedPhaseIndex;
               const isPassed = idx < autoPhaseIndex;
@@ -497,7 +497,7 @@ export function PrepWindowPanel({
                   key={phase.id}
                   type="button"
                   onClick={() => setManualPhaseIndex(idx)}
-                  className={`truncate rounded-md px-2 py-1 text-left transition-colors ${
+                  className={`min-h-10 sm:min-h-0 truncate rounded-md px-2 py-1.5 text-left transition-colors ${
                     isSelected
                       ? 'bg-primary/10 font-semibold text-primary border border-primary/30'
                       : isPassed
@@ -515,7 +515,7 @@ export function PrepWindowPanel({
               <button
                 type="button"
                 onClick={() => setManualPhaseIndex(null)}
-                className="text-[11px] text-primary underline underline-offset-2"
+                className="min-h-10 sm:min-h-0 px-1 rounded-sm text-xs text-primary underline underline-offset-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Follow live timeline ({PREPARATION_PHASES[autoPhaseIndex].startSec}–{PREPARATION_PHASES[autoPhaseIndex].endSec}s)
               </button>
@@ -604,7 +604,7 @@ export function PrepWindowPanel({
                   />
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-[11px] text-muted-foreground">
+                <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
                   <div>
                     Peak:{' '}
                     <span className="font-mono text-foreground">
@@ -634,7 +634,7 @@ export function PrepWindowPanel({
                     <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
                     <div>
                       <div className="font-semibold">Microphone Unavailable — Text Fallback Ready</div>
-                      <p className="text-[11px] opacity-90 mt-0.5">
+                      <p className="text-xs opacity-90 mt-0.5">
                         {hwCheckResult.error ||
                           'No problem! You can complete the entire interview seamlessly using the text & code composer.'}
                       </p>
@@ -699,7 +699,7 @@ export function PrepWindowPanel({
                   <label className="flex items-center justify-between rounded-md border border-border/60 bg-card px-3 py-2 cursor-pointer">
                     <div>
                       <div className="font-medium text-foreground">Microphone Consent</div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {consent.mic_consent ? 'Allowed for live ASR' : 'Disabled (Text mode)'}
                       </div>
                     </div>
@@ -720,7 +720,7 @@ export function PrepWindowPanel({
                   <label className="flex items-center justify-between rounded-md border border-border/60 bg-card px-3 py-2 cursor-pointer">
                     <div>
                       <div className="font-medium text-foreground">Raw Audio Recording</div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {consent.recording_consent ? 'Opted in (encrypted)' : 'Disabled (Default)'}
                       </div>
                     </div>
@@ -747,7 +747,7 @@ export function PrepWindowPanel({
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-1">
                   <div>
-                    <label htmlFor="prep-audio-retention" className="block text-[11px] font-medium text-muted-foreground mb-1">
+                    <label htmlFor="prep-audio-retention" className="block text-xs font-medium text-muted-foreground mb-1">
                       Audio Retention Policy
                     </label>
                     <select
@@ -762,7 +762,7 @@ export function PrepWindowPanel({
                           audio_retention_policy: policy,
                         });
                       }}
-                      className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                      className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
                     >
                       <option value="none">None (Raw audio not stored)</option>
                       <option value="7d">7 days (Encrypted)</option>
@@ -771,7 +771,7 @@ export function PrepWindowPanel({
                   </div>
 
                   <div>
-                    <label htmlFor="prep-transcript-retention" className="block text-[11px] font-medium text-muted-foreground mb-1">
+                    <label htmlFor="prep-transcript-retention" className="block text-xs font-medium text-muted-foreground mb-1">
                       Transcript Retention Policy
                     </label>
                     <select
@@ -784,7 +784,7 @@ export function PrepWindowPanel({
                           transcript_retention_policy: e.target.value as TranscriptRetentionPolicy,
                         })
                       }
-                      className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                      className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
                     >
                       <option value="session">Session only</option>
                       <option value="30d">30 days</option>
@@ -802,7 +802,7 @@ export function PrepWindowPanel({
             <div className="rounded-xl border border-border bg-card p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <UserCheck className="h-5 w-5" />
                   </div>
                   <div>
@@ -817,7 +817,7 @@ export function PrepWindowPanel({
 
                 {/* SSE Discovered Research Badge */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
                     <Sparkles className="h-3 w-3" />
                     {researchSourceCount > 0
                       ? `${researchSourceCount} Research Sources Discovered`
@@ -827,7 +827,7 @@ export function PrepWindowPanel({
                   </span>
 
                   {isResearchDegraded && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
                       <AlertTriangle className="h-3 w-3" />
                       research_degraded (fallback active)
                     </span>
@@ -900,7 +900,7 @@ export function PrepWindowPanel({
                 </Button>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 rounded-lg border border-border/80 bg-muted/30 p-3 text-[11px] sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 rounded-lg border border-border/80 bg-muted/30 p-3 text-xs sm:grid-cols-3">
                 <div>
                   <span className="font-semibold text-foreground">1. Hook (20s):</span>{' '}
                   <span className="text-muted-foreground">Core specialty &amp; scope</span>
@@ -925,9 +925,9 @@ export function PrepWindowPanel({
                   }}
                   rows={4}
                   placeholder={`Draft your opening statement for ${roleTitle} at ${companyName}... (You can insert this into Turn 1 once the interview begins.)`}
-                  className="w-full rounded-xl border border-border bg-background p-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none resize-y"
+                  className="w-full rounded-xl border border-border bg-background p-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40 resize-y"
                 />
-                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>
                     {warmupDraft.trim() ? warmupDraft.trim().split(/\s+/).length : 0} words • Saved locally for Turn 1
                   </span>
@@ -1009,11 +1009,11 @@ export function PrepWindowPanel({
                     <Code2 className="h-4 w-4 text-primary" aria-hidden="true" />
                     Company-Asked LeetCode Self-Study Links
                   </h3>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     DSA problems are provided as self-study links to solve independently on LeetCode — we do not ask live DSA quiz questions during this session.
                   </p>
                 </div>
-                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-semibold text-primary">
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
                   {discoveredLeetCodeLinks.length} Verified Link
                   {discoveredLeetCodeLinks.length === 1 ? '' : 's'}
                 </span>
@@ -1031,16 +1031,16 @@ export function PrepWindowPanel({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {item.problemNumber !== undefined && (
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-xs font-bold text-primary">
                             #{item.problemNumber}
                           </span>
                         )}
                         {item.difficulty && (
-                          <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-secondary-foreground">
+                          <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-semibold text-secondary-foreground">
                             {item.difficulty}
                           </span>
                         )}
-                        <span className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        <span className="rounded border border-border bg-card px-1.5 py-0.5 text-xs text-muted-foreground">
                           {item.sourceBasis}
                         </span>
                       </div>
@@ -1053,7 +1053,7 @@ export function PrepWindowPanel({
                       {item.title}
                     </div>
                     {item.roleRelevance && (
-                      <p className="text-[11px] text-muted-foreground line-clamp-2">
+                      <p className="text-xs text-muted-foreground line-clamp-2">
                         {item.roleRelevance}
                       </p>
                     )}
@@ -1080,7 +1080,7 @@ export function PrepWindowPanel({
                     key={phase.id}
                     type="button"
                     onClick={() => setManualPhaseIndex(idx)}
-                    className={`w-full text-left flex items-start gap-2.5 rounded-lg p-2 transition-colors ${
+                    className={`min-h-10 w-full text-left flex items-start gap-2.5 rounded-lg p-2 transition-colors ${
                       isActive
                         ? 'bg-primary/10 border border-primary/30 font-medium'
                         : isPassed
@@ -1100,12 +1100,12 @@ export function PrepWindowPanel({
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
                         <span className="text-foreground font-medium">{phase.title}</span>
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           {phase.startSec}-{phase.endSec}s
                         </span>
                       </div>
                       {isActive && (
-                        <p className="text-[11px] text-muted-foreground mt-0.5">{phase.description}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{phase.description}</p>
                       )}
                     </div>
                   </button>
@@ -1120,7 +1120,7 @@ export function PrepWindowPanel({
               <span className="font-semibold uppercase tracking-wider text-muted-foreground">
                 Pipeline Events
               </span>
-              <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400">
+              <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
                 <span
                   className={`h-1.5 w-1.5 rounded-full bg-emerald-500 ${
                     reducedMotion ? '' : 'animate-ping'
@@ -1130,7 +1130,7 @@ export function PrepWindowPanel({
               </span>
             </div>
 
-            <div className="space-y-1.5 font-mono text-[11px] text-muted-foreground max-h-36 overflow-y-auto">
+            <div className="space-y-1.5 font-mono text-xs text-muted-foreground max-h-36 overflow-y-auto">
               {logs.length > 0 ? (
                 logs.map((log) => (
                   <div key={log.id} className="truncate" title={log.text}>

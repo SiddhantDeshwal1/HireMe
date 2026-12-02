@@ -58,7 +58,7 @@ export function JobListCard({ job, href, isActive, isSelected, onClick, onSelect
             </h2>
             {onToggleSave ? (
               <button type="button" onClick={onToggleSave} aria-label={isSaved ? `Unsave ${job.title}` : `Save ${job.title}`} aria-pressed={Boolean(isSaved)}
-                className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
+                className="relative z-10 flex h-10 w-10 pointer-coarse:h-11 pointer-coarse:w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
                 <Bookmark aria-hidden="true" className={`h-4 w-4 ${isSaved ? 'fill-current text-primary' : ''}`} />
               </button>
             ) : isSaved ? <Bookmark aria-label="Saved" className="h-4 w-4 shrink-0 fill-current text-primary" /> : null}

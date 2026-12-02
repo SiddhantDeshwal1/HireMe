@@ -20,7 +20,7 @@ function MessageBubble({ msg }: { msg: ChatMessageItem }) {
   if (msg.role === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] bg-navy-600 text-white px-3.5 py-2.5 rounded-2xl rounded-br-sm text-sm leading-relaxed whitespace-pre-wrap break-words shadow-xs">
+        <div className="max-w-[85%] bg-primary text-primary-foreground px-3.5 py-2.5 rounded-2xl rounded-br-sm text-sm leading-relaxed whitespace-pre-wrap break-words shadow-xs">
           {msg.content}
         </div>
       </div>
@@ -195,7 +195,7 @@ export function ChatWidget() {
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.94 }}
               aria-label="Open HireMe Copilot"
-              className="relative w-14 h-14 rounded-full bg-navy-600 hover:bg-navy-700 text-white shadow-lg border border-white/15 flex items-center justify-center cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-navy-500 focus:ring-offset-2 focus:ring-offset-background"
+              className="relative w-14 h-14 rounded-full bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg border border-border/20 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <MessageSquareText className="w-6 h-6" />
               {activeJob && (
@@ -221,12 +221,12 @@ export function ChatWidget() {
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 380, damping: 30 }}
             style={{ transformOrigin: 'bottom right' }}
-            className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-[415px] h-[min(600px,calc(100vh-5rem))] rounded-2xl glass-panel bg-card/95 shadow-2xl border border-border flex flex-col overflow-hidden"
+            className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-[415px] h-[min(600px,calc(100vh-5rem))] rounded-2xl bg-card/95 shadow-2xl border border-border flex flex-col overflow-hidden"
           >
             {/* Header */}
             <div className="px-4 py-3 border-b border-border bg-card/80 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-navy-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <div className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0 shadow-xs">
                   <Compass className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
@@ -239,7 +239,7 @@ export function ChatWidget() {
                         isConfigured ? 'bg-emerald-500' : 'bg-amber-500'
                       }`}
                     />
-                    <span className="text-[11px] text-muted-foreground truncate">
+                    <span className="text-xs text-muted-foreground truncate">
                       {isConfigured ? 'NVIDIA NIM Ready' : 'API Key Pending'}
                     </span>
                   </div>
@@ -253,7 +253,7 @@ export function ChatWidget() {
                     onClick={clearMessages}
                     title="Reset conversation"
                     aria-label="Reset conversation"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors cursor-pointer"
+                    className="w-10 h-10 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>
@@ -263,7 +263,7 @@ export function ChatWidget() {
                   onClick={() => setIsOpen(false)}
                   title="Minimize chat"
                   aria-label="Minimize chat"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors cursor-pointer"
                 >
                   <ChevronDown className="w-4 h-4" />
                 </button>
@@ -277,7 +277,7 @@ export function ChatWidget() {
                   <Briefcase
                     className={`w-3.5 h-3.5 shrink-0 ${
                       includeActiveJob
-                        ? 'text-navy-600 dark:text-navy-300'
+                        ? 'text-primary'
                         : 'text-muted-foreground'
                     }`}
                   />
@@ -295,9 +295,9 @@ export function ChatWidget() {
                 <button
                   type="button"
                   onClick={() => setIncludeActiveJob(!includeActiveJob)}
-                  className={`shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                  className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                     includeActiveJob
-                      ? 'bg-navy-600 text-white border-navy-600 hover:bg-navy-700'
+                      ? 'bg-primary text-primary-foreground border-primary hover:bg-primary/90'
                       : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-secondary'
                   }`}
                 >
@@ -310,11 +310,11 @@ export function ChatWidget() {
             {chatStatus && !chatStatus.configured && (
               <div className="mx-3.5 mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-foreground/90 leading-relaxed shrink-0">
                 NVIDIA NIM key not configured yet. Add{' '}
-                <code className="px-1 py-0.5 rounded bg-amber-500/15 font-mono text-[11px] text-foreground">
+                <code className="px-1 py-0.5 rounded bg-amber-500/15 font-mono text-xs text-foreground">
                   NVIDIA_API_KEY=nvapi-...
                 </code>{' '}
                 in{' '}
-                <code className="px-1 py-0.5 rounded bg-amber-500/15 font-mono text-[11px] text-foreground">
+                <code className="px-1 py-0.5 rounded bg-amber-500/15 font-mono text-xs text-foreground">
                   .env
                 </code>{' '}
                 to activate live model responses.
@@ -346,7 +346,7 @@ export function ChatWidget() {
                         type="button"
                         disabled={isStreaming}
                         onClick={() => handleStarterPrompt(prompt)}
-                        className="w-full text-left px-3 py-2.5 rounded-xl bg-secondary/55 hover:bg-secondary border border-border hover:border-navy-600/35 dark:hover:border-navy-400/40 text-xs text-foreground transition-colors flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed group"
+                        className="w-full text-left px-3 py-2.5 rounded-xl bg-secondary/55 hover:bg-secondary border border-border hover:border-primary/40 text-xs text-foreground transition-colors flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed group"
                       >
                         <span className="leading-snug">{prompt}</span>
                         <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground shrink-0 transition-colors" />
@@ -361,7 +361,7 @@ export function ChatWidget() {
 
             {/* Composer Footer */}
             <div className="p-3 border-t border-border bg-card/90 shrink-0">
-              <div className="flex items-end gap-2 rounded-xl bg-background border border-input focus-within:border-navy-600 dark:focus-within:border-navy-400 px-3 py-2 transition-colors">
+              <div className="flex items-end gap-2 rounded-xl bg-background border border-input focus-within:border-ring px-3 py-2 transition-colors">
                 <textarea
                   ref={textareaRef}
                   rows={1}
@@ -384,7 +384,7 @@ export function ChatWidget() {
                     onClick={stopStreaming}
                     title="Stop generating"
                     aria-label="Stop generating"
-                    className="w-8 h-8 rounded-lg bg-secondary hover:bg-destructive/15 text-foreground hover:text-destructive border border-border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                    className="w-10 h-10 rounded-lg bg-secondary hover:bg-destructive/15 text-foreground hover:text-destructive border border-border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                   >
                     <Square className="w-3.5 h-3.5 fill-current" />
                   </button>
@@ -395,14 +395,14 @@ export function ChatWidget() {
                     disabled={!inputValue.trim()}
                     title="Send message"
                     aria-label="Send message"
-                    className="w-8 h-8 rounded-lg bg-navy-600 hover:bg-navy-700 text-white disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                    className="w-10 h-10 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                   >
                     <ArrowUp className="w-4 h-4" />
                   </button>
                 )}
               </div>
 
-              <p className="mt-1.5 text-center text-[11px] text-muted-foreground select-none">
+              <p className="mt-1.5 text-center text-xs text-muted-foreground select-none">
                 Market estimates &amp; ATS insights · Verify official listing terms
               </p>
             </div>

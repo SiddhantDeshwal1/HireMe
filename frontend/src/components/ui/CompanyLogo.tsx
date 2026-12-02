@@ -15,7 +15,7 @@ export interface CompanyLogoProps {
 }
 
 const SIZE_MAP = {
-  xs: { container: 'w-5 h-5 rounded-md p-0.5', letter: 'text-[10px]', pixels: 20 },
+  xs: { container: 'w-5 h-5 rounded-md p-0.5', letter: 'text-xs', pixels: 20 },
   sm: { container: 'w-9 h-9 rounded-lg p-1.5', letter: 'text-sm', pixels: 36 },
   md: { container: 'w-12 h-12 rounded-lg p-1.5', letter: 'text-lg', pixels: 48 },
   lg: { container: 'w-16 h-16 rounded-lg p-1.5', letter: 'text-xl', pixels: 64 },
@@ -80,7 +80,7 @@ function CompanyLogoComponent({ name, domain, logoUrl, size = 'md', className = 
   const { container, letter, pixels } = SIZE_MAP[size];
 
   return (
-    <div className={`${container} flex shrink-0 items-center justify-center overflow-hidden border border-slate-200 bg-white ${className}`}>
+    <div className={`${container} flex shrink-0 items-center justify-center overflow-hidden border border-border bg-white ${className}`}>
       <LogoImage key={`${src}:${slug}:${canonicalName}`} candidates={candidates} name={canonicalName} pixels={pixels} letterClass={letter} />
     </div>
   );

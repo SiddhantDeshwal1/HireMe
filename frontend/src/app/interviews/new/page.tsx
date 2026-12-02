@@ -32,7 +32,7 @@ import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 import {
   fetchInterviewSources,
   fetchInterviewStatusRaw,
@@ -567,7 +567,7 @@ function InterviewSetupContent() {
                             </p>
                             <p className="text-xs text-muted-foreground">{job.company.name}</p>
                             {formattedLocation && (
-                              <span className="inline-block text-[11px] text-muted-foreground/80">
+                              <span className="inline-block text-xs text-muted-foreground/80">
                                 {formattedLocation}
                               </span>
                             )}
@@ -593,7 +593,7 @@ function InterviewSetupContent() {
                     </span>
                     <button
                       type="button"
-                      className="text-[11px] underline cursor-pointer"
+                      className="min-h-10 sm:min-h-0 px-2 text-xs underline underline-offset-2 cursor-pointer rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => setSelectedJob(null)}
                     >
                       Change
@@ -610,11 +610,11 @@ function InterviewSetupContent() {
                       <Code2 className="size-4 text-primary" aria-hidden="true" />
                       Company-Asked LeetCode Self-Study Links
                     </h3>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                    <p className="text-xs text-muted-foreground mt-0.5">
                       DSA problems are provided as LeetCode-only self-study links to solve independently—not asked as live DSA quiz prompts during the round.
                     </p>
                   </div>
-                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                     {visibleDiscoveredLeetCodeLinks.length} Verified
                   </span>
                 </div>
@@ -631,16 +631,16 @@ function InterviewSetupContent() {
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {item.problemNumber !== undefined && (
-                            <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-xs font-bold text-primary">
                               #{item.problemNumber}
                             </span>
                           )}
                           {item.difficulty && (
-                            <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-secondary-foreground">
+                            <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-semibold text-secondary-foreground">
                               {item.difficulty}
                             </span>
                           )}
-                          <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          <span className="rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
                             {item.sourceBasis}
                           </span>
                         </div>
@@ -701,14 +701,14 @@ function InterviewSetupContent() {
                         key={version.id}
                         type="button"
                         onClick={() => setSelectedResumeId(version.id)}
-                        className={`rounded-lg border px-3 py-2 text-xs font-medium transition-all text-left ${
+                        className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-medium transition-all text-left ${
                           isSelected
                             ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary'
                             : 'border-border bg-card text-foreground hover:border-primary/40'
                         }`}
                       >
                         <div className="font-semibold">{version.jobTitle || 'Resume Version'}</div>
-                        <div className="text-[11px] text-muted-foreground mt-0.5">
+                        <div className="text-xs text-muted-foreground mt-0.5">
                           Template: {version.template} • Saved {dateStr}
                         </div>
                       </button>
@@ -717,7 +717,7 @@ function InterviewSetupContent() {
                   <button
                     type="button"
                     onClick={() => setSelectedResumeId('none')}
-                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
+                    className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
                       selectedResumeId === 'none'
                         ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary'
                         : 'border-border bg-card text-foreground hover:border-primary/40'
@@ -746,7 +746,7 @@ function InterviewSetupContent() {
                       )}
                     </button>
                     {showResumePreview && (
-                      <div className="mt-2.5 max-h-48 overflow-y-auto rounded-md border border-border bg-card p-3 font-mono text-[11px] text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                      <div className="mt-2.5 max-h-48 overflow-y-auto rounded-md border border-border bg-card p-3 font-mono text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed">
                         {selectedResume.reviewedText}
                       </div>
                     )}
@@ -768,7 +768,7 @@ function InterviewSetupContent() {
               </p>
             </div>
 
-            <div className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground flex items-start gap-2">
+            <div className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
               <Code2 className="size-3.5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
               <span>
                 <strong className="text-foreground">Independent DSA Self-Study:</strong> Discovered company-asked DSA problems are surfaced as canonical LeetCode problem links during prep and in your coaching report so you can solve them independently on your own schedule.
@@ -792,7 +792,7 @@ function InterviewSetupContent() {
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-foreground">{val.label}</span>
-                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                        <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
                           {val.badge}
                         </span>
                       </div>
@@ -863,7 +863,7 @@ function InterviewSetupContent() {
                       }`}
                     >
                       <div className="font-semibold text-xs">{val.label}</div>
-                      <div className="text-[11px] text-muted-foreground mt-1">
+                      <div className="text-xs text-muted-foreground mt-1">
                         {val.description}
                       </div>
                     </button>
@@ -892,7 +892,7 @@ function InterviewSetupContent() {
                     <MessageSquare className="size-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
                       <div className="text-xs font-semibold text-foreground">Text Only</div>
-                      <div className="text-[11px] text-muted-foreground mt-0.5">
+                      <div className="text-xs text-muted-foreground mt-0.5">
                         Type responses &amp; code in the interactive workspace.
                       </div>
                     </div>
@@ -913,7 +913,7 @@ function InterviewSetupContent() {
                     <Mic className="size-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
                       <div className="text-xs font-semibold text-foreground">Voice Streaming</div>
-                      <div className="text-[11px] text-muted-foreground mt-0.5">
+                      <div className="text-xs text-muted-foreground mt-0.5">
                         Live mic ASR captions, barge-in &amp; interviewer TTS audio.
                       </div>
                     </div>
@@ -934,7 +934,7 @@ function InterviewSetupContent() {
                     <Sparkles className="size-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
                       <div className="text-xs font-semibold text-foreground">Mixed (Voice + Text)</div>
-                      <div className="text-[11px] text-muted-foreground mt-0.5">
+                      <div className="text-xs text-muted-foreground mt-0.5">
                         Speak or type seamlessly on any turn with IDE support.
                       </div>
                     </div>
@@ -943,7 +943,7 @@ function InterviewSetupContent() {
                 </button>
               </div>
 
-              <div className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground flex items-start gap-2">
+              <div className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
                 <AlertCircle className="size-3.5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   <strong className="text-foreground">Text-Only Fallback Always Available:</strong> Even in Voice or Mixed mode, the text composer remains accessible and the simulator automatically falls back to text mode if your microphone or speech stream is unavailable.
@@ -958,7 +958,7 @@ function InterviewSetupContent() {
                   <Globe className="size-3.5 text-primary" aria-hidden="true" />
                   Language &amp; Accessibility Controls
                 </h3>
-                <span className="text-[11px] text-muted-foreground">Live captions ON by default</span>
+                <span className="text-xs text-muted-foreground">Live captions ON by default</span>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -971,7 +971,7 @@ function InterviewSetupContent() {
                     id="interview-language"
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
                   >
                     <option value="en">English (en)</option>
                     <option value="es">Spanish (es)</option>
@@ -996,7 +996,7 @@ function InterviewSetupContent() {
                         key={speed}
                         type="button"
                         onClick={() => setPlaybackSpeed(speed)}
-                        className={`rounded-lg border py-1.5 text-xs font-semibold transition-all ${
+                        className={`min-h-10 sm:min-h-0 rounded-lg border py-1.5 text-xs font-semibold transition-all ${
                           playbackSpeed === speed
                             ? 'border-primary bg-primary text-primary-foreground shadow-xs'
                             : 'border-border bg-card text-foreground hover:bg-secondary'
@@ -1018,7 +1018,7 @@ function InterviewSetupContent() {
                   />
                   <div>
                     <div className="text-xs font-medium text-foreground">Live Captions</div>
-                    <div className="text-[11px] text-muted-foreground">Persistent interim &amp; final subtitles</div>
+                    <div className="text-xs text-muted-foreground">Persistent interim &amp; final subtitles</div>
                   </div>
                 </label>
 
@@ -1030,7 +1030,7 @@ function InterviewSetupContent() {
                   />
                   <div>
                     <div className="text-xs font-medium text-foreground">Extended Wait Time</div>
-                    <div className="text-[11px] text-muted-foreground">1.5x speaking &amp; thinking buffer</div>
+                    <div className="text-xs text-muted-foreground">1.5x speaking &amp; thinking buffer</div>
                   </div>
                 </label>
 
@@ -1042,7 +1042,7 @@ function InterviewSetupContent() {
                   />
                   <div>
                     <div className="text-xs font-medium text-foreground">Reduced Motion</div>
-                    <div className="text-[11px] text-muted-foreground">Disable pulsing waveforms</div>
+                    <div className="text-xs text-muted-foreground">Disable pulsing waveforms</div>
                   </div>
                 </label>
               </div>
@@ -1111,7 +1111,7 @@ function InterviewSetupContent() {
                     }`}
                   >
                     <div className="font-semibold text-xs text-foreground">{val.label}</div>
-                    <div className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+                    <div className="text-xs text-muted-foreground mt-1 leading-relaxed">
                       {val.description}
                     </div>
                   </button>
@@ -1145,11 +1145,11 @@ function InterviewSetupContent() {
                   <div className="space-y-0.5">
                     <div className="text-xs font-semibold text-foreground flex items-center gap-2">
                       <span>Microphone Access Consent</span>
-                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
                         {inputMode === 'text' ? 'Optional (Off for Text)' : 'Required for Voice / Mixed'}
                       </span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground leading-normal">
+                    <p className="text-xs text-muted-foreground leading-normal">
                       {inputMode === 'text'
                         ? 'Not needed in Text Only mode. Leave unchecked unless you plan to test your microphone.'
                         : 'Allows streaming 16kHz microphone audio over an encrypted session token for live speech recognition.'}
@@ -1158,7 +1158,7 @@ function InterviewSetupContent() {
                 </label>
 
                 {inputMode !== 'text' && !micConsent && (
-                  <p className="pl-7 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  <p className="pl-7 text-xs font-medium text-amber-600 dark:text-amber-400">
                     Microphone consent is required for {inputMode === 'voice' ? 'Voice' : 'Mixed'} mode, or switch Input Mode to Text Only above.
                   </p>
                 )}
@@ -1184,11 +1184,11 @@ function InterviewSetupContent() {
                     <div className="text-xs font-semibold text-foreground flex items-center gap-2">
                       <Lock className="size-3.5 text-primary" aria-hidden="true" />
                       <span>Opt-in: Store Encrypted Turn Audio Recordings</span>
-                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                         Default: OFF
                       </span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground leading-normal">
+                    <p className="text-xs text-muted-foreground leading-normal">
                       Raw audio is NOT stored unless you explicitly opt in and choose a retention window below.
                     </p>
                   </div>
@@ -1196,7 +1196,7 @@ function InterviewSetupContent() {
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pl-7">
                   <div>
-                    <label htmlFor="audio-retention-policy" className="block text-[11px] font-medium text-foreground mb-1">
+                    <label htmlFor="audio-retention-policy" className="block text-xs font-medium text-foreground mb-1">
                       Audio Recording Retention
                     </label>
                     <select
@@ -1207,7 +1207,7 @@ function InterviewSetupContent() {
                         setAudioRetentionPolicy(val);
                         setRecordingConsent(val !== 'none');
                       }}
-                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
                     >
                       <option value="none">None — Do not store raw audio (Default)</option>
                       <option value="7d">7 days (Encrypted, auto-expiring)</option>
@@ -1216,7 +1216,7 @@ function InterviewSetupContent() {
                   </div>
 
                   <div>
-                    <label htmlFor="transcript-retention-policy" className="block text-[11px] font-medium text-foreground mb-1">
+                    <label htmlFor="transcript-retention-policy" className="block text-xs font-medium text-foreground mb-1">
                       Transcript Retention
                     </label>
                     <select
@@ -1225,7 +1225,7 @@ function InterviewSetupContent() {
                       onChange={(e) =>
                         setTranscriptRetentionPolicy(e.target.value as TranscriptRetentionPolicy)
                       }
-                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
                     >
                       <option value="session">Session only (Ephemeral)</option>
                       <option value="30d">30 days</option>

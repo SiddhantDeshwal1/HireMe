@@ -156,7 +156,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
             maxLength={200}
             aria-describedby="resume-job-help"
             placeholder="e.g. job-abc-123 or paste from URL"
-            className="min-h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3"
+            className="min-h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <Button disabled={loading || !jobId.trim()} type="submit">
             {loading ? 'Preparing…' : 'Find relevant content'}
@@ -289,7 +289,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                     <strong className="text-foreground">{result.coverage.present.length} skills</strong>
                   </div>
                   <div className="flex justify-between py-0.5 border-b border-border/50">
-                    <span className="text-blue-600 dark:text-blue-400 font-medium">Confirmed to add:</span>
+                    <span className="text-primary font-medium">Confirmed to add:</span>
                     <strong className="text-foreground">{result.coverage.omitted.length} skills</strong>
                   </div>
                   <div className="flex justify-between py-0.5 border-b border-border/50">
@@ -302,7 +302,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                   </div>
                 </div>
 
-                <p className="text-[11px] text-muted-foreground leading-tight">
+                <p className="text-xs text-muted-foreground leading-tight">
                   Metric: <strong>hireme_resume_coverage</strong>. Evaluates verified claims against listing skills; never an ATS score.
                 </p>
 
@@ -339,7 +339,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                         reports.writing_quality.action_verbs.slice(0, 8).map((verb) => (
                           <span
                             key={verb}
-                            className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-mono text-foreground"
+                            className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono text-foreground"
                           >
                             {verb}
                           </span>
@@ -359,7 +359,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                         reports.writing_quality.quantifiable_metrics.slice(0, 4).map((metric, idx) => (
                           <span
                             key={idx}
-                            className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+                            className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
                           >
                             {metric}
                           </span>
@@ -406,7 +406,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                   [
                     'omitted',
                     'Confirmed experience to add',
-                    'border-blue-500/30 bg-blue-500/5 text-blue-700 dark:text-blue-400',
+                    'border-primary/30 bg-primary/5 text-primary',
                   ],
                   [
                     'unconfirmed',
@@ -426,7 +426,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
             </div>
             <p className="text-xs text-muted-foreground">
               Missing evidence is not a judgment about your abilities.{' '}
-              <Link href="/profile" className="text-primary underline">
+              <Link href="/profile" className="rounded-sm text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 Update your profile skills and projects
               </Link>{' '}
               to improve the comparison.
@@ -436,11 +436,11 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
           {/* View Mode Switcher */}
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-              <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1 text-xs">
+              <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-muted/40 p-1 text-xs">
                 <button
                   type="button"
                   onClick={() => setViewMode('diff')}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                  className={`flex min-h-10 items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     viewMode === 'diff'
                       ? 'bg-background text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
@@ -452,7 +452,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                 <button
                   type="button"
                   onClick={() => setViewMode('preview')}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                  className={`flex min-h-10 items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     viewMode === 'preview'
                       ? 'bg-background text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
@@ -464,7 +464,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                 <button
                   type="button"
                   onClick={() => setViewMode('editor')}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                  className={`flex min-h-10 items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     viewMode === 'editor'
                       ? 'bg-background text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
@@ -480,7 +480,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                   size="sm"
                   variant="outline"
                   onClick={() => setViewMode('editor')}
-                  className="gap-1.5 text-xs"
+                  className="min-h-10 gap-1.5 text-xs"
                 >
                   <Download className="size-3.5" />
                   <span>Review and export</span>
@@ -522,19 +522,19 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                           >
                             <div className="flex items-start justify-between gap-2">
                               <h4 className="font-medium text-sm text-foreground">{fact.title}</h4>
-                              <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                                 + {fact.kind}
                               </span>
                             </div>
                             <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground/90">
                               {fact.description}
                             </p>
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-500/20 text-[11px] text-muted-foreground">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-500/20 text-xs text-muted-foreground">
                               <span>
                                 Matched skills:{' '}
                                 <strong className="text-foreground">{fact.matchedSkills.join(', ')}</strong>
                               </span>
-                              <span className="font-mono text-[10px]">ID: {fact.factId}</span>
+                              <span className="font-mono text-xs">ID: {fact.factId}</span>
                             </div>
                           </article>
                         ))
@@ -549,7 +549,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                           variant="secondary"
                           size="sm"
                           onClick={() => setViewMode('editor')}
-                          className="w-full text-xs"
+                          className="min-h-10 w-full text-xs"
                         >
                           Open in Worksheet Editor to Merge &amp; Refine
                         </Button>
@@ -562,7 +562,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
 
             {viewMode === 'preview' && (
               <div className="space-y-4">
-                <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
                   <span>
                     Content preview based on your saved resume and matched experience. Review the exported file before submitting.
                   </span>
@@ -608,16 +608,16 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                       <div className="space-y-4">
                         {result.selectedFacts.map((fact) => (
                           <div key={fact.factId} className="space-y-1">
-                            <div className="flex items-baseline justify-between">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
                               <h5 className="font-semibold text-xs text-foreground">{fact.title}</h5>
-                              <span className="text-[11px] font-mono text-muted-foreground capitalize">
+                              <span className="text-xs font-mono text-muted-foreground capitalize">
                                 {fact.kind}
                               </span>
                             </div>
                             <p className="whitespace-pre-wrap text-xs text-muted-foreground leading-relaxed">
                               {fact.description}
                             </p>
-                            <p className="text-[11px] text-muted-foreground italic">
+                            <p className="text-xs text-muted-foreground italic">
                               Relevant skills: {fact.matchedSkills.join(', ')}
                             </p>
                           </div>
@@ -648,7 +648,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                 </div>
 
                 <details className="rounded-lg border border-border p-3 text-xs">
-                  <summary className="cursor-pointer font-medium text-foreground">
+                  <summary className="cursor-pointer rounded-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     View original saved resume text
                   </summary>
                   <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-muted-foreground">
@@ -669,7 +669,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                       setSavedVersion(null);
                     }}
                     rows={18}
-                    className="w-full rounded-lg border border-input bg-background p-4 text-xs font-mono leading-relaxed"
+                    className="w-full rounded-lg border border-input bg-background p-4 text-xs font-mono leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </div>
 
@@ -679,7 +679,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                       type="checkbox"
                       checked={reviewed}
                       onChange={(event) => setReviewed(event.target.checked)}
-                      className="mt-0.5 size-4 rounded border-input"
+                      className="mt-0.5 size-4 rounded border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     <span>I reviewed the content and confirmed that all claims are accurate and verifiable.</span>
                   </label>
@@ -695,7 +695,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                         setTemplate(event.target.value as 'classic' | 'compact');
                         setSavedVersion(null);
                       }}
-                      className="min-h-10 rounded-md border border-input bg-background px-3 text-sm"
+                      className="min-h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="classic">Classic</option>
                       <option value="compact">Compact</option>
@@ -730,7 +730,7 @@ function ResumeWorkspace({ initialJobId }: { initialJobId: string }) {
                   )}
                 </div>
 
-                <ul className="list-disc space-y-1.5 pl-5 text-[11px] text-muted-foreground pt-3 border-t border-border">
+                <ul className="list-disc space-y-1.5 pl-5 text-xs text-muted-foreground pt-3 border-t border-border">
                   {result.limitations.map((item) => (
                     <li key={item}>{item}</li>
                   ))}
@@ -833,7 +833,7 @@ function MyResumesManager({
             <button
               type="button"
               onClick={() => setMode('upload')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 mode === 'upload' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -843,7 +843,7 @@ function MyResumesManager({
             <button
               type="button"
               onClick={() => setMode('paste')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 mode === 'paste' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -854,7 +854,7 @@ function MyResumesManager({
         </div>
 
         {mode === 'upload' ? (
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-6 text-center transition-colors hover:border-primary hover:bg-primary/10">
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-6 text-center transition-colors hover:border-primary hover:bg-primary/10 focus-within:ring-2 focus-within:ring-ring">
             <UploadCloud className="size-7 text-primary" />
             <div className="space-y-1">
               <p className="text-sm font-medium text-foreground">
@@ -886,7 +886,7 @@ function MyResumesManager({
                 value={pasteName}
                 onChange={(e) => setPasteName(e.target.value)}
                 placeholder="e.g. Fullstack_Resume_2026.txt"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="min-h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
             <div>
@@ -900,7 +900,7 @@ function MyResumesManager({
                 rows={7}
                 required
                 placeholder="Paste your plain-text or markdown resume here…"
-                className="w-full rounded-md border border-input bg-background p-3 font-mono text-xs"
+                className="w-full rounded-md border border-input bg-background p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
             <Button type="submit" disabled={busy || !pasteText.trim()} className="gap-2">
@@ -963,7 +963,7 @@ function MyResumesManager({
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       {(resume.isPrimary || resume.source === 'onboarding' || resume.source === 'profile') && (
-                        <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                        <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
                           {resume.source === 'onboarding' ? 'Onboarding' : 'Primary'}
                         </span>
                       )}
@@ -975,13 +975,13 @@ function MyResumesManager({
                       {resume.extractedSkills.slice(0, 10).map((skill) => (
                         <span
                           key={skill}
-                          className="rounded-md border border-border bg-secondary/50 px-2 py-0.5 text-[11px] font-medium text-foreground"
+                          className="rounded-md border border-border bg-secondary/50 px-2 py-0.5 text-xs font-medium text-foreground"
                         >
                           {skill}
                         </span>
                       ))}
                       {resume.extractedSkills.length > 10 && (
-                        <span className="px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        <span className="px-1.5 py-0.5 text-xs text-muted-foreground">
                           +{resume.extractedSkills.length - 10} more
                         </span>
                       )}
@@ -989,7 +989,7 @@ function MyResumesManager({
                   )}
 
                   {resume.resumeText && (
-                    <p className="line-clamp-3 rounded-lg bg-muted/40 p-2.5 font-mono text-[11px] text-muted-foreground">
+                    <p className="line-clamp-3 rounded-lg bg-muted/40 p-2.5 font-mono text-xs text-muted-foreground">
                       {resume.resumeText}
                     </p>
                   )}
@@ -1001,7 +1001,7 @@ function MyResumesManager({
                       type="button"
                       size="sm"
                       onClick={() => onAnalyzeResume(resume)}
-                      className="gap-1.5 text-xs"
+                      className="min-h-10 gap-1.5 text-xs"
                     >
                       <Bot className="size-3.5" />
                       Audit with ResumeLens AI
@@ -1011,7 +1011,7 @@ function MyResumesManager({
                       variant="outline"
                       size="sm"
                       onClick={() => onPreviewResume(resume)}
-                      className="gap-1.5 text-xs"
+                      className="min-h-10 gap-1.5 text-xs"
                     >
                       <Eye className="size-3.5" />
                       Preview
@@ -1025,7 +1025,7 @@ function MyResumesManager({
                       size="sm"
                       disabled={deletingId === resume.id}
                       onClick={() => void handleDelete(resume)}
-                      className="gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      className="min-h-10 gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="size-3.5" />
                       {deletingId === resume.id ? 'Removing…' : 'Delete'}
@@ -1106,10 +1106,10 @@ function ResumeStudioContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-sm">
-          <Link href="/explore" className="text-primary underline underline-offset-4">
+          <Link href="/explore" className="rounded-sm text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Browse jobs
           </Link>
-          <Link href="/profile" className="text-primary underline underline-offset-4">
+          <Link href="/profile" className="rounded-sm text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Account &amp; Settings
           </Link>
         </div>
@@ -1150,7 +1150,7 @@ function ResumeStudioContent() {
                       <span className="truncate text-sm font-semibold text-foreground">
                         {primaryResume.fileName}
                       </span>
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                         {resumes.length === 1 ? 'Active Resume' : `${resumes.length} Resumes Saved`}
                       </span>
                     </div>
@@ -1170,7 +1170,7 @@ function ResumeStudioContent() {
                     variant="outline"
                     size="sm"
                     onClick={() => setPreviewTarget(primaryResume)}
-                    className="gap-1.5 text-xs"
+                    className="min-h-10 gap-1.5 text-xs"
                   >
                     <Eye className="size-3.5" />
                     Preview
@@ -1180,7 +1180,7 @@ function ResumeStudioContent() {
                     variant="outline"
                     size="sm"
                     onClick={() => setActiveTab('library')}
-                    className="gap-1.5 text-xs"
+                    className="min-h-10 gap-1.5 text-xs"
                   >
                     <FolderOpen className="size-3.5" />
                     My Resumes ({resumes.length})
@@ -1192,7 +1192,7 @@ function ResumeStudioContent() {
                 <p className="text-sm text-muted-foreground">
                   No resume uploaded yet. Add one in My Resumes or directly inside ResumeLens AI.
                 </p>
-                <Button type="button" size="sm" onClick={() => setActiveTab('library')}>
+                <Button type="button" size="sm" onClick={() => setActiveTab('library')} className="min-h-10">
                   Upload or paste resume
                 </Button>
               </div>
@@ -1216,7 +1216,7 @@ function ResumeStudioContent() {
               role="tab"
               aria-selected={activeTab === 'analyzer'}
               onClick={() => setActiveTab('analyzer')}
-              className={`flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[160px] min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 activeTab === 'analyzer'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -1230,7 +1230,7 @@ function ResumeStudioContent() {
               role="tab"
               aria-selected={activeTab === 'library'}
               onClick={() => setActiveTab('library')}
-              className={`flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[160px] min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 activeTab === 'library'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -1244,7 +1244,7 @@ function ResumeStudioContent() {
               role="tab"
               aria-selected={activeTab === 'tailor'}
               onClick={() => setActiveTab('tailor')}
-              className={`flex flex-1 min-w-[160px] items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[160px] min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 activeTab === 'tailor'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'

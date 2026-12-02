@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 import { PrepWindowPanel } from '@/components/interview/PrepWindowPanel';
 import { InterviewCodingWorkspace } from '@/components/interview/InterviewCodingWorkspace';
 import {
@@ -1235,7 +1235,7 @@ export default function InterviewLivePage() {
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground pb-24">
       {/* ================= 1. TOP BAR ================= */}
-      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-border bg-card px-4 py-3 sm:px-6">
         <div className="mx-auto flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between max-w-7xl">
           {/* Left: Role, Company, Mode & Status Badges */}
           <div className="flex flex-wrap items-center gap-2.5">
@@ -1256,18 +1256,18 @@ export default function InterviewLivePage() {
             </div>
 
             {/* Mode Badge */}
-            <span className="rounded-full bg-primary/10 border border-primary/20 px-2.5 py-0.5 text-[11px] font-semibold text-primary capitalize">
+            <span className="rounded-full bg-primary/10 border border-primary/20 px-2.5 py-0.5 text-xs font-semibold text-primary capitalize">
               {session.mode.replace('_', ' ')}
             </span>
 
             {/* Practice Only Badge */}
-            <span className="rounded-full bg-muted border border-border px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <span className="rounded-full bg-muted border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
               Practice Simulation
             </span>
 
             {/* Status Badge */}
             <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
                 isPaused
                   ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
                   : speechFallbackActive || session.state === 'speech_fallback'
@@ -1340,7 +1340,7 @@ export default function InterviewLivePage() {
               <Clock className="h-4 w-4 text-primary" />
               <span>{formattedCountdown}</span>
               {extendedTimers && (
-                <span className="text-[10px] font-sans font-medium text-primary">1.5x</span>
+                <span className="text-xs font-sans font-medium text-primary">1.5x</span>
               )}
             </div>
           </div>
@@ -1393,7 +1393,7 @@ export default function InterviewLivePage() {
         >
           <div className="mx-auto max-w-7xl flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2 min-w-0">
-              <span className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary shrink-0">
+              <span className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wider text-primary shrink-0">
                 <Subtitles className="h-3 w-3" />
                 Live Captions
               </span>
@@ -1415,10 +1415,10 @@ export default function InterviewLivePage() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 shrink-0 text-xs text-muted-foreground">
               {turnConfidence < 1.0 && (
                 <span
-                  className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                  className={`rounded-full px-2 py-0.5 font-mono text-xs font-semibold ${
                     isLowConfidence
                       ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                       : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
@@ -1508,7 +1508,7 @@ export default function InterviewLivePage() {
                       <Bot className="h-4 w-4" />
                     </div>
                     <div className="flex-1 rounded-2xl rounded-tl-sm border border-border bg-card p-4 text-xs sm:text-sm text-foreground space-y-1 shadow-xs">
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground pb-1">
+                      <div className="flex items-center justify-between text-xs text-muted-foreground pb-1">
                         <span className="font-semibold text-foreground">
                           Alex Chen (Interviewer)
                         </span>
@@ -1524,7 +1524,7 @@ export default function InterviewLivePage() {
                   {turn.candidate_response && (
                     <div className="flex items-start justify-end gap-3">
                       <div className="max-w-[85%] rounded-2xl rounded-tr-sm border border-primary/20 bg-primary/5 p-4 text-xs sm:text-sm text-foreground space-y-1 shadow-xs">
-                        <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground pb-1">
+                        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground pb-1">
                           <span className="font-semibold text-primary">You (Candidate)</span>
                           <span>
                             {turn.low_confidence_flag
@@ -1555,7 +1555,7 @@ export default function InterviewLivePage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h4 className="font-bold text-sm text-foreground">Alex Chen</h4>
-                      <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         Staff Bar Raiser
                       </span>
                     </div>
@@ -1574,14 +1574,14 @@ export default function InterviewLivePage() {
                   <div
                     role="group"
                     aria-label="TTS Playback Speed"
-                    className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]"
+                    className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
                   >
                     {PLAYBACK_SPEEDS.map((spd) => (
                       <button
                         key={spd}
                         type="button"
                         onClick={() => handleChangePlaybackSpeed(spd)}
-                        className={`rounded-md px-2 py-1 font-semibold transition-colors ${
+                        className={`min-h-10 sm:min-h-0 rounded-md px-2 py-1 font-semibold transition-colors ${
                           playbackSpeed === spd
                             ? 'bg-primary text-primary-foreground'
                             : 'text-muted-foreground hover:text-foreground'
@@ -1774,7 +1774,7 @@ export default function InterviewLivePage() {
                           ? 'Transcription issue flagged (no rubric penalty)'
                           : `Low speech recognition confidence (${Math.round(turnConfidence * 100)}%)`}
                       </div>
-                      <p className="text-[11px] opacity-90 mt-0.5">
+                      <p className="text-xs opacity-90 mt-0.5">
                         {lowConfidenceMessage ||
                           'Please edit any misheard words below before submitting. Verbal delivery is not penalized when transcription quality is flagged.'}
                       </p>
@@ -1840,7 +1840,7 @@ export default function InterviewLivePage() {
                       </Button>
                     </div>
 
-                    <span className="text-[11px] text-muted-foreground font-mono">
+                    <span className="text-xs text-muted-foreground font-mono">
                       Speech WS: {speechConnectionState}
                       {activeConsent?.recording_consent ? ' • Encrypted audio ON' : ' • Audio not stored'}
                     </span>
@@ -1848,7 +1848,7 @@ export default function InterviewLivePage() {
 
                   {/* Live RMS Volume Bar */}
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span>
                         {isMicRecording
                           ? 'Listening & streaming 16kHz PCM (speaking interrupts TTS automatically)...'
@@ -1880,12 +1880,12 @@ export default function InterviewLivePage() {
                     : 'Type your structured answer here (press Cmd+Enter or Ctrl+Enter to submit)...'
                 }
                 rows={5}
-                className="w-full rounded-xl border border-border bg-background p-3.5 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none resize-y leading-relaxed"
+                className="w-full rounded-xl border border-border bg-background p-3.5 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40 resize-y leading-relaxed"
               />
 
               {/* Composer Bottom Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
-                <span className="text-muted-foreground text-[11px]">
+                <span className="text-muted-foreground text-xs">
                   {candidateInput.length} characters • ~
                   {candidateInput.trim() ? candidateInput.trim().split(/\s+/).length : 0} words
                 </span>
@@ -1907,7 +1907,7 @@ export default function InterviewLivePage() {
       </main>
 
       {/* ================= 3. BOTTOM CONTROLS TOOLBAR ================= */}
-      <footer className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card/95 backdrop-blur px-4 py-3 sm:px-6 shadow-md">
+      <footer className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card px-4 py-3 sm:px-6 shadow-md">
         <div className="mx-auto flex flex-wrap items-center justify-between gap-3 max-w-7xl">
           <div className="flex items-center gap-3">
             {/* Pause / Resume Button */}
@@ -1931,7 +1931,7 @@ export default function InterviewLivePage() {
             </Button>
 
             {/* Input Mode Indicator */}
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/50 px-2.5 py-1 text-[11px] text-muted-foreground font-medium">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground font-medium">
               {isVoiceMode ? (
                 <Mic className="h-3 w-3 text-blue-500" />
               ) : (
@@ -1981,7 +1981,7 @@ export default function InterviewLivePage() {
               <button
                 type="button"
                 onClick={() => setIsClarifyOpen(false)}
-                className="text-xs text-muted-foreground hover:text-foreground"
+                className="min-h-10 sm:min-h-0 px-2 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Close
               </button>
@@ -2013,7 +2013,7 @@ export default function InterviewLivePage() {
                 onChange={(e) => setClarifyQuery(e.target.value)}
                 placeholder="e.g. Can we assume the inputs fit entirely into RAM? Can numbers be negative?"
                 rows={3}
-                className="w-full rounded-lg border border-border bg-background p-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                className="w-full rounded-lg border border-border bg-background p-2.5 text-xs text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
               />
             </div>
 

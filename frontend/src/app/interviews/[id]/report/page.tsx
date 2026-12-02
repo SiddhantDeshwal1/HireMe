@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 import {
   fetchInterviewSources,
   isRecord,
@@ -497,7 +497,7 @@ function ReportContent() {
                 {bandInfo.description}
               </p>
               {/* Practice disclaimer & calibrated rubric note */}
-              <div className="mt-3.5 pt-3 border-t border-border flex items-start gap-2 text-[11px] text-muted-foreground">
+              <div className="mt-3.5 pt-3 border-t border-border flex items-start gap-2 text-xs text-muted-foreground">
                 <Scale className="size-3.5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   <strong>Practice Simulation Only:</strong> Rubric scores reflect observed mock performance on a 0–4 scale for coaching—not an employer hiring decision or probability prediction.
@@ -559,7 +559,7 @@ function ReportContent() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-primary">{sec.label}</span>
                     <span className="text-muted-foreground font-mono">0–4 rubric scale</span>
                   </div>
@@ -599,10 +599,10 @@ function ReportContent() {
                       {ev.quote}
                     </p>
                   </div>
-                  <div className="text-[11px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                     <strong className="text-foreground">Context:</strong> {ev.context}
                   </div>
-                  <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                  <div className="text-xs text-emerald-700 dark:text-emerald-300">
                     <strong className="text-emerald-800 dark:text-emerald-200">Why Strong:</strong>{' '}
                     {ev.whyStrong}
                   </div>
@@ -637,7 +637,7 @@ function ReportContent() {
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold text-foreground">{gap.area}</h3>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${priorityBadge}`}
+                        className={`rounded-full px-2 py-0.5 text-xs font-bold uppercase tracking-wider ${priorityBadge}`}
                       >
                         {gap.priority} priority
                       </span>
@@ -645,7 +645,7 @@ function ReportContent() {
                     <p className="text-xs text-muted-foreground leading-relaxed">
                       {gap.description}
                     </p>
-                    <div className="rounded-md border border-amber-500/20 bg-amber-500/10 p-2.5 text-[11px] text-amber-800 dark:text-amber-200">
+                    <div className="rounded-md border border-amber-500/20 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
                       <strong className="font-semibold">Actionable Guidance:</strong>{' '}
                       {gap.actionableGuidance}
                     </div>
@@ -689,7 +689,7 @@ function ReportContent() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
+                    <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
                       <th className="py-2 pr-4 font-semibold">Question / Turn</th>
                       <th className="py-2 px-3 font-semibold">Original</th>
                       <th className="py-2 px-3 font-semibold">Replayed</th>
@@ -736,7 +736,7 @@ function ReportContent() {
                                 {item.improved_dimensions.map((dim) => (
                                   <span
                                     key={dim}
-                                    className="inline-flex items-center rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                                    className="inline-flex items-center rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                                   >
                                     {dim.replace(/_/g, ' ')}
                                   </span>
@@ -744,7 +744,7 @@ function ReportContent() {
                                 {dimDeltaEntries.map(([dim, dVal]) => (
                                   <span
                                     key={dim}
-                                    className="inline-flex items-center rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-foreground"
+                                    className="inline-flex items-center rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs text-foreground"
                                   >
                                     {dim.replace(/_/g, ' ')}: {dVal > 0 ? `+${dVal.toFixed(1)}` : dVal.toFixed(1)}
                                   </span>
@@ -782,7 +782,7 @@ function ReportContent() {
                         Q{question.questionNumber}
                       </span>
                       <div>
-                        <span className="rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground">
+                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
                           {question.category}
                         </span>
                       </div>
@@ -846,22 +846,22 @@ function ReportContent() {
                       </div>
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs font-mono">
                         <div className="rounded-md bg-secondary/50 p-2">
-                          <span className="text-[10px] text-muted-foreground block">Runtime</span>
+                          <span className="text-xs text-muted-foreground block">Runtime</span>
                           <span className="font-bold">{question.dsaResult.runtimeMs}ms</span>{' '}
-                          <span className="text-[10px] text-emerald-600">
+                          <span className="text-xs text-emerald-600">
                             (&gt;{question.dsaResult.runtimePercentile}%)
                           </span>
                         </div>
                         <div className="rounded-md bg-secondary/50 p-2">
-                          <span className="text-[10px] text-muted-foreground block">Stated Time</span>
+                          <span className="text-xs text-muted-foreground block">Stated Time</span>
                           <span className="font-bold">{question.dsaResult.statedTimeComplexity}</span>
                         </div>
                         <div className="rounded-md bg-secondary/50 p-2">
-                          <span className="text-[10px] text-muted-foreground block">Optimal Time</span>
+                          <span className="text-xs text-muted-foreground block">Optimal Time</span>
                           <span className="font-bold text-primary">{question.dsaResult.optimalTimeComplexity}</span>
                         </div>
                         <div className="rounded-md bg-secondary/50 p-2">
-                          <span className="text-[10px] text-muted-foreground block">Space Complexity</span>
+                          <span className="text-xs text-muted-foreground block">Space Complexity</span>
                           <span className="font-bold">{question.dsaResult.optimalSpaceComplexity}</span>
                         </div>
                       </div>
@@ -1005,7 +1005,7 @@ function ReportContent() {
               </p>
             </div>
             {/* Clear Attribution Requirement */}
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-xs text-muted-foreground">
               Questions and problem names courtesy of LeetCode. Links direct to LeetCode&apos;s canonical problem URLs.
             </div>
           </div>
@@ -1037,12 +1037,12 @@ function ReportContent() {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
                           {problemNumber !== undefined && (
-                            <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-foreground">
+                            <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs font-bold text-foreground">
                               #{problemNumber}
                             </span>
                           )}
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${diffBadge}`}
+                            className={`rounded-full px-2 py-0.5 text-xs font-bold ${diffBadge}`}
                           >
                             {item.difficulty}
                           </span>
@@ -1058,7 +1058,7 @@ function ReportContent() {
                             <ExternalLink className="size-3" />
                           </a>
                         ) : (
-                          <span className="text-[11px] text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             Canonical URL unavailable
                           </span>
                         )}
@@ -1075,13 +1075,13 @@ function ReportContent() {
                       {(sourceBasis || verifiedVia) && (
                         <div className="flex flex-wrap items-center gap-1.5">
                           {verifiedVia && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                               <ShieldCheck className="size-3" aria-hidden="true" />
                               Verified ({verifiedVia.replace(/_/g, ' ')})
                             </span>
                           )}
                           {sourceBasis && (
-                            <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                               {sourceBasis.replace(/_/g, ' ')}
                             </span>
                           )}
@@ -1092,7 +1092,7 @@ function ReportContent() {
                         {item.topics.map((t) => (
                           <span
                             key={t}
-                            className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] text-secondary-foreground"
+                            className="rounded-md bg-secondary px-1.5 py-0.5 text-xs text-secondary-foreground"
                           >
                             {t}
                           </span>
@@ -1152,13 +1152,13 @@ function ReportContent() {
                         href={dayLeetCodeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-primary hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-primary hover:underline"
                       >
                         <span>Practice: {practiceLabel}</span>
                         <ExternalLink className="size-3" aria-hidden="true" />
                       </a>
                     ) : (
-                      <span className="text-[11px] font-mono text-primary">
+                      <span className="text-xs font-mono text-primary">
                         Practice: {practiceLabel}
                       </span>
                     );
@@ -1195,7 +1195,7 @@ function ReportContent() {
                   </div>
                 </div>
 
-                <div className="rounded-md border border-border/60 bg-muted/30 p-2 text-[11px] text-muted-foreground italic">
+                <div className="rounded-md border border-border/60 bg-muted/30 p-2 text-xs text-muted-foreground italic">
                   <strong>Daily Reflection:</strong> &quot;{dayPlan.reflectionPrompt}&quot;
                 </div>
               </div>
@@ -1215,7 +1215,7 @@ function ReportContent() {
                 External engineering references and repository pattern sources used to contextualize this practice simulation.
               </p>
             </div>
-            <span className="text-[11px] text-muted-foreground max-w-sm">
+            <span className="text-xs text-muted-foreground max-w-sm">
               Historical context only—never a claim or guarantee that any topic will appear in a real interview.
             </span>
           </div>
@@ -1249,13 +1249,13 @@ function ReportContent() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span
                           className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold',
+                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold',
                             confidenceClass
                           )}
                         >
                           {src.confidence_label} Confidence
                         </span>
-                        <span className="text-[11px] text-muted-foreground font-mono">
+                        <span className="text-xs text-muted-foreground font-mono">
                           {dateKindLabel}
                           {displayDate ? ` • ${displayDate}` : ''}
                         </span>
@@ -1272,7 +1272,7 @@ function ReportContent() {
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="rounded bg-secondary px-1.5 py-0.5 font-medium text-secondary-foreground">
                           {src.provider}

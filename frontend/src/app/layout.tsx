@@ -10,7 +10,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { LoginModal } from '@/components/auth/LoginModal';
 import { AppliedConfirmModal } from '@/components/layout/AppliedConfirmModal';
-import { ChatWidget } from '@/components/chat/ChatWidget';
+import { LazyChatWidget } from '@/components/chat/LazyChatWidget';
 
 export const metadata: Metadata = {
   title: { default: 'HireMe — Tech jobs from company career pages', template: '%s | HireMe' },
@@ -51,7 +51,7 @@ export default function RootLayout({
                 </div>
                 <LoginModal />
                 <AppliedConfirmModal />
-                <ChatWidget />
+                <LazyChatWidget />
                 <Toaster richColors position="bottom-left" />
               </TooltipProvider>
             </ChatProvider>

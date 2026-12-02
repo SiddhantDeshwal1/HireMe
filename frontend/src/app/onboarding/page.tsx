@@ -407,7 +407,7 @@ function PreferencesEditor() {
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 max-w-3xl mx-auto w-full relative">
       <div className="w-full mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold focus:outline-none">Job preferences</h1>
+        <h1 className="text-xl font-semibold">Job preferences</h1>
         {!isMandatoryOnboarding && (
           <Link href="/explore" className="text-sm text-muted-foreground hover:text-foreground underline underline-offset-4">Browse jobs instead</Link>
         )}
@@ -415,7 +415,7 @@ function PreferencesEditor() {
       {/* Progress & Header */}
       <div className="w-full mb-8">
         <div className="flex items-center justify-between text-xs text-muted-foreground mb-3 font-mono">
-          <span className="flex items-center gap-1.5 text-navy-600 dark:text-navy-400 font-semibold">
+          <span className="flex items-center gap-1.5 text-primary font-semibold">
             Step {step} of {TOTAL_STEPS}
           </span>
           <span className="font-medium">{Math.round(progressPercent)}% complete</span>
@@ -437,7 +437,7 @@ function PreferencesEditor() {
               transition={{ duration: reduceMotion ? 0 : 0.12 }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
+              <div className="flex items-center gap-2.5 mb-2 text-primary">
                 <UploadCloud className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Resume (optional)
@@ -500,11 +500,11 @@ function PreferencesEditor() {
                         onDrop={handleDrop}
                         className={`p-8 sm:p-10 rounded-xl border-2 border-dashed ${
                           isDraggingOver
-                            ? 'border-navy-500 bg-navy-500/15'
-                            : 'border-navy-500/40 hover:border-navy-500 bg-navy-500/5 hover:bg-navy-500/10'
+                            ? 'border-primary bg-primary/15'
+                            : 'border-primary/40 hover:border-primary bg-primary/5 hover:bg-primary/10'
                         } transition-colors cursor-pointer text-center group flex flex-col items-center justify-center space-y-4 block`}
                       >
-                        <div className="w-16 h-16 rounded-lg bg-navy-600/15 flex items-center justify-center text-navy-600 dark:text-navy-400  shadow-xs">
+                        <div className="w-16 h-16 rounded-lg bg-primary/10 flex items-center justify-center text-primary shadow-xs">
                           <UploadCloud className="w-8 h-8" />
                         </div>
                         <div>
@@ -526,13 +526,13 @@ function PreferencesEditor() {
                         onChange={(e) => setPastedResumeText(e.target.value)}
                         placeholder="Paste your resume content, plain text, or markdown here..."
                         rows={7}
-                        className="w-full p-4 text-xs sm:text-sm font-mono rounded-lg bg-secondary/30 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground resize-y"
+                        className="w-full p-4 text-xs sm:text-sm font-mono rounded-lg bg-secondary/30 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground resize-y"
                       />
                       <Button
                         type="button"
                         onClick={handleParsePastedText}
                         disabled={isParsingText || !pastedResumeText.trim()}
-                        className="w-full rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-medium text-sm h-11 gap-2 shadow-sm"
+                        className="w-full rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-medium text-sm h-11 gap-2 shadow-sm"
                       >
                         <span>{isParsingText ? 'Reading resume…' : 'Suggest preferences'}</span>
                       </Button>
@@ -543,7 +543,7 @@ function PreferencesEditor() {
 
               {isAnalyzingResume && (
                 <div className="p-10 rounded-xl border border-border bg-card flex flex-col items-center justify-center space-y-4 text-center">
-                  <Loader2 className="w-10 h-10 text-navy-600 animate-spin" />
+                  <Loader2 className="w-10 h-10 text-primary animate-spin" />
                   <div>
                     <h4 className="text-lg font-medium text-foreground">
                       Reading resume…
@@ -588,7 +588,7 @@ function PreferencesEditor() {
                       <span className="text-xs text-muted-foreground uppercase font-mono font-medium block mb-1">
                         Inferred Seniority Level
                       </span>
-                      <span className="text-sm font-semibold capitalize text-navy-600 dark:text-navy-400 flex items-center gap-1.5">
+                      <span className="text-sm font-semibold capitalize text-primary flex items-center gap-1.5">
                         {extractedResumeSummary.seniority || 'Not identified'}{extractedResumeSummary.years !== null ? ` (${extractedResumeSummary.years} years of experience)` : ''}
                       </span>
                     </div>
@@ -611,7 +611,7 @@ function PreferencesEditor() {
                       {extractedResumeSummary.skills.slice(0, 10).map((s) => (
                         <span
                           key={s}
-                          className="px-2.5 py-1 rounded-lg text-xs font-medium bg-navy-500/15 text-navy-600 dark:text-navy-300 border border-navy-500/30"
+                          className="px-2.5 py-1 rounded-lg text-xs font-medium bg-accent text-accent-foreground border border-primary/20"
                         >
                           {s}
                         </span>
@@ -671,7 +671,7 @@ function PreferencesEditor() {
               transition={{ duration: reduceMotion ? 0 : 0.12 }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
+              <div className="flex items-center gap-2.5 mb-2 text-primary">
                 <Briefcase className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Job titles
@@ -696,7 +696,7 @@ function PreferencesEditor() {
                       aria-pressed={isSelected}
                       className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors border ${
                         isSelected
-                          ? 'bg-navy-600 text-white border-navy-500 '
+                          ? 'bg-primary text-primary-foreground border-primary'
                           : 'bg-secondary/60 text-muted-foreground border-border/80 hover:text-foreground hover:bg-secondary'
                       }`}
                     >
@@ -715,7 +715,7 @@ function PreferencesEditor() {
                   value={customRoleInput}
                   onChange={(e) => setCustomRoleInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addCustomRole())}
-                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/80 border border-border/80 focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/80 border border-border/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
                 <Button
                   type="button"
@@ -746,7 +746,7 @@ function PreferencesEditor() {
               transition={{ duration: reduceMotion ? 0 : 0.12 }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
+              <div className="flex items-center gap-2.5 mb-2 text-primary">
                 <Layers className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Seniority Level
@@ -770,18 +770,18 @@ function PreferencesEditor() {
                       onClick={() => toggleExp(exp.id)}
                       className={`p-4 rounded-lg border cursor-pointer text-left transition-colors ${
                         isSelected
-                          ? 'bg-navy-500/10 dark:bg-navy-950/30 border-navy-500 text-foreground '
+                          ? 'bg-accent/60 border-primary text-foreground'
                           : 'bg-card/40 border-border/70 hover:border-border hover:bg-card/70 text-muted-foreground'
                       }`}
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className={`text-sm sm:text-base font-medium ${isSelected ? 'text-navy-600 dark:text-navy-300' : 'text-foreground'}`}>
+                        <span className={`text-sm sm:text-base font-medium ${isSelected ? 'text-primary' : 'text-foreground'}`}>
                           {exp.title}
                         </span>
                         <div
                           className={`w-5 h-5 rounded-full border flex items-center justify-center ${
                             isSelected
-                              ? 'border-navy-500 bg-navy-600 text-white'
+                              ? 'border-primary bg-primary text-primary-foreground'
                               : 'border-border'
                           }`}
                         >
@@ -806,7 +806,7 @@ function PreferencesEditor() {
               transition={{ duration: reduceMotion ? 0 : 0.12 }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
+              <div className="flex items-center gap-2.5 mb-2 text-primary">
                 <MapPin className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Workplace Setup
@@ -830,18 +830,18 @@ function PreferencesEditor() {
                       onClick={() => toggleWorkSetup(setup.id)}
                       className={`p-4 rounded-lg border cursor-pointer text-left transition-colors ${
                         isSelected
-                          ? 'bg-navy-500/10 dark:bg-navy-950/30 border-navy-500 '
+                          ? 'bg-accent/60 border-primary'
                           : 'bg-card/40 border-border/70 hover:border-border hover:bg-card/70'
                       }`}
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <span className={`text-sm sm:text-base font-medium ${isSelected ? 'text-navy-600 dark:text-navy-300' : 'text-foreground'}`}>
+                        <span className={`text-sm sm:text-base font-medium ${isSelected ? 'text-primary' : 'text-foreground'}`}>
                           {setup.label}
                         </span>
                         <div
                           className={`w-5 h-5 rounded-full border flex items-center justify-center ${
                             isSelected
-                              ? 'border-navy-500 bg-navy-600 text-white'
+                              ? 'border-primary bg-primary text-primary-foreground'
                               : 'border-border'
                           }`}
                         >
@@ -866,7 +866,7 @@ function PreferencesEditor() {
               transition={{ duration: reduceMotion ? 0 : 0.12 }}
               className="flex-1 flex flex-col"
             >
-              <div className="flex items-center gap-2.5 mb-2 text-navy-600 dark:text-navy-400">
+              <div className="flex items-center gap-2.5 mb-2 text-primary">
                 <Code2 className="w-5 h-5" />
                 <span className="text-xs uppercase tracking-wider font-semibold font-mono">
                   Skills
@@ -891,7 +891,7 @@ function PreferencesEditor() {
                       aria-pressed={isSelected}
                       className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors border ${
                         isSelected
-                          ? 'bg-navy-600 text-white border-navy-500 '
+                          ? 'bg-primary text-primary-foreground border-primary'
                           : 'bg-secondary/60 text-muted-foreground border-border/80 hover:text-foreground hover:bg-secondary'
                       }`}
                     >
@@ -910,7 +910,7 @@ function PreferencesEditor() {
                   value={customSkillInput}
                   onChange={(e) => setCustomSkillInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addCustomSkill())}
-                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/80 border border-border/80 focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/80 border border-border/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
                 <Button
                   type="button"
@@ -932,7 +932,7 @@ function PreferencesEditor() {
                   {draft.primaryTechStack.map((skill) => (
                     <span
                       key={skill}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs sm:text-sm font-medium bg-navy-500/15 text-navy-600 dark:text-navy-300 border border-navy-500/30"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs sm:text-sm font-medium bg-accent text-accent-foreground border border-primary/20"
                     >
                       {skill}
                       <button
@@ -988,7 +988,7 @@ function PreferencesEditor() {
               size="sm"
               onClick={handleNext}
               disabled={isAnalyzingResume || isParsingText || isCompleting}
-              className="h-11 px-7 bg-navy-600 hover:bg-navy-700 text-white font-medium text-xs sm:text-sm  gap-2 rounded-xl"
+              className="h-11 px-7 bg-primary hover:bg-primary/90 text-primary-foreground font-medium text-xs sm:text-sm  gap-2 rounded-xl"
             >
               <span>
                 {step === 1 && !uploadedResumeName

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, MapPin, ChevronDown, X, Building2, Globe, Plus } from 'lucide-react';
+import { Search, MapPin, ChevronDown, X, Building2, Globe, Plus, Check } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { JobFilters, WorkSetup, JobType, CompanyOption, SupportedCurrency } from '@/types/job';
 import { fetchCompanies } from '@/lib/api';
@@ -55,7 +55,7 @@ function DropdownFilter({
 }) {
   return (
     <Popover.Root>
-      <Popover.Trigger className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${active ? 'border-primary bg-accent text-accent-foreground' : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary bg-background'}`}>
+      <Popover.Trigger className={`inline-flex min-h-10 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${active ? 'border-primary bg-accent text-accent-foreground' : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary bg-background'}`}>
         <span>{label}</span>
         {active && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />}
         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -107,7 +107,7 @@ function CompanyDropdownFilter({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
-        className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${
+        className={`inline-flex min-h-10 items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap ${
           selected.length > 0
             ? 'border-primary bg-accent text-accent-foreground'
             : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary bg-background'
@@ -129,7 +129,7 @@ function CompanyDropdownFilter({
               placeholder="Search company…"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full h-8 pl-8 pr-3 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-1 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground"
+              className="w-full h-8 pl-8 pr-3 text-sm rounded-lg border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground placeholder:text-muted-foreground"
               aria-label="Search companies"
             />
           </div>
@@ -144,7 +144,7 @@ function CompanyDropdownFilter({
                   type="checkbox"
                   checked={selected.includes(c.name)}
                   onChange={() => toggle(c.name)}
-                  className="accent-navy-600"
+                  className="accent-primary"
                 />
                 <CompanyLogo name={c.name} size="xs" />
                 <span className="font-medium text-foreground flex-1 truncate">{c.name}</span>
@@ -365,7 +365,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
               onKeyDown={handleKeyDown}
-              className="w-full h-10 pl-9 pr-3 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground"
+              className="w-full h-10 pl-9 pr-3 text-sm rounded-lg border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground placeholder:text-muted-foreground"
             />
           </div>
 
@@ -373,7 +373,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
           <button
             type="button"
             onClick={handleSearch}
-            className="shrink-0 h-10 px-5 rounded-lg bg-navy-600 hover:bg-navy-700 text-white text-sm font-semibold transition-colors"
+            className="shrink-0 h-10 px-5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold transition-colors"
           >
             Search
           </button>
@@ -397,7 +397,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               aria-expanded={isLocationOpen}
               aria-controls="job-location-options"
               aria-autocomplete="list"
-              aria-activedescendant={isLocationOpen && highlightedIndex >= 0 ? `location-option-${highlightedIndex}` : undefined}
+              aria-activedescendant={isLocationOpen && highlightedIndex >= 0 && locationSuggestions[highlightedIndex] ? `location-option-${highlightedIndex}` : undefined}
               placeholder={selectedLocations.length > 0 ? `${selectedLocations.length} selected — add more…` : 'City, country, or Remote…'}
               value={locationSearch}
               onChange={(e) => {
@@ -407,17 +407,17 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               }}
               onFocus={() => setIsLocationOpen(true)}
               onKeyDown={handleLocationKeyDown}
-              className="w-full h-8 pl-8 pr-7 text-xs sm:text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground transition-colors"
+              className="w-full h-10 pl-8 pr-10 text-xs sm:text-sm rounded-lg border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground placeholder:text-muted-foreground transition-colors"
             />
             {locationSearch && (
               <button
                 type="button"
                 onClick={clearLocationSearch}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary/70 transition-colors cursor-pointer"
+                className="absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary/70 transition-colors cursor-pointer"
                 title="Clear location search"
                 aria-label="Clear location search"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
 
@@ -425,7 +425,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               <div id="job-location-options" role="listbox" aria-multiselectable="true" aria-label="Location options" className="absolute top-full left-0 mt-1.5 w-full sm:w-80 max-h-72 overflow-y-auto bg-card border border-border rounded-xl shadow-xl z-50 p-1.5 scrollbar-thin">
                 <div className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/50 mb-1">
                   <span>{!locationSearch.trim() ? 'Select locations' : 'Matching locations'}</span>
-                  <span className="text-xs text-navy-600 dark:text-navy-400 font-medium">
+                  <span className="text-xs text-primary font-medium">
                     {selectedLocations.length > 0
                       ? `${selectedLocations.length} selected`
                       : !locationSearch.trim()
@@ -437,7 +437,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                   <button
                     type="button"
                     onClick={() => addCustomLocation(locationSearch)}
-                    className="w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-navy-600 dark:text-navy-400 hover:bg-secondary/70 flex items-center gap-2 cursor-pointer"
+                    className="w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-primary hover:bg-secondary/70 flex items-center gap-2 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">Add &ldquo;{locationSearch.trim()}&rdquo;</span>
@@ -468,37 +468,45 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                         loc.includes('Delhi'));
 
                     return (
-                      <label
+                      <button
                         key={loc}
+                        type="button"
                         id={`location-option-${idx}`}
                         role="option"
+                        tabIndex={-1}
                         aria-selected={isSelected}
+                        onMouseDown={(e) => e.preventDefault()}
                         onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => toggleLocation(loc)}
                         className={`w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                           isHighlighted || isSelected
-                            ? 'bg-navy-50 dark:bg-navy-950/40 text-navy-700 dark:text-navy-300 font-semibold'
+                            ? 'bg-accent text-accent-foreground font-semibold'
                             : 'text-foreground hover:bg-secondary/70'
                         }`}
                       >
                         <span className="flex items-center gap-2 min-w-0 truncate">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleLocation(loc)}
-                            className="accent-navy-600 shrink-0"
-                          />
+                          <span
+                            aria-hidden="true"
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                              isSelected
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-input bg-background'
+                            }`}
+                          >
+                            {isSelected && <Check className="h-3 w-3 stroke-[2.5]" />}
+                          </span>
                           <span className="truncate">{loc}</span>
                         </span>
                         {isIndiaState ? (
-                          <span className="text-[11px] uppercase font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-secondary shrink-0">
+                          <span className="text-xs uppercase font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-secondary shrink-0">
                             State
                           </span>
                         ) : loc === 'India' ? (
-                          <span className="text-[11px] uppercase font-bold text-navy-600 dark:text-navy-400 px-1.5 py-0.5 rounded bg-navy-100 dark:bg-navy-900/50 shrink-0">
+                          <span className="text-xs uppercase font-bold text-primary px-1.5 py-0.5 rounded bg-primary/10 shrink-0">
                             Country
                           </span>
                         ) : null}
-                      </label>
+                      </button>
                     );
                   })
                 )}
@@ -523,7 +531,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                   key={loc}
                   type="button"
                   onClick={() => toggleLocation(loc)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border border-primary bg-primary text-primary-foreground shadow-xs whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                  className="inline-flex min-h-8 pointer-coarse:min-h-10 items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-primary bg-primary text-primary-foreground shadow-xs whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
                   aria-label={`Remove ${loc}`}
                 >
                   <span>{loc}</span>
@@ -555,7 +563,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                   type="checkbox"
                   checked={activeWorkSetups.includes(opt.value)}
                   onChange={() => toggleWorkSetup(opt.value)}
-                  className="accent-navy-600"
+                  className="accent-primary"
                 />
                 <span className="font-medium text-foreground">{opt.label}</span>
               </label>
@@ -570,7 +578,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                   type="checkbox"
                   checked={activeJobTypes.includes(opt.value)}
                   onChange={() => toggleJobType(opt.value)}
-                  className="accent-navy-600"
+                  className="accent-primary"
                 />
                 <span className="font-medium text-foreground">{opt.label}</span>
               </label>
@@ -586,7 +594,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                 onClick={() => onFilterChange({ datePosted: opt.value as JobFilters['datePosted'], page: 1 })}
                 className={`w-full text-left px-2.5 py-2 rounded-lg text-sm font-medium transition-colors ${
                   filters.datePosted === opt.value
-                    ? 'bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
+                    ? 'bg-accent text-accent-foreground'
                     : 'text-foreground hover:bg-secondary/70'
                 }`}
               >
@@ -609,7 +617,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                     onClick={() => onFilterChange({ minExperience: opt.min, maxExperience: opt.max, experienceRange: [opt.min, opt.max], page: 1 })}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                       minExp === opt.min && maxExp === opt.max
-                        ? 'bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
+                        ? 'bg-accent text-accent-foreground'
                         : 'text-foreground hover:bg-secondary/70'
                     }`}
                   >
@@ -688,7 +696,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                     onClick={() => onFilterChange({ minSalary: opt.value, page: 1 })}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                       minSalary === opt.value && !filters.maxSalary
-                        ? 'bg-navy-50 dark:bg-navy-950/30 text-navy-700 dark:text-navy-300'
+                        ? 'bg-accent text-accent-foreground'
                         : 'text-foreground hover:bg-secondary/70'
                     }`}
                   >
@@ -747,9 +755,9 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               onChange={(e) => setSkillsInput(e.target.value)}
               onKeyDown={handleSkillsKeyDown}
               onBlur={handleSkillsCommit}
-              className={`h-9 px-3 text-sm rounded-lg border bg-background focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground placeholder:text-muted-foreground transition-colors w-44 ${
+              className={`h-9 px-3 text-sm rounded-lg border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground placeholder:text-muted-foreground transition-colors w-44 ${
                 (filters.skills?.length ?? 0) > 0
-                  ? 'border-navy-500 bg-navy-50 dark:bg-navy-950/30'
+                  ? 'border-primary bg-accent text-accent-foreground'
                   : 'border-border'
               }`}
             />

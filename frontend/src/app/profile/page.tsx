@@ -315,7 +315,7 @@ function ProfileEditor({ username }: { username: string }) {
             size="sm"
             type="submit"
             disabled={isSaving || isUploading || isParsingText || !isDirty}
-            className="rounded-lg bg-navy-600 hover:bg-navy-700 text-white font-medium text-xs sm:text-sm h-11 px-5 gap-2 "
+            className="rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-medium text-xs sm:text-sm h-11 px-5 gap-2 "
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Saving…' : 'Save profile'}</span>
@@ -331,7 +331,7 @@ function ProfileEditor({ username }: { username: string }) {
           {/* Card 1: Personal & Contact Information */}
           <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
-              <User className="w-5 h-5 text-navy-500" />
+              <User className="w-5 h-5 text-primary" />
               <h2 className="text-lg font-medium text-foreground">Personal details</h2>
             </div>
 
@@ -343,7 +343,7 @@ function ProfileEditor({ username }: { username: string }) {
                   type="text"
                   value={profile.firstName}
                   onChange={(e) => handleFieldChange('firstName', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -354,7 +354,7 @@ function ProfileEditor({ username }: { username: string }) {
                   type="text"
                   value={profile.lastName}
                   onChange={(e) => handleFieldChange('lastName', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -368,7 +368,7 @@ function ProfileEditor({ username }: { username: string }) {
                   type="email"
                   value={profile.email}
                   onChange={(e) => handleFieldChange('email', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -382,7 +382,7 @@ function ProfileEditor({ username }: { username: string }) {
                   type="tel"
                   value={profile.phone}
                   onChange={(e) => handleFieldChange('phone', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -397,7 +397,7 @@ function ProfileEditor({ username }: { username: string }) {
                   value={profile.telegramChatId || ''}
                   onChange={(e) => handleFieldChange('telegramChatId', e.target.value)}
                   placeholder="e.g. 123456789"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -411,7 +411,7 @@ function ProfileEditor({ username }: { username: string }) {
                   type="text"
                   value={profile.location}
                   onChange={(e) => handleFieldChange('location', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
             </div>
@@ -420,7 +420,7 @@ function ProfileEditor({ username }: { username: string }) {
           {/* Card 2: Online Portfolios & Competitive Programming (Requirement 5) */}
           <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
-              <Globe className="w-5 h-5 text-navy-500" />
+              <Globe className="w-5 h-5 text-primary" />
               <h2 className="text-lg font-medium text-foreground">Links and coding profiles</h2>
             </div>
 
@@ -436,13 +436,13 @@ function ProfileEditor({ username }: { username: string }) {
                   value={profile.linkedinUrl || ''}
                   onChange={(e) => handleFieldChange('linkedinUrl', e.target.value)}
                   autoComplete="url" placeholder="https://linkedin.com/in/username"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="profile-githubUrl" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-2">
-                  <Code2 className="w-4 h-4 text-navy-500" />
+                  <Code2 className="w-4 h-4 text-primary" />
                   GitHub Profile
                 </label>
                 <input
@@ -451,7 +451,7 @@ function ProfileEditor({ username }: { username: string }) {
                   value={profile.githubUrl || ''}
                   onChange={(e) => handleFieldChange('githubUrl', e.target.value)}
                   placeholder="https://github.com/username"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -466,7 +466,7 @@ function ProfileEditor({ username }: { username: string }) {
                   value={profile.portfolioUrl || ''}
                   onChange={(e) => handleFieldChange('portfolioUrl', e.target.value)}
                   placeholder="https://yourportfolio.dev"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -481,7 +481,7 @@ function ProfileEditor({ username }: { username: string }) {
                   value={profile.leetcodeUrl || ''}
                   onChange={(e) => handleFieldChange('leetcodeUrl', e.target.value)}
                   placeholder="https://leetcode.com/u/handle"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -496,7 +496,7 @@ function ProfileEditor({ username }: { username: string }) {
                   value={profile.codeforcesUrl || ''}
                   onChange={(e) => handleFieldChange('codeforcesUrl', e.target.value)}
                   placeholder="https://codeforces.com/profile/handle"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
             </div>
@@ -506,7 +506,7 @@ function ProfileEditor({ username }: { username: string }) {
           <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <div className="flex items-center gap-2.5">
-                <FolderGit2 className="w-5 h-5 text-navy-500" />
+                <FolderGit2 className="w-5 h-5 text-primary" />
                 <h2 className="text-lg font-medium text-foreground">Projects</h2>
               </div>
               <Button
@@ -575,7 +575,7 @@ function ProfileEditor({ username }: { username: string }) {
                     type="button"
                     size="sm"
                     onClick={handleCreateProject}
-                    className="bg-navy-600 hover:bg-navy-700 text-white text-xs font-medium"
+                    className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-medium"
                   >
                     Save Project
                   </Button>
@@ -593,7 +593,7 @@ function ProfileEditor({ username }: { username: string }) {
                 profile.bestProjects?.map((proj, idx) => (
                   <div
                     key={idx}
-                    className="p-4 rounded-lg bg-secondary/20 border border-border/80 hover:border-navy-500/40 transition-colors space-y-2 group"
+                    className="p-4 rounded-lg bg-secondary/20 border border-border/80 hover:border-primary/40 transition-colors space-y-2 group"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
@@ -605,7 +605,7 @@ function ProfileEditor({ username }: { username: string }) {
                               target="_blank"
                               rel="noreferrer"
                               aria-label={`Open ${proj.title}`}
-                              className="text-muted-foreground hover:text-navy-500"
+                              className="text-muted-foreground hover:text-primary"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                             </a>
@@ -629,7 +629,7 @@ function ProfileEditor({ username }: { username: string }) {
                       {proj.skills.map((skill) => (
                         <span
                           key={skill}
-                          className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-navy-500/10 text-navy-600 dark:text-navy-400 border border-navy-500/20"
+                          className="px-2 py-0.5 rounded-md text-xs font-medium bg-accent text-accent-foreground border border-primary/20"
                         >
                           {skill}
                         </span>
@@ -644,7 +644,7 @@ function ProfileEditor({ username }: { username: string }) {
           {/* Card 4: ATS Application Compliance & Authorization (Requirement 5) */}
           <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center gap-2.5 pb-2 border-b border-border/50">
-              <Shield className="w-5 h-5 text-navy-500" />
+              <Shield className="w-5 h-5 text-primary" />
               <h2 className="text-lg font-medium text-foreground">Work authorization (optional)</h2>
             </div>
 
@@ -657,7 +657,7 @@ function ProfileEditor({ username }: { username: string }) {
                   value={profile.citizenship || ''}
                   onChange={(e) => handleFieldChange('citizenship', e.target.value)}
                   placeholder="e.g. US Citizen, Indian, Canadian"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -669,7 +669,7 @@ function ProfileEditor({ username }: { username: string }) {
                   value={profile.workAuthorization || ''}
                   onChange={(e) => handleFieldChange('workAuthorization', e.target.value)}
                   placeholder="e.g. Authorized to work for any employer"
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
 
@@ -679,7 +679,7 @@ function ProfileEditor({ username }: { username: string }) {
                   id="profile-visaSponsorship" name="visaSponsorship"
                   value={profile.visaSponsorship || ''}
                   onChange={(e) => handleFieldChange('visaSponsorship', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 >
                   <option value="">Not provided</option>
                   <option value="No" className="bg-card text-foreground">No, I do not require sponsorship</option>
@@ -693,7 +693,7 @@ function ProfileEditor({ username }: { username: string }) {
                   id="profile-governmentEmployee" name="governmentEmployee"
                   value={profile.governmentEmployee || ''}
                   onChange={(e) => handleFieldChange('governmentEmployee', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 >
                   <option value="">Not provided</option>
                   <option value="No" className="bg-card text-foreground">No, never a government employee</option>
@@ -707,7 +707,7 @@ function ProfileEditor({ username }: { username: string }) {
                   id="profile-militaryVeteranStatus" name="militaryVeteranStatus"
                   value={profile.militaryVeteranStatus || ''}
                   onChange={(e) => handleFieldChange('militaryVeteranStatus', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 >
                   <option value="">Not provided</option>
                   <option value="I am not a protected veteran" className="bg-card text-foreground">I am not a protected veteran</option>
@@ -726,10 +726,10 @@ function ProfileEditor({ username }: { username: string }) {
           <Card className="p-6 sm:p-7 rounded-xl bg-card border-border  space-y-5">
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <div className="flex items-center gap-2.5">
-                <FileText className="w-5 h-5 text-navy-500" />
+                <FileText className="w-5 h-5 text-primary" />
                 <h2 className="text-lg font-medium text-foreground">Resume and skills</h2>
               </div>
-              <Badge variant="outline" className="text-xs bg-navy-500/10 text-navy-600 dark:text-navy-400 border-navy-500/30 font-medium">
+              <Badge variant="outline" className="text-xs bg-accent text-accent-foreground border-primary/20 font-medium">
                 Optional
               </Badge>
             </div>
@@ -785,11 +785,11 @@ function ProfileEditor({ username }: { username: string }) {
                   onDrop={handleDrop}
                   className={`border-2 border-dashed ${
                     isDraggingOver
-                      ? 'border-navy-500 bg-navy-500/15'
-                      : 'border-navy-500/40 hover:border-navy-500 bg-navy-500/5 hover:bg-navy-500/10'
+                      ? 'border-primary bg-primary/15'
+                      : 'border-primary/40 hover:border-primary bg-primary/5 hover:bg-primary/10'
                   } rounded-xl p-6 text-center cursor-pointer transition-colors space-y-3 group block`}
                 >
-                  <div className="w-14 h-14 mx-auto rounded-lg bg-navy-600/15 border border-navy-500/30 flex items-center justify-center text-navy-600 dark:text-navy-400 ">
+                  <div className="w-14 h-14 mx-auto rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
                     <UploadCloud className="w-7 h-7" />
                   </div>
                   <div>
@@ -806,7 +806,7 @@ function ProfileEditor({ username }: { username: string }) {
                   </div>
                   {profile.resumeFileName && (
                     <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-medium text-foreground ">
-                      <FileText className="w-3.5 h-3.5 text-navy-500" />
+                      <FileText className="w-3.5 h-3.5 text-primary" />
                       <span className="break-all">Current: {profile.resumeFileName}</span>
                     </div>
                   )}
@@ -820,13 +820,13 @@ function ProfileEditor({ username }: { username: string }) {
                   onChange={(e) => setPastedResumeText(e.target.value)}
                   placeholder="Paste your resume content, plain text, or markdown here..."
                   rows={6}
-                  className="w-full p-3.5 text-xs sm:text-sm font-mono rounded-lg bg-secondary/30 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground resize-y"
+                  className="w-full p-3.5 text-xs sm:text-sm font-mono rounded-lg bg-secondary/30 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground resize-y"
                 />
                 <Button
                   type="button"
                   onClick={handleParsePastedText}
                   disabled={isParsingText || !pastedResumeText.trim()}
-                  className="w-full rounded-xl bg-navy-600 hover:bg-navy-700 text-white font-medium text-xs h-10 gap-2"
+                  className="w-full rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-medium text-xs h-10 gap-2"
                 >
 
                   <span>{isParsingText ? 'Reading text…' : 'Extract skills'}</span>
@@ -851,14 +851,14 @@ function ProfileEditor({ username }: { username: string }) {
                 {profile.resumeSkills.map((skill) => (
                   <span
                     key={skill}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy-500/15 text-navy-700 dark:text-navy-300 border border-navy-500/30 text-xs sm:text-sm font-medium "
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-accent-foreground border border-primary/20 text-xs sm:text-sm font-medium"
                   >
                     <span>{skill}</span>
                     <button
                       type="button"
                       onClick={() => handleRemoveSkill(skill)}
                       aria-label={`Remove ${skill}`}
-                      className="text-navy-500 dark:text-navy-400 hover:text-navy-800 dark:hover:text-white transition-colors"
+                      className="text-accent-foreground/70 hover:text-accent-foreground transition-colors"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -880,7 +880,7 @@ function ProfileEditor({ username }: { username: string }) {
                       handleAddSkill();
                     }
                   }}
-                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/50 border border-border focus:outline-none focus:ring-2 focus:ring-navy-500 text-foreground"
+                  className="flex-1 h-10 px-3.5 text-xs sm:text-sm rounded-xl bg-secondary/50 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
                 <Button
                   type="button"
@@ -907,7 +907,7 @@ function ProfileEditor({ username }: { username: string }) {
             <Button
               type="button"
               onClick={() => { if (!isDirty || window.confirm('Leave without saving your profile changes?')) router.push('/explore'); }}
-              className="w-full rounded-lg bg-navy-600 hover:bg-navy-700 text-white font-medium text-sm h-11 gap-2 "
+              className="w-full rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-medium text-sm h-11 gap-2 "
             >
               <span>Browse jobs</span>
               <ArrowRight className="w-4 h-4" />

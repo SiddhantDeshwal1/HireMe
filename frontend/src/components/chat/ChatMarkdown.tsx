@@ -55,7 +55,7 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode {
       nodes.push(
         <code
           key={tokenKey}
-          className="px-1.5 py-0.5 rounded bg-muted border border-border/80 font-mono text-[11.5px] text-foreground break-words"
+          className="px-1.5 py-0.5 rounded bg-muted border border-border/80 font-mono text-xs text-foreground break-words"
         >
           {inlineCode}
         </code>
@@ -69,7 +69,7 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode {
             href={cleanUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium underline underline-offset-2 text-navy-600 dark:text-navy-300 hover:opacity-80 transition-opacity break-all"
+            className="font-medium underline underline-offset-2 text-primary hover:opacity-80 transition-opacity break-all"
           >
             {renderInline(linkLabel, `${tokenKey}-lbl`)}
           </a>
@@ -312,7 +312,7 @@ export function ChatMarkdown({ content }: { content: string }) {
             return (
               <div key={blockKey} className="my-2">
                 {block.lang ? (
-                  <div className="mb-1 text-[10px] font-mono uppercase tracking-wider text-muted-foreground select-none">
+                  <div className="mb-1 text-xs font-mono uppercase tracking-wider text-muted-foreground select-none">
                     {block.lang}
                   </div>
                 ) : null}
@@ -405,7 +405,7 @@ export function ChatMarkdown({ content }: { content: string }) {
             return (
               <blockquote
                 key={blockKey}
-                className="border-l-2 border-navy-600/60 dark:border-navy-400/60 pl-2.5 py-0.5 text-muted-foreground italic"
+                className="border-l-2 border-primary/60 pl-2.5 py-0.5 text-muted-foreground italic"
               >
                 {block.lines.map((line, lIdx) => (
                   <React.Fragment key={`${blockKey}-q-${lIdx}`}>

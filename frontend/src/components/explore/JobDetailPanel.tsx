@@ -419,7 +419,7 @@ function renderFormattedJobDescription(raw: string) {
                   key={iIdx}
                   className="flex items-start gap-3 text-base sm:text-[17px] text-foreground/90 leading-relaxed"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-navy-500/80 mt-2.5 shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/80 mt-2.5 shrink-0" />
                   <span className="flex-1">{parseInlineMarkdown(item)}</span>
                 </li>
               ))}
@@ -608,7 +608,6 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
   return (
     <div key={job.id} className={standalone ? 'flex flex-col' : 'flex flex-col h-full min-h-0 overflow-hidden'}>
       <div
-        data-lenis-prevent
         className={standalone ? '' : 'flex-1 min-h-0 overflow-y-auto panel-scroll-container'}
       >
         {/* ── Header: Company + Title + Actions ── */}
@@ -641,7 +640,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
               <button
                 type="button"
                 onClick={handleShare}
-                className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
+                className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
                 title="Share"
                 aria-label="Copy job link"
               >
@@ -650,7 +649,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
               <button
                 type="button"
                 onClick={() => setIsAskHireMeOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card text-foreground hover:bg-accent hover:text-accent-foreground transition-colors shadow-xs"
+                className="inline-flex items-center gap-1.5 min-h-10 px-3 py-2 text-xs font-medium rounded-lg border border-border bg-card text-foreground hover:bg-accent hover:text-accent-foreground transition-colors shadow-xs"
                 title="Ask HireMe about this job"
                 aria-label="Ask HireMe about this job"
               >
@@ -660,7 +659,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
               <button
                 type="button"
                 onClick={handleToggleSave}
-                className={`p-2 rounded-lg transition-colors ${
+                className={`h-10 w-10 inline-flex items-center justify-center rounded-lg transition-colors ${
                   saved ? 'text-primary bg-accent' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
                 }`}
                 title={saved ? 'Remove bookmark' : 'Save job'}
@@ -695,7 +694,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
               {formatExperienceRange(job)}
             </span>
             {(job.studentEligible || job.studentFriendly) && (
-              <span className="px-3.5 py-1.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-xs sm:text-sm font-semibold">
+              <span className="px-3.5 py-1.5 rounded-full bg-accent text-accent-foreground border border-border text-xs sm:text-sm font-semibold">
                 {job.studentEligible ? 'Student Eligible' : 'Early Career'}
               </span>
             )}
@@ -864,13 +863,13 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
             <div className="space-y-3 p-4 rounded-xl bg-secondary/30 border border-border">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Target className="w-4 h-4 text-indigo-600 dark:text-cyan-400" />
-                  <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-indigo-950 dark:text-cyan-300">
+                  <Target className="w-4 h-4 text-primary" />
+                  <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground">
                     Keywords found in this listing
                   </h2>
                 </div>
                 <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                  <Sparkles className="w-3.5 h-3.5 text-primary" />
                   Scanner Matches
                 </span>
               </div>
@@ -885,9 +884,9 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
                       {group.keywords.map((kw) => (
                         <span
                           key={kw}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs sm:text-sm font-medium bg-indigo-500/10 text-indigo-700 dark:text-cyan-300 border border-indigo-500/20 dark:border-cyan-500/30 hover:bg-indigo-500/15 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs sm:text-sm font-medium bg-accent text-accent-foreground border border-border hover:bg-accent/80 transition-colors"
                         >
-                          <Target className="w-3.5 h-3.5 text-indigo-600 dark:text-cyan-400 shrink-0" />
+                          <Target className="w-3.5 h-3.5 text-primary shrink-0" />
                           <span>{kw}</span>
                         </span>
                       ))}
@@ -903,7 +902,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
             <div className="p-3.5 rounded-xl bg-secondary/40 border border-border">
               <div className="flex items-center gap-2 mb-2">
                 <GraduationCap className="w-4 h-4 text-primary" />
-                <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-navy-800 dark:text-navy-300">Degree Requirements</h2>
+                <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground">Degree Requirements</h2>
               </div>
               <div className="flex flex-wrap gap-2">
                 {degrees.map((deg, i) => (
@@ -936,10 +935,10 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
 
             {/* Job summary / 3-4 Point Summary Card (Requirement 6) */}
             <div className="rounded-lg border border-border bg-secondary/30 p-4 sm:p-5 mb-5">
-              <div className="flex items-center justify-between gap-2 mb-3.5 pb-2.5 border-b border-indigo-500/15">
+              <div className="flex items-center justify-between gap-2 mb-3.5 pb-2.5 border-b border-border">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-indigo-600 dark:text-cyan-400" />
-                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-indigo-950 dark:text-cyan-300">
+                  <Sparkles className="w-4 h-4 text-primary" />
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground">
                     Job summary
                   </h3>
                 </div>
@@ -949,7 +948,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
                 {/* Point 1: Key Skills Required */}
                 <div className="flex items-start gap-2.5">
-                  <div className="p-1.5 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 shrink-0 mt-0.5">
+                  <div className="p-1.5 rounded-lg bg-accent text-accent-foreground shrink-0 mt-0.5">
                     <Code2 className="w-3.5 h-3.5" />
                   </div>
                   <div className="min-w-0">
@@ -962,7 +961,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
 
                 {/* Point 2: Years of Experience */}
                 <div className="flex items-start gap-2.5">
-                  <div className="p-1.5 rounded-lg bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 shrink-0 mt-0.5">
+                  <div className="p-1.5 rounded-lg bg-accent text-accent-foreground shrink-0 mt-0.5">
                     <Clock className="w-3.5 h-3.5" />
                   </div>
                   <div className="min-w-0">
@@ -975,7 +974,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
 
                 {/* Point 3: Core Focus & Keywords */}
                 <div className="flex items-start gap-2.5">
-                  <div className="p-1.5 rounded-lg bg-purple-500/15 text-purple-700 dark:text-purple-300 shrink-0 mt-0.5">
+                  <div className="p-1.5 rounded-lg bg-accent text-accent-foreground shrink-0 mt-0.5">
                     <Layers className="w-3.5 h-3.5" />
                   </div>
                   <div className="min-w-0">
@@ -1039,7 +1038,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
                       href={s.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono bg-background border border-border hover:border-navy-500/40 text-muted-foreground hover:text-foreground transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono bg-background border border-border hover:border-primary/40 text-muted-foreground hover:text-foreground transition-colors"
                     >
                       <Globe className="w-3 h-3 text-primary" />
                       <span className="uppercase">{s.platform}</span>
@@ -1060,20 +1059,20 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
                   <button
                     type="button"
                     onClick={() => scrollCarousel('left')}
-                    className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                    className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
                     title="Scroll left"
                     aria-label="Scroll left"
                   >
-                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <ChevronLeft className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => scrollCarousel('right')}
-                    className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                    className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
                     title="Scroll right"
                     aria-label="Scroll right"
                   >
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -1133,7 +1132,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
                       <div className="flex flex-wrap gap-1.5 my-auto">
                         {/* Location Tag */}
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-secondary text-xs font-medium text-foreground/80 max-w-full">
-                          <MapPin className="w-3 h-3 shrink-0 text-navy-500" />
+                          <MapPin className="w-3 h-3 shrink-0 text-primary" />
                           <span className="truncate max-w-[150px]">{sjLocation}</span>
                         </span>
 
@@ -1157,8 +1156,8 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
 
                       {/* Bottom Footer: View Role -> */}
                       <div className="pt-2 border-t border-border/50 flex items-center justify-between text-xs text-muted-foreground">
-                        <span className="text-[11px] text-muted-foreground/80 font-medium">Similar Opening</span>
-                        <span className="text-primary font-semibold group-hover:translate-x-0.5 transition-transform flex items-center text-[11px]">
+                        <span className="text-xs text-muted-foreground/80 font-medium">Similar Opening</span>
+                        <span className="text-primary font-semibold group-hover:translate-x-0.5 transition-transform flex items-center text-xs">
                           View Role &rarr;
                         </span>
                       </div>
@@ -1203,7 +1202,7 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
                         value={opt.value}
                         checked={reportReason === opt.value}
                         onChange={() => setReportReason(opt.value)}
-                        className="accent-navy-500"
+                        className="accent-primary"
                       />
                       <span>{opt.label}</span>
                     </label>

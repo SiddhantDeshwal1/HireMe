@@ -48,7 +48,7 @@ export function PromoBanner({ hasResume = false }: PromoBannerProps) {
           </span>
         </div>
         <Link href="/profile"
-          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-navy-600 text-white text-xs font-semibold hover:bg-navy-700 transition-colors"
+          className="shrink-0 inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors"
         >
           <span>Add resume</span>
         </Link>
@@ -56,9 +56,9 @@ export function PromoBanner({ hasResume = false }: PromoBannerProps) {
           type="button"
           onClick={dismiss}
           aria-label="Dismiss resume reminder"
-          className="flex h-9 w-9 items-center justify-center shrink-0 text-muted-foreground hover:text-navy-700 dark:hover:text-navy-300 transition-colors"
+          className="flex h-10 w-10 min-h-10 min-w-10 items-center justify-center shrink-0 rounded-md text-muted-foreground hover:text-foreground transition-colors"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     </div>

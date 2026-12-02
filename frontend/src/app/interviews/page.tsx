@@ -34,7 +34,7 @@ import {
 import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 import { usePreferences } from '@/context/PreferencesContext';
 import {
   fetchCandidateAnalytics,
@@ -344,7 +344,7 @@ export default function InterviewHubPage() {
                       className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
                     >
                       <span>{dim.dimension_name}</span>
-                      <span className="font-mono text-[11px] text-primary">
+                      <span className="font-mono text-xs text-primary">
                         {dim.latest_score.toFixed(1)}
                       </span>
                     </span>
@@ -381,7 +381,7 @@ export default function InterviewHubPage() {
                     >
                       <span>{area.label}</span>
                       {area.score !== undefined && area.score !== null && (
-                        <span className="font-mono text-[11px]">
+                        <span className="font-mono text-xs">
                           {area.score.toFixed(1)}
                         </span>
                       )}
@@ -503,7 +503,7 @@ export default function InterviewHubPage() {
                     </div>
                     <div className="space-y-2.5">
                       <div>
-                        <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                           Strong Dimensions (≥ 3.0)
                         </span>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -514,11 +514,11 @@ export default function InterviewHubPage() {
                                 className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                               >
                                 <span>{dim.dimension_name}</span>
-                                <span className="font-mono text-[11px]">
+                                <span className="font-mono text-xs">
                                   {dim.latest_score.toFixed(1)}
                                 </span>
                                 {Math.abs(dim.trajectory_delta) > 0.05 && (
-                                  <span className="font-mono text-[10px] opacity-80">
+                                  <span className="font-mono text-xs opacity-80">
                                     ({formatDelta(dim.trajectory_delta)})
                                   </span>
                                 )}
@@ -532,7 +532,7 @@ export default function InterviewHubPage() {
                         </div>
                       </div>
                       <div className="border-t border-border/60 pt-2.5">
-                        <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                        <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
                           Recurring Weak Dimensions (&lt; 2.5)
                         </span>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -543,11 +543,11 @@ export default function InterviewHubPage() {
                                 className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
                               >
                                 <span>{dim.dimension_name}</span>
-                                <span className="font-mono text-[11px]">
+                                <span className="font-mono text-xs">
                                   {dim.latest_score.toFixed(1)}
                                 </span>
                                 {Math.abs(dim.trajectory_delta) > 0.05 && (
-                                  <span className="font-mono text-[10px] opacity-80">
+                                  <span className="font-mono text-xs opacity-80">
                                     ({formatDelta(dim.trajectory_delta)})
                                   </span>
                                 )}
@@ -576,7 +576,7 @@ export default function InterviewHubPage() {
                         <div className="text-2xl font-extrabold font-mono text-foreground">
                           {replaySummary?.replayed_turns_count ?? analytics.replays_completed}
                         </div>
-                        <div className="text-[11px] text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           replayed turns
                         </div>
                       </div>
@@ -596,7 +596,7 @@ export default function InterviewHubPage() {
                             replaySummary?.average_improvement_delta ?? analytics.avg_replay_delta
                           )}
                         </div>
-                        <div className="text-[11px] text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           avg replay delta
                         </div>
                       </div>
@@ -607,7 +607,7 @@ export default function InterviewHubPage() {
                             <div className="text-2xl font-extrabold font-mono text-foreground">
                               {replaySummary.improved_turns_count}/{replaySummary.replayed_turns_count}
                             </div>
-                            <div className="text-[11px] text-muted-foreground">
+                            <div className="text-xs text-muted-foreground">
                               improved ({replaySummary.total_replay_attempts} attempts)
                             </div>
                           </div>
@@ -642,13 +642,13 @@ export default function InterviewHubPage() {
                               </span>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {comp.latest_score !== null && (
-                                  <span className="font-mono text-[11px] text-muted-foreground">
+                                  <span className="font-mono text-xs text-muted-foreground">
                                     {comp.latest_score.toFixed(1)}/4.0
                                   </span>
                                 )}
                                 <span
                                   className={cn(
-                                    'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
+                                    'rounded-full px-2 py-0.5 text-xs font-bold uppercase',
                                     comp.priority.toLowerCase() === 'high'
                                       ? 'bg-red-500/10 text-red-700 dark:text-red-300'
                                       : comp.priority.toLowerCase() === 'medium'
@@ -661,7 +661,7 @@ export default function InterviewHubPage() {
                               </div>
                             </div>
                             {comp.recommended_focus && (
-                              <p className="text-[11px] text-muted-foreground line-clamp-2">
+                              <p className="text-xs text-muted-foreground line-clamp-2">
                                 {comp.recommended_focus}
                               </p>
                             )}
@@ -684,7 +684,7 @@ export default function InterviewHubPage() {
                         <Layers className="size-3.5 text-primary" aria-hidden="true" />
                         Dimension Trajectories ({dimensionTrajectories.length})
                       </h3>
-                      <span className="text-[11px] font-mono text-muted-foreground">
+                      <span className="text-xs font-mono text-muted-foreground">
                         First → Latest (0.0 – 4.0)
                       </span>
                     </div>
@@ -700,7 +700,7 @@ export default function InterviewHubPage() {
                             </span>
                             <span
                               className={cn(
-                                'rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize shrink-0',
+                                'rounded-full px-2 py-0.5 text-xs font-semibold capitalize shrink-0',
                                 dim.trend === 'improving'
                                   ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                                   : dim.trend === 'declining'
@@ -711,7 +711,7 @@ export default function InterviewHubPage() {
                               {dim.trend}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                          <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
                             <span>
                               {dim.first_score.toFixed(1)} → {dim.latest_score.toFixed(1)} (avg{' '}
                               {dim.average_score.toFixed(1)})
@@ -729,7 +729,7 @@ export default function InterviewHubPage() {
                               {formatDelta(dim.trajectory_delta)}
                             </span>
                           </div>
-                          <div className="text-[10px] text-muted-foreground">
+                          <div className="text-xs text-muted-foreground">
                             {dim.sessions_count} session{dim.sessions_count === 1 ? '' : 's'} •{' '}
                             {dim.attempts_count} attempt{dim.attempts_count === 1 ? '' : 's'}
                           </div>
@@ -746,7 +746,7 @@ export default function InterviewHubPage() {
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                         Recent Evaluated Sessions ({analytics.total_sessions} total)
                       </h3>
-                      <span className="text-[11px] font-mono text-muted-foreground">
+                      <span className="text-xs font-mono text-muted-foreground">
                         0.0 – 4.0 Rubric Scale
                       </span>
                     </div>
@@ -774,7 +774,7 @@ export default function InterviewHubPage() {
                                 {point.score.toFixed(1)}
                               </span>
                             </div>
-                            <div className="mt-0.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                            <div className="mt-0.5 flex items-center justify-between text-xs text-muted-foreground">
                               <span className="truncate">{point.company_name || 'Practice'}</span>
                               <span>{dateLabel}</span>
                             </div>
@@ -799,7 +799,7 @@ export default function InterviewHubPage() {
                         <Calendar className="size-3.5 text-primary" aria-hidden="true" />
                         7-Day Priority Practice Plan
                       </h3>
-                      <span className="text-[11px] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         Tailored to your recurring competency gaps
                       </span>
                     </div>
@@ -810,11 +810,11 @@ export default function InterviewHubPage() {
                           className="rounded-lg border border-border bg-card p-3 space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
+                            <span className="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
                               Day {dayItem.day}
                             </span>
                             {dayItem.competency && (
-                              <span className="truncate text-[10px] font-medium text-muted-foreground">
+                              <span className="truncate text-xs font-medium text-muted-foreground">
                                 {formatCohortLabel(dayItem.competency)}
                               </span>
                             )}
@@ -823,12 +823,12 @@ export default function InterviewHubPage() {
                             {dayItem.theme}
                           </div>
                           {dayItem.objective && (
-                            <p className="text-[11px] text-muted-foreground leading-snug">
+                            <p className="text-xs text-muted-foreground leading-snug">
                               {dayItem.objective}
                             </p>
                           )}
                           {dayItem.drill && (
-                            <p className="border-t border-border/60 pt-1.5 text-[11px] text-foreground/90 leading-snug">
+                            <p className="border-t border-border/60 pt-1.5 text-xs text-foreground/90 leading-snug">
                               <span className="font-semibold">Drill:</span> {dayItem.drill}
                             </p>
                           )}
@@ -845,7 +845,7 @@ export default function InterviewHubPage() {
                     fallbackDisclaimer={analytics.cohort_sample_disclaimer}
                   />
                 ) : analytics.cohort_sample_disclaimer ? (
-                  <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                     <Info className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>{analytics.cohort_sample_disclaimer}</span>
                   </p>
@@ -874,7 +874,7 @@ export default function InterviewHubPage() {
                       </span>
                     )}
                   </h2>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     DSA problems are provided as LeetCode-only self-study links to solve independently—not asked as live quiz questions.
                   </p>
                 </div>
@@ -891,16 +891,16 @@ export default function InterviewHubPage() {
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {item.problemNumber !== undefined && (
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-xs font-bold text-primary">
                             #{item.problemNumber}
                           </span>
                         )}
                         {item.difficulty && (
-                          <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-secondary-foreground">
+                          <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-semibold text-secondary-foreground">
                             {item.difficulty}
                           </span>
                         )}
-                        <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        <span className="rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
                           {item.sourceBasis}
                         </span>
                       </div>
@@ -1216,7 +1216,7 @@ function CohortBenchmarkPanel({
           <Users className="size-3.5 text-primary" aria-hidden="true" />
           Consented Cohort Benchmark ({formatCohortLabel(benchmark.cohort_by)})
         </h3>
-        <span className="rounded-md border border-border bg-card px-2 py-0.5 text-[10px] font-mono text-muted-foreground">
+        <span className="rounded-md border border-border bg-card px-2 py-0.5 text-xs font-mono text-muted-foreground">
           {isSufficient
             ? `n = ${benchmark.total_consented_sessions} consented sessions (≥ ${threshold})`
             : `Suppressed (< ${threshold} consented sessions)`}
@@ -1233,7 +1233,7 @@ function CohortBenchmarkPanel({
             <p className="font-semibold">
               Comparative Cohort Benchmarks Suppressed (&lt; {threshold} Sample Threshold)
             </p>
-            <p className="text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+            <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
               {benchmark.disclaimer ||
                 fallbackDisclaimer ||
                 `Fewer than ${threshold} consented sessions are available for this cohort, so comparative scores and readiness distributions are withheld to avoid misleading small-sample claims.`}
@@ -1251,7 +1251,7 @@ function CohortBenchmarkPanel({
                 <span className="text-xs font-semibold text-foreground">
                   {formatCohortLabel(entry.cohort)}
                 </span>
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   {entry.sample_size_sufficient
                     ? `n = ${entry.sample_size}`
                     : `< ${entry.sample_size_threshold || threshold} (suppressed)`}
@@ -1259,7 +1259,7 @@ function CohortBenchmarkPanel({
               </div>
 
               {!entry.sample_size_sufficient ? (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                <p className="text-xs text-amber-700 dark:text-amber-300">
                   {entry.disclaimer ||
                     `Suppressed (< ${entry.sample_size_threshold || threshold} consented sessions in cohort).`}
                 </p>
@@ -1290,7 +1290,7 @@ function CohortBenchmarkPanel({
                         ([band, count]) => (
                           <span
                             key={band}
-                            className="rounded-md bg-secondary px-2 py-0.5 text-[10px] font-medium text-secondary-foreground"
+                            className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
                           >
                             {band}: {count}
                           </span>
@@ -1300,7 +1300,7 @@ function CohortBenchmarkPanel({
                   )}
 
                   {entry.comparative_summary && (
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    <p className="text-xs text-muted-foreground leading-relaxed">
                       {entry.comparative_summary}
                     </p>
                   )}

@@ -18,7 +18,7 @@ import {
 import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 import { usePreferences } from '@/context/PreferencesContext';
 import {
   fetchCalibrationDashboard,
@@ -339,13 +339,13 @@ export default function InterviewCalibrationPage() {
             {/* Key Agreement KPI Cards */}
             <section aria-label="Calibration Summary Metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
               <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Review Count
                 </span>
                 <div className="mt-2 text-3xl font-extrabold font-mono text-foreground">
                   {dashboard.review_count}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {isSampleSufficient
                     ? `Sufficient sample (≥ ${sampleThreshold})`
                     : `${Math.max(0, sampleThreshold - dashboard.review_count)} more for baseline`}
@@ -353,7 +353,7 @@ export default function InterviewCalibrationPage() {
               </div>
 
               <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Mean Absolute Error
                 </span>
                 <div
@@ -370,7 +370,7 @@ export default function InterviewCalibrationPage() {
                     ? dashboard.mean_absolute_error.toFixed(3)
                     : 'Suppressed'}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {isSampleSufficient
                     ? `Target ≤ ${maeAlertThreshold.toFixed(2)} on 0–4 scale`
                     : `Requires ≥ ${sampleThreshold} reviews`}
@@ -378,7 +378,7 @@ export default function InterviewCalibrationPage() {
               </div>
 
               <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Within 0.5 pts Rate
                 </span>
                 <div
@@ -393,13 +393,13 @@ export default function InterviewCalibrationPage() {
                     ? formatPercent(dashboard.exact_within_0_5_rate)
                     : 'Suppressed'}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {isSampleSufficient ? '|AI − Human| ≤ 0.50' : `Suppressed (< ${sampleThreshold})`}
                 </p>
               </div>
 
               <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Pearson Correlation
                 </span>
                 <div
@@ -414,13 +414,13 @@ export default function InterviewCalibrationPage() {
                       ? dashboard.pearson_correlation.toFixed(3)
                       : 'N/A'}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {isSampleSufficient ? 'Linear score alignment (r)' : `Suppressed (< ${sampleThreshold})`}
                 </p>
               </div>
 
               <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Band Agreement Rate
                 </span>
                 <div
@@ -433,7 +433,7 @@ export default function InterviewCalibrationPage() {
                     ? formatPercent(dashboard.band_agreement_rate)
                     : 'Suppressed'}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {isSampleSufficient ? 'Exact readiness band match' : `Suppressed (< ${sampleThreshold})`}
                 </p>
               </div>
@@ -447,7 +447,7 @@ export default function InterviewCalibrationPage() {
                   Drift &amp; Sample Alerts
                 </h2>
                 <div className="flex items-center gap-2">
-                  <span className="rounded-md border border-border bg-muted/40 px-2.5 py-0.5 text-[11px] font-mono text-muted-foreground">
+                  <span className="rounded-md border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-mono text-muted-foreground">
                     MAE Threshold: {maeAlertThreshold.toFixed(2)}
                   </span>
                   {dashboard.calibration_status && (
@@ -510,7 +510,7 @@ export default function InterviewCalibrationPage() {
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead>
-                            <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
+                            <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
                               <th className="py-2 pr-3 font-semibold">Bucket</th>
                               <th className="py-2 px-2 font-semibold">Reviews</th>
                               <th className="py-2 px-2 font-semibold">MAE</th>
@@ -539,7 +539,7 @@ export default function InterviewCalibrationPage() {
                                       colSpan={4}
                                       className="py-2.5 pl-2 text-muted-foreground"
                                     >
-                                      <span className="inline-flex items-center rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                                      <span className="inline-flex items-center rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-200">
                                         Suppressed (&lt; {sampleThreshold} reviews)
                                       </span>
                                     </td>
@@ -583,7 +583,7 @@ export default function InterviewCalibrationPage() {
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead>
-                            <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
+                            <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
                               <th className="py-2 pr-3 font-semibold">Dimension</th>
                               <th className="py-2 px-2 font-semibold">AI Avg</th>
                               <th className="py-2 px-2 font-semibold">Human Avg</th>
@@ -719,7 +719,7 @@ export default function InterviewCalibrationPage() {
                       <span className="text-xs font-semibold text-foreground">
                         Weighted Score Override
                       </span>
-                      <label className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                      <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
                         <input
                           type="checkbox"
                           checked={useManualWeighted}
@@ -744,7 +744,7 @@ export default function InterviewCalibrationPage() {
                         className="w-full accent-primary cursor-pointer"
                       />
                     )}
-                    <p className="text-[11px] text-muted-foreground flex items-start gap-1.5">
+                    <p className="text-xs text-muted-foreground flex items-start gap-1.5">
                       <Info className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                       <span>
                         0: Incomplete • 1: Developing • 2: Capable • 3: Proficient • 4: Exemplary
@@ -814,7 +814,7 @@ export default function InterviewCalibrationPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
+                      <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
                         <th className="py-2 pr-3 font-semibold">Session / Turn</th>
                         <th className="py-2 px-2 font-semibold">AI Score</th>
                         <th className="py-2 px-2 font-semibold">Human Score</th>

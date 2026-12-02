@@ -173,7 +173,7 @@ export function AskHireMePanel({
           </div>
           {quota && (
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground" title="Daily AI quotas: 20 chat, 5 web, 3 tailor">
-              <Badge variant="outline" className="font-normal text-[11px] py-0.5 px-2">
+              <Badge variant="outline" className="font-normal text-xs py-0.5 px-2">
                 {quota.chat.remaining > 0 ? (
                   <span>{quota.chat.remaining} / {quota.chat.limit} AI queries left</span>
                 ) : (
@@ -201,7 +201,7 @@ export function AskHireMePanel({
                 setQuestion(label);
                 void handleAsk(label);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 min-h-10 rounded-md border border-border bg-card px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
             >
               <Icon className="h-3.5 w-3.5 text-primary shrink-0" />
               <span>{label}</span>
@@ -238,14 +238,14 @@ export function AskHireMePanel({
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             Press Enter to ask · Stored facts only
           </span>
           <Button
             type="submit"
             size="sm"
             disabled={pending || question.trim().length < 3}
-            className="gap-1.5"
+            className="gap-1.5 min-h-10"
           >
             {pending ? (
               <>
@@ -283,7 +283,7 @@ export function AskHireMePanel({
             variant="outline"
             size="sm"
             onClick={() => handleAsk(askedQuestion || question)}
-            className="mt-1 h-7 text-xs"
+            className="mt-1 min-h-10 text-xs"
           >
             <RefreshCw className="mr-1 h-3 w-3" /> Retry
           </Button>
@@ -297,7 +297,7 @@ export function AskHireMePanel({
           <p className="text-muted-foreground">
             Questions checking your eligibility, missing skills, or candidate projects require your Career Profile.
           </p>
-          <Button size="sm" variant="outline" onClick={openAuthModal} className="h-7 text-xs">
+          <Button size="sm" variant="outline" onClick={openAuthModal} className="min-h-10 text-xs">
             Sign in
           </Button>
         </div>
@@ -312,7 +312,7 @@ export function AskHireMePanel({
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <h3 className="font-semibold text-foreground text-sm sm:text-base">{askedQuestion}</h3>
-            <Badge variant="secondary" className="text-[11px] font-normal">
+            <Badge variant="secondary" className="text-xs font-normal">
               {answer.mode === 'llm_evidence' ? 'AI-organized stored evidence' : 'Deterministic stored evidence'}
             </Badge>
           </div>
@@ -342,7 +342,7 @@ export function AskHireMePanel({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-1.5 font-medium">
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-primary/10 text-[11px] font-bold text-primary">
+                        <span className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded bg-primary/10 px-1 text-xs font-bold text-primary">
                           [{idx + 1}]
                         </span>
                         <a
@@ -358,7 +358,7 @@ export function AskHireMePanel({
                       </div>
                     </div>
                     {source.excerpt && (
-                      <p className="mt-2 text-muted-foreground whitespace-pre-wrap pl-6 border-l-2 border-border/80 text-[12px] leading-relaxed">
+                      <p className="mt-2 text-muted-foreground whitespace-pre-wrap pl-6 border-l-2 border-border/80 text-xs leading-relaxed">
                         {source.excerpt}
                       </p>
                     )}
@@ -424,7 +424,7 @@ export function AskHireMeDrawer({
             </div>
             <Link
               href={`/research?jobId=${encodeURIComponent(jobId)}`}
-              className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
+              className="inline-flex items-center min-h-10 text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
               onClick={onClose}
             >
               Open full page

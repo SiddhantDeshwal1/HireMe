@@ -407,7 +407,7 @@ export function InterviewCodingWorkspace({
     <div className={`flex flex-col lg:flex-row h-full w-full rounded-2xl border border-border bg-card shadow-sm overflow-hidden ${className}`}>
       {/* ================= LEFT PANE: Problem Statement, Specs, Hints, & Approach ================= */}
       <div className="w-full lg:w-1/2 flex flex-col border-b lg:border-b-0 lg:border-r border-border bg-muted/10 max-h-[65vh] lg:max-h-none overflow-y-auto">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-card/95 backdrop-blur px-5 py-3">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-card px-5 py-3">
           <div className="flex items-center gap-2.5">
             <Code2 className="h-4 w-4 text-primary" />
             <span className="font-semibold text-sm text-foreground">Algorithmic Problem Specification</span>
@@ -435,7 +435,7 @@ export function InterviewCodingWorkspace({
                   <div className="flex items-start gap-2">
                     <span className="font-semibold text-foreground shrink-0">Example {idx + 1}:</span>
                   </div>
-                  <div className="rounded-md bg-muted/60 p-2 font-mono text-[11px] space-y-1">
+                  <div className="rounded-md bg-muted/60 p-2 font-mono text-xs space-y-1">
                     <div>
                       <span className="text-muted-foreground">Input: </span>
                       <span className="text-foreground">{example.input}</span>
@@ -446,7 +446,7 @@ export function InterviewCodingWorkspace({
                     </div>
                   </div>
                   {example.explanation && (
-                    <p className="text-[11px] text-muted-foreground italic">
+                    <p className="text-xs text-muted-foreground italic">
                       <span className="font-medium not-italic text-foreground">Explanation: </span>
                       {example.explanation}
                     </p>
@@ -462,7 +462,7 @@ export function InterviewCodingWorkspace({
             <ul className="list-disc list-inside space-y-1 text-xs text-muted-foreground">
               {activeProblem.constraints.map((constraint, idx) => (
                 <li key={idx}>
-                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
                     {constraint}
                   </code>
                 </li>
@@ -494,7 +494,7 @@ export function InterviewCodingWorkspace({
               <div className="flex items-center gap-2">
                 <Lightbulb className="h-4 w-4 text-amber-500" />
                 <span className="text-xs font-semibold text-foreground">Progressive Hints</span>
-                <span className="text-[10px] text-muted-foreground font-mono">
+                <span className="text-xs text-muted-foreground font-mono">
                   ({effectiveHintLevel}/{maxHintsCount} revealed)
                 </span>
               </div>
@@ -505,7 +505,7 @@ export function InterviewCodingWorkspace({
                   size="sm"
                   onClick={() => void handleRevealHint()}
                   disabled={isPaused || effectiveHintLoading || effectiveHintLevel >= maxHintsCount}
-                  className="h-7 text-xs gap-1.5"
+                  className="min-h-10 sm:min-h-0 sm:h-7 text-xs gap-1.5"
                 >
                   {effectiveHintLoading ? (
                     <Loader2 className="h-3 w-3 animate-spin text-amber-500" />
@@ -538,7 +538,7 @@ export function InterviewCodingWorkspace({
               <div className="space-y-2 pt-1">
                 {displayedHints.map((hint, idx) => (
                   <div key={idx} className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-2.5 text-xs text-amber-950 dark:text-amber-200 space-y-1">
-                    <span className="font-semibold text-[11px] uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    <span className="font-semibold text-xs uppercase tracking-wider text-amber-600 dark:text-amber-400">
                       Level {idx + 1} Hint:
                     </span>
                     <p className="whitespace-pre-line leading-relaxed font-sans">{hint}</p>
@@ -568,7 +568,7 @@ export function InterviewCodingWorkspace({
                     id={timeComplexityId}
                     value={timeComplexity}
                     onChange={e => setTimeComplexity(e.target.value)}
-                    className="w-full appearance-none rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono font-medium text-foreground focus:border-primary focus:outline-none"
+                    className="w-full appearance-none rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono font-medium text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
                   >
                     {COMMON_COMPLEXITIES.map(c => (
                       <option key={c} value={c}>
@@ -590,7 +590,7 @@ export function InterviewCodingWorkspace({
                     id={spaceComplexityId}
                     value={spaceComplexity}
                     onChange={e => setSpaceComplexity(e.target.value)}
-                    className="w-full appearance-none rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono font-medium text-foreground focus:border-primary focus:outline-none"
+                    className="w-full appearance-none rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono font-medium text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
                   >
                     {COMMON_COMPLEXITIES.map(c => (
                       <option key={c} value={c}>
@@ -613,7 +613,7 @@ export function InterviewCodingWorkspace({
                 onChange={e => setApproachNotes(e.target.value)}
                 placeholder="Explain your algorithmic intuition, pointers/invariants, and trade-offs..."
                 rows={3}
-                className="w-full rounded-lg border border-border bg-background p-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none resize-y"
+                className="w-full rounded-lg border border-border bg-background p-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40 resize-y"
               />
             </div>
           </div>
@@ -632,7 +632,7 @@ export function InterviewCodingWorkspace({
               id={langSelectId}
               value={language}
               onChange={e => handleLanguageChange(e.target.value as SupportedLanguage)}
-              className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
+              className="min-h-10 sm:min-h-0 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
             >
               {(Object.keys(LANGUAGE_LABELS) as SupportedLanguage[]).map(lang => (
                 <option key={lang} value={lang}>
@@ -648,7 +648,7 @@ export function InterviewCodingWorkspace({
               variant="ghost"
               size="sm"
               onClick={handleResetCode}
-              className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+              className="min-h-10 sm:min-h-0 sm:h-8 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
               title="Reset code to original starter template"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -660,7 +660,7 @@ export function InterviewCodingWorkspace({
               size="sm"
               onClick={handleRunCode}
               disabled={isPaused || isRunning || isSubmitting}
-              className="h-8 gap-1.5 text-xs font-medium"
+              className="min-h-10 sm:min-h-0 sm:h-8 gap-1.5 text-xs font-medium"
             >
               <Play className="h-3.5 w-3.5 text-emerald-500 fill-emerald-500" />
               <span>{isRunning ? 'Running...' : 'Run Code'}</span>
@@ -671,7 +671,7 @@ export function InterviewCodingWorkspace({
               size="sm"
               onClick={handleSubmitSolution}
               disabled={isPaused || isRunning || isSubmitting}
-              className="h-8 gap-1.5 text-xs font-medium shadow-sm"
+              className="min-h-10 sm:min-h-0 sm:h-8 gap-1.5 text-xs font-medium shadow-sm"
             >
               <Send className="h-3.5 w-3.5" />
               <span>{isSubmitting ? 'Evaluating...' : 'Submit Solution'}</span>
@@ -699,7 +699,7 @@ export function InterviewCodingWorkspace({
             spellCheck={false}
             autoCapitalize="off"
             autoComplete="off"
-            className="flex-1 w-full h-full resize-none border-0 bg-transparent py-3 px-4 font-mono text-xs sm:text-sm leading-6 text-neutral-100 focus:outline-none selection:bg-primary/30"
+            className="flex-1 w-full h-full resize-none border-0 bg-transparent py-3 px-4 font-mono text-xs sm:text-sm leading-6 text-neutral-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring selection:bg-primary/30"
             aria-label="Code Editor"
           />
         </div>
@@ -712,7 +712,7 @@ export function InterviewCodingWorkspace({
               <button
                 type="button"
                 onClick={() => setActiveConsoleTab('tests')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                className={`min-h-10 sm:min-h-0 flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
                   activeConsoleTab === 'tests'
                     ? 'bg-secondary text-secondary-foreground font-semibold'
                     : 'text-muted-foreground hover:text-foreground'
@@ -722,7 +722,7 @@ export function InterviewCodingWorkspace({
                 <span>Test Cases</span>
                 {executionResult && (
                   <span
-                    className={`ml-1 rounded px-1.5 py-0.2 text-[10px] font-bold ${
+                    className={`ml-1 rounded px-1.5 py-0.2 text-xs font-bold ${
                       executionResult.passed_tests === executionResult.total_tests
                         ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
                         : 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
@@ -736,7 +736,7 @@ export function InterviewCodingWorkspace({
               <button
                 type="button"
                 onClick={() => setActiveConsoleTab('custom')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                className={`min-h-10 sm:min-h-0 flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
                   activeConsoleTab === 'custom'
                     ? 'bg-secondary text-secondary-foreground font-semibold'
                     : 'text-muted-foreground hover:text-foreground'
@@ -749,7 +749,7 @@ export function InterviewCodingWorkspace({
               <button
                 type="button"
                 onClick={() => setActiveConsoleTab('terminal')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                className={`min-h-10 sm:min-h-0 flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
                   activeConsoleTab === 'terminal'
                     ? 'bg-secondary text-secondary-foreground font-semibold'
                     : 'text-muted-foreground hover:text-foreground'
@@ -761,7 +761,7 @@ export function InterviewCodingWorkspace({
             </div>
 
             {executionResult && (
-              <div className="flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-3 font-mono text-xs text-muted-foreground">
                 <span>{executionResult.runtime_ms ?? executionResult.execution_time_ms ?? 0} ms</span>
                 {(executionResult.memory_kb != null || executionResult.memory_usage_bytes != null) && (
                   <>
@@ -786,12 +786,12 @@ export function InterviewCodingWorkspace({
                   <div className="flex flex-col items-center justify-center h-full py-8 text-muted-foreground text-center space-y-1">
                     <Play className="h-6 w-6 text-muted-foreground/50 mb-1" />
                     <p className="font-medium">No tests executed yet</p>
-                    <p className="text-[11px]">Click &ldquo;Run Code&rdquo; to test against test cases or &ldquo;Submit Solution&rdquo; to test against hidden assertions.</p>
+                    <p className="text-xs">Click &ldquo;Run Code&rdquo; to test against test cases or &ldquo;Submit Solution&rdquo; to test against hidden assertions.</p>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     {((executionResult.hidden_total ?? 0) > 0 || executionResult.is_submission) && (
-                      <div className="rounded-lg border border-border bg-card p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="rounded-lg border border-border bg-card p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-foreground">
                           Test Execution Summary
                         </span>
@@ -841,7 +841,7 @@ export function InterviewCodingWorkspace({
                             </span>
                           </div>
                           <span
-                            className={`text-[10px] font-bold uppercase ${
+                            className={`text-xs font-bold uppercase ${
                               res.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                             }`}
                           >
@@ -849,7 +849,7 @@ export function InterviewCodingWorkspace({
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono pt-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono pt-1">
                           <div>
                             <span className="text-muted-foreground">Input: </span>
                             <span className="text-foreground">{res.input}</span>
@@ -896,14 +896,14 @@ export function InterviewCodingWorkspace({
                     onChange={e => setCustomInput(e.target.value)}
                     placeholder="numbers = [1, 2, 4, 7, 11], target = 15"
                     rows={2}
-                    className="w-full rounded-md border border-border bg-background p-2 font-mono text-xs text-foreground focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-border bg-background p-2 font-mono text-xs text-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-ring/40"
                   />
                 </div>
                 <Button
                   size="sm"
                   onClick={handleRunCustomTest}
                   disabled={isPaused || isRunning || isSubmitting}
-                  className="gap-1.5 text-xs h-7"
+                  className="gap-1.5 text-xs min-h-10 sm:min-h-0 sm:h-7"
                 >
                   <Play className="h-3 w-3 fill-current" />
                   <span>Run Custom Input</span>
@@ -913,7 +913,7 @@ export function InterviewCodingWorkspace({
 
             {/* 3. Output Terminal View */}
             {activeConsoleTab === 'terminal' && (
-              <div className="rounded-lg bg-neutral-950 p-3 font-mono text-[11px] text-neutral-300 min-h-[120px] whitespace-pre-wrap">
+              <div className="rounded-lg bg-neutral-950 p-3 font-mono text-xs text-neutral-300 min-h-[120px] whitespace-pre-wrap">
                 {executionResult ? (
                   <>
                     {executionResult.stdout && <div>{executionResult.stdout}</div>}

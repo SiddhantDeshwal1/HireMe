@@ -157,14 +157,14 @@ function AuditBreakdown({ audit }: { audit: ResumeAnalyzerStructuredAudit }) {
           </div>
           {matched.length > 0 && (
             <div className="space-y-1">
-              <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                 Matched in your resume ({matched.length})
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {matched.map((skill) => (
                   <span
                     key={`ok-${skill}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                   >
                     <CheckCircle2 className="size-3" />
                     {skill}
@@ -175,14 +175,14 @@ function AuditBreakdown({ audit }: { audit: ResumeAnalyzerStructuredAudit }) {
           )}
           {missing.length > 0 && (
             <div className="space-y-1">
-              <span className="text-[11px] font-medium text-rose-700 dark:text-rose-400">
+              <span className="text-xs font-medium text-rose-700 dark:text-rose-400">
                 Missing / Gap keywords ({missing.length})
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {missing.map((skill) => (
                   <span
                     key={`gap-${skill}`}
-                    className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                    className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300"
                   >
                     + {skill}
                   </span>
@@ -448,7 +448,7 @@ export function ResumeAnalyzerChat({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold tracking-tight text-foreground">ResumeLens AI</h2>
-              <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+              <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                 Guided Audit
               </span>
             </div>
@@ -473,7 +473,7 @@ export function ResumeAnalyzerChat({
               variant="outline"
               size="sm"
               onClick={resetConversation}
-              className="gap-1.5 text-xs"
+              className="min-h-10 gap-1.5 text-xs"
             >
               <RotateCcw className="size-3.5" />
               Start new analysis
@@ -489,7 +489,7 @@ export function ResumeAnalyzerChat({
             stage === 'select-resume' ? 'text-primary' : 'text-emerald-600 dark:text-emerald-400'
           }`}
         >
-          <span className="flex size-5 items-center justify-center rounded-full border border-current text-[11px]">
+          <span className="flex size-5 items-center justify-center rounded-full border border-current text-xs">
             1
           </span>
           Select Resume
@@ -504,7 +504,7 @@ export function ResumeAnalyzerChat({
                 : 'text-muted-foreground'
           }`}
         >
-          <span className="flex size-5 items-center justify-center rounded-full border border-current text-[11px]">
+          <span className="flex size-5 items-center justify-center rounded-full border border-current text-xs">
             2
           </span>
           Target Role or JD
@@ -515,7 +515,7 @@ export function ResumeAnalyzerChat({
             stage === 'chat' ? 'text-primary' : 'text-muted-foreground'
           }`}
         >
-          <span className="flex size-5 items-center justify-center rounded-full border border-current text-[11px]">
+          <span className="flex size-5 items-center justify-center rounded-full border border-current text-xs">
             3
           </span>
           Mistakes, Gaps &amp; Coaching
@@ -551,7 +551,7 @@ export function ResumeAnalyzerChat({
                         key={resume.id}
                         type="button"
                         onClick={() => startWithResume(resume)}
-                        className="group flex flex-col items-start gap-2 rounded-lg border border-border bg-card p-3.5 text-left transition-colors hover:border-primary/60 hover:bg-primary/5"
+                        className="group flex flex-col items-start gap-2 rounded-lg border border-border bg-card p-3.5 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <div className="flex w-full items-start justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
@@ -561,12 +561,12 @@ export function ResumeAnalyzerChat({
                             </span>
                           </div>
                           {(resume.isPrimary || resume.source === 'onboarding' || resume.source === 'profile') && (
-                            <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                            <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                               {resume.source === 'onboarding' ? 'Onboarding' : 'Primary'}
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                           <span>{resume.extractedSkills.length} skills</span>
                           {resume.inferredSeniority && (
                             <span>· {resume.inferredSeniority}</span>
@@ -580,13 +580,13 @@ export function ResumeAnalyzerChat({
                             {resume.extractedSkills.slice(0, 4).map((skill) => (
                               <span
                                 key={skill}
-                                className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground/80"
+                                className="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground/80"
                               >
                                 {skill}
                               </span>
                             ))}
                             {resume.extractedSkills.length > 4 && (
-                              <span className="text-[10px] text-muted-foreground">
+                              <span className="text-xs text-muted-foreground">
                                 +{resume.extractedSkills.length - 4} more
                               </span>
                             )}
@@ -609,7 +609,7 @@ export function ResumeAnalyzerChat({
                       setShowInlineAdd((prev) => !prev);
                       setAddError('');
                     }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline underline-offset-4"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-md px-1 text-xs font-medium text-primary hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <UploadCloud className="size-3.5" />
                     <span>{showInlineAdd ? 'Hide upload / paste form' : 'Upload / Paste another resume'}</span>
@@ -622,7 +622,7 @@ export function ResumeAnalyzerChat({
                           <button
                             type="button"
                             onClick={() => setInlineAddMode('upload')}
-                            className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                            className={`min-h-10 rounded px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               inlineAddMode === 'upload'
                                 ? 'bg-background text-foreground shadow-xs'
                                 : 'text-muted-foreground'
@@ -633,7 +633,7 @@ export function ResumeAnalyzerChat({
                           <button
                             type="button"
                             onClick={() => setInlineAddMode('paste')}
-                            className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                            className={`min-h-10 rounded px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               inlineAddMode === 'paste'
                                 ? 'bg-background text-foreground shadow-xs'
                                 : 'text-muted-foreground'
@@ -646,14 +646,14 @@ export function ResumeAnalyzerChat({
                           type="button"
                           onClick={() => setShowInlineAdd(false)}
                           aria-label="Close upload panel"
-                          className="rounded p-1 text-muted-foreground hover:bg-muted"
+                          className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <X className="size-3.5" />
+                          <X className="size-4" />
                         </button>
                       </div>
 
                       {inlineAddMode === 'upload' ? (
-                        <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-primary/40 bg-primary/5 p-4 text-center transition-colors hover:border-primary">
+                        <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-primary/40 bg-primary/5 p-4 text-center transition-colors hover:border-primary focus-within:ring-2 focus-within:ring-ring">
                           <UploadCloud className="size-5 text-primary" />
                           <span className="text-xs font-medium text-foreground">
                             {addingResume ? 'Extracting resume…' : 'Choose a PDF or UTF-8 TXT resume (max 10 MB)'}
@@ -676,7 +676,7 @@ export function ResumeAnalyzerChat({
                             value={pastedTitle}
                             onChange={(e) => setPastedTitle(e.target.value)}
                             placeholder="Label (e.g. Backend_Resume_v2.txt)"
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                            className="min-h-10 w-full rounded-md border border-input bg-background px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           />
                           <textarea
                             value={pastedText}
@@ -684,9 +684,9 @@ export function ResumeAnalyzerChat({
                             rows={5}
                             required
                             placeholder="Paste your resume text here…"
-                            className="w-full rounded-md border border-input bg-background p-2.5 font-mono text-xs"
+                            className="w-full rounded-md border border-input bg-background p-2.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           />
-                          <Button type="submit" size="sm" disabled={addingResume || !pastedText.trim()} className="gap-1.5 text-xs">
+                          <Button type="submit" size="sm" disabled={addingResume || !pastedText.trim()} className="min-h-10 gap-1.5 text-xs">
                             <ClipboardPaste className="size-3.5" />
                             {addingResume ? 'Saving…' : 'Save & select resume'}
                           </Button>
@@ -742,7 +742,7 @@ export function ResumeAnalyzerChat({
                         key={prompt}
                         type="button"
                         onClick={() => void runAnalysis(targetRoleOrJd, prompt)}
-                        className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                        className="min-h-10 rounded-full border border-border bg-background px-3.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {prompt}
                       </button>
@@ -756,7 +756,7 @@ export function ResumeAnalyzerChat({
 
         {/* Stage 2 Interactive Prompt Card */}
         {stage === 'target-role' && selectedResume && (
-          <div className="ml-11 max-w-3xl rounded-xl border border-border bg-card p-4 space-y-3">
+          <div className="sm:ml-11 max-w-3xl rounded-xl border border-border bg-card p-4 space-y-3">
             {quickTargetRoles.length > 0 && (
               <div className="space-y-1.5">
                 <span className="block text-xs font-medium text-muted-foreground">
@@ -771,7 +771,7 @@ export function ResumeAnalyzerChat({
                         setRoleDraft(role);
                         void runAnalysis(role);
                       }}
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/60 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 hover:text-primary"
+                      className="inline-flex min-h-10 items-center gap-1 rounded-full border border-border bg-secondary/60 px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Briefcase className="size-3" />
                       {role}
@@ -803,11 +803,11 @@ export function ResumeAnalyzerChat({
                 <button
                   type="button"
                   onClick={resetConversation}
-                  className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                  className="inline-flex min-h-10 items-center rounded-md px-2 text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   ← Switch resume
                 </button>
-                <Button type="submit" size="sm" disabled={sending || !roleDraft.trim()} className="gap-1.5 text-xs">
+                <Button type="submit" size="sm" disabled={sending || !roleDraft.trim()} className="min-h-10 gap-1.5 text-xs">
                   <Sparkles className="size-3.5" />
                   Analyze resume
                 </Button>
@@ -830,7 +830,7 @@ export function ResumeAnalyzerChat({
         )}
 
         {error && (
-          <div role="alert" className="ml-11 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+          <div role="alert" className="sm:ml-11 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive">
             {error}
           </div>
         )}
@@ -859,7 +859,7 @@ export function ResumeAnalyzerChat({
               onChange={(e) => setChatInput(e.target.value)}
               disabled={sending}
               placeholder="Ask a follow-up (e.g. 'Rewrite my project bullets' or 'How do I fix missing metrics?')"
-              className="min-h-11 flex-1 rounded-lg border border-input bg-background px-3.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-11 flex-1 rounded-lg border border-input bg-background px-3.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             <Button type="submit" disabled={sending || !chatInput.trim()} className="min-h-11 gap-1.5 px-4">
               <Send className="size-4" />

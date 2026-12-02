@@ -42,7 +42,7 @@ import {
 } from '@/lib/alerts';
 
 const inputClass =
-  'min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function DestinationCard({
   channel,
@@ -548,7 +548,7 @@ export default function AlertsPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-medium text-foreground">{item.name}</span>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${
+                              className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
                                 item.alert_channel === 'none'
                                   ? 'bg-muted text-muted-foreground'
                                   : verified(item.alert_channel)
@@ -613,7 +613,7 @@ export default function AlertsPage() {
                         {item.company_domain && (
                           <span className="text-xs text-muted-foreground">({item.company_domain})</span>
                         )}
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                           Email first, then Telegram
                         </span>
                       </div>
