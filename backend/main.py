@@ -71,11 +71,13 @@ from worker import periodic_worker, worker_telemetry, scrape_all_sites, add_care
 from urllib.parse import urlparse
 from career_api import router as career_router
 from history_api import router as history_router
+from interview_api import router as interview_router
 from research_api import router as research_router
 from resume_preparation_api import router as resume_preparation_router
 from saved_searches import router as saved_searches_router, init_saved_searches_db
 from career import init_career_tables
 from job_history import init_history_db
+from interview_db import init_interview_tables
 
 logging.basicConfig(
     level=logging.INFO,
@@ -95,6 +97,15 @@ async def lifespan(app: FastAPI):
     init_career_tables()
     init_history_db()
     init_saved_searches_db()
+    init_interview_tables()
+    try:
+        import inspect
+        from interview_dsa_catalog import seed_dsa_catalog
+        seed_res = seed_dsa_catalog()
+        if inspect.isawaitable(seed_res):
+            await seed_res
+    except Exception as exc:
+        log.warning("DSA catalog seeding skipped or failed: %s", exc)
     cache.invalidate_all()
     # Launch background worker
     worker_task = asyncio.create_task(periodic_worker())
@@ -122,6 +133,7 @@ app.add_middleware(
 app.mount("/logos", StaticFiles(directory=str(MEDIA_DIR)), name="logos")
 app.include_router(career_router)
 app.include_router(history_router)
+app.include_router(interview_router)
 app.include_router(research_router)
 app.include_router(resume_preparation_router)
 app.include_router(saved_searches_router)

@@ -527,4 +527,17 @@ async def periodic_worker() -> None:
         finally:
             worker_telemetry.is_scraping_now = False
             worker_telemetry.scrapers_active = 0
+
+        try:
+            from interview_research import purge_expired_interview_assets_and_evidence
+            purge_res = purge_expired_interview_assets_and_evidence()
+            if purge_res.get("purged_evidence_count") or purge_res.get("purged_audio_count"):
+                log.info(
+                    "Purged %d expired interview evidence rows and %d expired audio assets.",
+                    purge_res.get("purged_evidence_count", 0),
+                    purge_res.get("purged_audio_count", 0),
+                )
+        except Exception as exc:
+            log.warning("Interview retention purge failed: %s", exc)
+
         await asyncio.sleep(_next_poll_seconds())
