@@ -36,7 +36,7 @@ skinparam note {
   FontColor #d8b4fe
 }
 
-title HireMe — System Architecture v2.0
+title HireMe — System Architecture v2.1
 
 ' ── Actors ─────────────────────────────────────────────────────
 actor "User\n(Candidate/Admin)" as USER #8b5cf6
@@ -47,7 +47,8 @@ package "Next.js Frontend (Port 3000)" as FE {
   component "admin/page.tsx\n[Crawler Telemetry & Control]" as ADMINUI
   component "history/page.tsx\n[Application Tracker]" as HISTUI
   component "profile/page.tsx\n[Profile & Resume Upload]" as PROFUI
-  component "lib/api.ts + lib/auth.ts\n[REST Client & Bearer Session]" as APICLIENT
+  component "interviews/ (Hub, /new, /[id], /report, /calibration)\n+ PrepWindowPanel + InterviewCodingWorkspace" as INTVUI
+  component "lib/api.ts + lib/auth.ts\n+ lib/interviewApi.ts\n[REST Client, Bearer Session & SSE]" as APICLIENT
   component "lib/matchScore.ts\n[Client-side Scoring]" as SCORE
   component "context/PreferencesContext\n[Per-account Browser Storage]" as CTX
   component "components/explore/\nJobListCard · SearchSubHeader\nJobDetailPanel" as UICOMP
@@ -56,13 +57,33 @@ package "Next.js Frontend (Port 3000)" as FE {
 
 ' ── Backend ─────────────────────────────────────────────────────
 package "FastAPI Backend (Port 8000)" as BE {
-  component "main.py\n[REST Endpoints & Routing]" as MAIN
+  component "main.py\n[REST Endpoints & Router Mounts]" as MAIN
   component "worker.py\nperiodic_worker()\nscrape_all_sites()" as WORKER
   component "filters.py\nsearch_jobs_from_db()\nCursor & Offset Paging" as FILTERS
   component "resume_analyzer.py\nPyPDF + Skill Extractor" as RESUME
   component "Chat Agent & Guardrails\nchat_agent.py · chat_prompts.py\nchat_guardrails.py [3-Layer Security]" as CHATAGENT
-  component "cache.py\n[In-Memory TTL Cache]" as CACHE
-  database "SQLite Database (WAL Mode)\njobs · user_profiles\njob_applications · dead_reports" as SQLITEDB
+  component "cache.py\n[In-Memory / Redis TTL Cache]" as CACHE
+
+  package "AI Interview Module (Phases 1-7)" as INTVBE {
+    component "interview_api.py\n[/api/v1/interviews REST, SSE & WS /live]" as INTVAPI
+    component "interview_orchestrator.py\n+ interview_fallbacks.py\n[Server FSM & 8-Mode Plans]" as INTVORCH
+    component "interview_context.py\n+ interview_prompts.py\n[PII/EEO Scrub & Key Stripping]" as INTVCTX
+    component "nvidia_adapter.py\n[Multi-Task NIM + Circuit Breaker]" as NIMADAPT
+    component "interview_speech.py\n[60s Tokens, WS Barge-In, Fernet Audio]" as INTVSPEECH
+    component "interview_research.py\n[Brave/Employer/Reddit/Links & Purge]" as INTVRES
+    component "interview_prep_worker.py\n[5-Stage 2-Min Prep & Non-Mutation]" as INTVPREP
+    component "interview_evaluator.py\n+ interview_report.py\n[0-4 Rubric, Overrides & Replay]" as INTVEVAL
+    component "interview_calibration.py\n[MAE/Pearson Drift & >=20 Analytics]" as INTVCAL
+    component "interview_dsa_catalog.py\n+ code_runner.py\n[26 Problems & Isolated Sandbox]" as SANDBOX
+    component "interview_store.py\n[Redis / In-Memory Locks, Tokens & SSE]" as INTVSTORE
+  }
+
+  database "SQLite Database (WAL Mode)\njobs · users · user_profiles\njob_applications · dead_reports\n+ 16 Interview Tables\n(interview_sessions..interview_analytics_preferences)" as SQLITEDB
+}
+
+' ── Execution Sandbox & Session Store ───────────────────────────
+package "Code Execution Isolation" as EXECENV {
+  component "bwrap / podman / docker / restricted\n[6 Languages · 3s Timeout · 256MB]" as SANDBOXENV
 }
 
 ' ── Scraper Layer ─────────────────────────────────────────────────
@@ -84,8 +105,9 @@ package "Site Registry (backend/sites/)" as SITES {
 }
 
 ' ── External ─────────────────────────────────────────────────────
-package "External AI Inference" as EXTAI {
-  component "NVIDIA NIM API\n(integrate.api.nvidia.com)\nmeta/llama-3.3-70b-instruct" as NVIDIANIM
+package "External AI & Research" as EXTAI {
+  component "NVIDIA NIM + ASR/TTS APIs\n(integrate.api.nvidia.com)\nmeta/llama-3.3-70b-instruct" as NVIDIANIM
+  component "Brave Search · Employer Careers\n· Licensed Reddit OAuth" as EXTRESEARCH
 }
 
 package "Target Career Sites" as EXT {
@@ -103,6 +125,7 @@ USER --> DASH : "Searches & filters jobs"
 USER --> ADMINUI : "Monitors crawlers & triggers scrape"
 USER --> HISTUI : "Tracks application status"
 USER --> PROFUI : "Uploads resume (PDF/TXT)"
+USER --> INTVUI : "Runs mock interviews & DSA sandbox"
 USER --> CHATUI : "Asks career & salary questions"
 
 DASH --> CTX : "reads preferences"
@@ -111,18 +134,48 @@ DASH --> SCORE : "computes match %"
 ADMINUI --> APICLIENT : "crawler status & trigger"
 HISTUI --> APICLIENT : "get/update applications"
 PROFUI --> APICLIENT : "uploadResumeFile()"
+INTVUI --> APICLIENT : "session CRUD, SSE, code runs & replay"
 
 APICLIENT -down-> MAIN : "REST API Calls (JSON)"
+APICLIENT -down-> INTVAPI : "REST & SSE (/api/v1/interviews/*)"
 CHATUI -down-> MAIN : "SSE Stream (/api/v1/chat/stream)"
 
 MAIN -right-> FILTERS : "query jobs"
 MAIN -down-> RESUME : "parse PDF text & skills"
 MAIN -down-> CHATAGENT : "context + 3-layer guardrails"
+MAIN -down-> INTVAPI : "includes interview_router"
 MAIN -down-> CACHE : "check / invalidate cache"
 MAIN -down-> SQLITEDB : "CRUD operations"
 FILTERS <--> SQLITEDB : "indexed seeks & pagination"
 CHATAGENT --> SQLITEDB : "hireme_live_snapshot (read-only)"
 CHATAGENT -down-> NVIDIANIM : "HTTPS SSE / JSON (Bearer API Key)"
+
+INTVAPI --> INTVCTX : "confirmed facts, PII/EEO scrub & key stripping"
+INTVAPI --> INTVORCH : "FSM transitions, hints & follow-up cap"
+INTVAPI --> INTVSPEECH : "speech-token, WS /live, consent & Fernet audio"
+INTVAPI --> INTVPREP : "async 2-min progressive prep"
+INTVAPI --> INTVRES : "sources listing & removal"
+INTVAPI --> INTVEVAL : "0-4 scoring, overrides & coaching report"
+INTVAPI --> INTVCAL : "analytics, opt-out & admin calibration"
+INTVAPI --> SANDBOX : "catalog selection & code runs"
+INTVAPI <--> INTVSTORE : "locks, live state, tokens & SSE pub/sub"
+INTVAPI --> SQLITEDB : "16 interview tables (interview_db + calibration)"
+INTVCTX --> SQLITEDB : "jobs, career_facts, resumes, prior evals"
+INTVORCH <--> INTVSTORE : "state persistence & events"
+INTVSPEECH <--> INTVSTORE : "single-use tokens & barge-in state"
+INTVSPEECH --> NVIDIANIM : "ASR/TTS streaming (gateway proxy)"
+INTVPREP --> INTVRES : "18m->36m research & pattern extraction"
+INTVPREP --> INTVSTORE : "prep.progress / prep.ready SSE"
+INTVPREP --> SQLITEDB : "non-mutating unasked plan persistence"
+INTVRES --> EXTRESEARCH : "SSRF-safe Brave / chrome120 / Reddit OAuth"
+INTVRES --> NIMADAPT : "normalize_research_evidence()"
+INTVCAL --> SQLITEDB : "interview_human_reviews & analytics_preferences"
+INTVAPI --> NIMADAPT : "competencies, plan, turn, eval, report"
+NIMADAPT --> SQLITEDB : "audit logs (interview_model_calls)"
+NIMADAPT -down-> NVIDIANIM : "HTTPS JSON + X-Idempotency-Key"
+SANDBOX -down-> SANDBOXENV : "isolated execution (no network)"
+SANDBOX --> SQLITEDB : "question_catalog & interview_code_runs"
+WORKER --> INTVRES : "purge_expired_interview_assets_and_evidence()"
 
 ADMINUI ..> WORKER : "manual trigger"
 WORKER -left-> LINKS : "read active URLs"

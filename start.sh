@@ -26,9 +26,17 @@ VENV_DIR="$ROOT_DIR/.venv"
 echo -e "${PURPLE}${BOLD}"
 echo "╔═══════════════════════════════════════════════════════════════════════════╗"
 echo "║                          HIREME DEV ENVIRONMENT                           ║"
-echo "║             Personalized Job Aggregator & Scraping Pipeline               ║"
+echo "║      Personalized Job Aggregator, Copilot & AI Interview Simulator        ║"
 echo "╚═══════════════════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
+
+if [ -f "$ROOT_DIR/.env" ]; then
+    echo -e "${CYAN}🔐 Loading environment configuration from .env...${NC}"
+    set -a
+    # shellcheck disable=SC1091
+    . "$ROOT_DIR/.env"
+    set +a
+fi
 
 # ── 1. Clean Stale Processes on Target Ports ──────────────────────────────────
 
@@ -71,16 +79,27 @@ source "$VENV_DIR/bin/activate"
 
 echo -e "${CYAN}📦 Verifying backend Python requirements...${NC}"
 pip install -q -r "$BACKEND_DIR/requirements.txt"
-echo -e "${GREEN}✓ Backend dependencies ready.${NC}"
+mkdir -p "$BACKEND_DIR/media/logos" "$BACKEND_DIR/media/interview_audio"
+SANDBOX_INFO="restricted subprocess"
+if command -v bwrap &>/dev/null; then
+    SANDBOX_INFO="bubblewrap (bwrap)"
+elif command -v podman &>/dev/null; then
+    SANDBOX_INFO="podman"
+elif command -v docker &>/dev/null; then
+    SANDBOX_INFO="docker"
+fi
+echo -e "${GREEN}✓ Backend dependencies ready (Code Sandbox: $SANDBOX_INFO).${NC}"
 
 # ── 4. Frontend Dependencies ──────────────────────────────────────────────────
 
 if command -v pnpm &> /dev/null; then
     PACKAGE_MGR="pnpm"
+elif command -v npx &> /dev/null; then
+    PACKAGE_MGR="npx --yes pnpm@11.28.4"
 elif command -v npm &> /dev/null; then
     PACKAGE_MGR="npm"
 else
-    echo -e "${RED}❌ Neither pnpm nor npm found on PATH. Please install Node.js/pnpm.${NC}"
+    echo -e "${RED}❌ Neither pnpm, npx, nor npm found on PATH. Please install Node.js/pnpm.${NC}"
     exit 1
 fi
 
@@ -167,8 +186,10 @@ FRONTEND_PID=$!
 echo -e "\n${GREEN}${BOLD}==========================================================================="
 echo -e "  HireMe is now running!"
 echo -e "  🌐 Job Explorer:        ${CYAN}http://localhost:3000/explore${GREEN}"
-echo -e "  🔌 Backend API Docs:   ${CYAN}http://localhost:8000/docs${GREEN}"
-echo -e "  🩺 Health Telemetry:   ${CYAN}http://localhost:8000/api/health${GREEN}"
+echo -e "  🎙️ AI Mock Interviews:  ${CYAN}http://localhost:3000/interviews${GREEN}"
+echo -e "  📊 Calibration Console: ${CYAN}http://localhost:3000/interviews/calibration${GREEN}"
+echo -e "  🔌 Backend API Docs:    ${CYAN}http://localhost:8000/docs${GREEN}"
+echo -e "  🩺 Health Telemetry:    ${CYAN}http://localhost:8000/api/health${GREEN}"
 echo -e "===========================================================================${NC}"
 echo -e "${YELLOW}Press [Ctrl+C] anytime to stop both servers cleanly.${NC}\n"
 

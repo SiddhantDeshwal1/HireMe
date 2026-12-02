@@ -6,3 +6,5 @@ tests/
 .env
 .env.*
 *.pyc
+media/interview_audio/
+*.enc

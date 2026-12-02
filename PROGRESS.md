@@ -1,8 +1,8 @@
 # HireMe — Project Progress & Milestone Tracking
 
 > **Status:** Active Development  
-> **Last Updated:** 2026-10-08  
-> **Repository:** `HireMe` — Personalized Multi-Site Job Aggregator with Direct ATS Ingestion
+> **Last Updated:** 2026-12-01  
+> **Repository:** `HireMe` — Personalized Multi-Site Job Aggregator with Direct ATS Ingestion & AI Interview Simulator
 
 ---
 
@@ -20,6 +20,13 @@
 | **Phase 8: Advanced ATS Adapters & Platform Expansion** | ✅ Completed | 5 / 5 | 100% |
 | **Phase 9: Production Hardening, Multi-User Auth & Alerts** | ✅ Completed | 5 / 5 | 100% |
 | **Phase 10: HireMe Copilot — API-Based Career & Compensation Agent** | ✅ Completed | 5 / 5 | 100% |
+| **AI Interview Phase 1: Foundation, 14-Table Schema, Context & NIM Adapter** | ✅ Completed | 5 / 5 | 100% |
+| **AI Interview Phase 2: State Machine, 8-Mode Fallbacks & Isolated Sandbox** | ✅ Completed | 5 / 5 | 100% |
+| **AI Interview Phase 3: 0–4 Evaluator, Coaching Reports, API & UI** | ✅ Completed | 6 / 6 | 100% |
+| **AI Interview Phase 4: Streaming WebSocket ASR/TTS Speech Gateway** | ✅ Completed | 3 / 3 | 100% |
+| **AI Interview Phase 5: External Company Interview Web/Reddit Adapters** | ✅ Completed | 3 / 3 | 100% |
+| **AI Interview Phase 6: Live 2-Minute Progressive Web-Prep Streaming** | ✅ Completed | 2 / 2 | 100% |
+| **AI Interview Phase 7: Calibration, Evaluator Drift & Telemetry UI** | ✅ Completed | 2 / 2 | 100% |
 
 ---
 
@@ -127,3 +134,49 @@
 - Profile/onboarding/application/admin loading and error states; explicit authentication; current-account server enforcement; no fabricated profile or mutation success.
 - Profile defaults preserve unknown fields; explicit empty and zero edits persist. Resume validation and extraction avoid invented skills or experience.
 - Regression coverage and review screenshots are described in [UI redesign implementation](docs/UI_REDESIGN.md). Custom logo concepts and favicon kit remain open.
+
+---
+
+## AI Interview Simulator — Phases 1–7 (Completed)
+
+### AI Interview Phase 1: Foundation, 14-Table Schema, Context & NIM Adapter (Completed)
+- [x] **Step I1.1**: Define strict Pydantic v2 (`ConfigDict(extra="forbid")`) schemas, state enums, and request/response contracts (`backend/models/interview.py`, `frontend/src/types/interview.ts`).
+- [x] **Step I1.2**: Implement 14 SQLite WAL tables (`interview_sessions` through `question_source_links`) with account-scoped CRUD, evaluator-only key stripping, and scoped deletion (`all`, `audio`, `transcripts`) in `backend/interview_db.py`, initialized in `backend/main.py` lifespan.
+- [x] **Step I1.3**: Build confirmed-facts-only context builder (`backend/interview_context.py`) with resume omission detection, prior evaluation lookups, and regex PII/EEO scrubbing (`scrub_pii_and_eeo`).
+- [x] **Step I1.4**: Author versioned interviewer, evaluator, second-pass, planner, competency, report, and evidence-normalizer prompts with 4 personas (`supportive`, `neutral`, `concise_senior`, `pressure`), 14 behavioral invariants, XML untrusted-data boundaries, and secret separation (`backend/interview_prompts.py`).
+- [x] **Step I1.5**: Build multi-task NVIDIA NIM adapter (`backend/nvidia_adapter.py`) with `ModelCapabilities`, circuit breaker (5 failures / 45s cooldown), per-session token budget (`INTERVIEW_MAX_SESSION_TOKEN_BUDGET`), `sha256` `X-Idempotency-Key`, single JSON repair attempt, and `interview_model_calls` audit logging.
+
+### AI Interview Phase 2: State Machine, 8-Mode Fallbacks & Isolated Sandbox (Completed)
+- [x] **Step I2.1**: Implement dual-mode session store (`backend/interview_store.py`) supporting Redis (`REDIS_URL`) and thread-safe in-memory storage with reentrant session locks, 2h TTL, and a 100-event SSE replay buffer.
+- [x] **Step I2.2**: Build deterministic `<100ms` fallback plan & question bank (`backend/interview_fallbacks.py`) across all 8 interview modes (`full_mock`, `technical_screening`, `dsa`, `system_design`, `behavioral`, `hiring_manager`, `hr_screening`, `sales_case`) with automatic non-technical role case swapping.
+- [x] **Step I2.3**: Implement server-authoritative finite state machine (`backend/interview_orchestrator.py`) enforcing `VALID_TRANSITIONS`, `<=2` follow-ups per question (3rd overridden to `advance`), monotonic hints (Levels 1–3), low-confidence (`< 0.55`) clarification without penalty, and pause/resume/disconnect/reconnect lifecycle.
+- [x] **Step I2.4**: Seed 26 HireMe-owned DSA problems across 11 patterns with deterministic embeddings and post-evaluation LeetCode practice links (`backend/interview_dsa_catalog.py`).
+- [x] **Step I2.5**: Build hardened multi-language code execution sandbox (`backend/code_runner.py`) for Python, JavaScript, TypeScript, Go, Java, and C++ using `CODE_RUNNER_BACKEND` (`auto|bwrap|podman|docker|restricted`) with 3s run timeout, 256MB memory cap, 64KB output truncation, and hidden-test separation.
+
+### AI Interview Phase 3: 0–4 Evaluator, Coaching Reports, API & UI (Completed)
+- [x] **Step I3.1**: Implement 0–4 anchored rubric evaluator (`backend/interview_evaluator.py`) with category-specific weights (fixed DSA weights, Behavioral, Technical Knowledge, System Design), deterministic code-failure overrides, `< 0.55` transcription confidence masking (`not_scorable` + renormalization), and second-pass arbitration triggers.
+- [x] **Step I3.2**: Build coaching report & replay engine (`backend/interview_report.py`) generating anchored readiness bands (`Needs foundations`, `Developing`, `Interview-capable`, `Strong for expected level`), verbatim evidence, 7-day practice plans, resume suggestions, post-interview LeetCode links, anti-hiring-probability guardrails, and non-mutating Attempt 1 vs Attempt 2 replay deltas.
+- [x] **Step I3.3**: Expose account-scoped `/api/v1/interviews` REST & SSE router (`backend/interview_api.py`), mounted in `backend/main.py` with `.env.example` and `backend/requirements.txt` updates.
+- [x] **Step I3.4**: Build Next.js App Router interview experiences: Interview Hub (`/interviews`), Setup Wizard (`/interviews/new`), Live Room (`/interviews/[id]` with `PrepWindowPanel` & `InterviewCodingWorkspace`), and Coaching Report & Replay (`/interviews/[id]/report`), plus entry links from `Navbar`, `JobDetailPanel`, and `/history`.
+- [x] **Step I3.5**: Implement interview API clients (`frontend/src/lib/interviewApi.ts`, `frontend/src/lib/interviews.ts`) and strict TypeScript contracts (`frontend/src/types/interview.ts`).
+- [x] **Step I3.6**: Add comprehensive backend test suites (`test_interview_db.py`, `test_interview_module.py`, `test_interview_orchestrator.py`, `test_interview_evaluator.py`, `test_interview_evaluation_report.py`, `test_interview_code_runner.py`, `test_interview_benchmark.py`, `test_interview_api.py`, `test_interview_speech.py`, `test_interview_research.py`, `test_interview_calibration.py`, `test_interview_phases_4_to_7.py`).
+
+---
+
+### AI Interview Phase 4: Streaming WebSocket ASR/TTS Speech Gateway (Completed)
+- [x] **Step I4.1**: Implement `backend/interview_speech.py` and `POST /api/v1/interviews/{session_id}/speech-token` + bidirectional `WS /api/v1/interviews/{session_id}/live` (and `/speech/ws`) with single-use 60s ephemeral tokens, `mic_consent` gating, and backend proxy fallback.
+- [x] **Step I4.2**: Implement `SpeechSessionCoordinator` with immediate `barge_in` TTS cancellation (`tts.stop`), `0.75–1.5x` speed clamping, `1x` free replay per turn, `< 0.55` low-ASR non-penalizing clarification & unscored fluency, and clean `speech_fallback` transitions preserving transcript segments.
+- [x] **Step I4.3**: Wire consent-gated Fernet-encrypted audio storage (`POST /audio`, `GET /audio/{asset_id}`, `INTERVIEW_ENCRYPTION_KEY` isolated from `JWT_SECRET`) with immediate deletion on `PATCH /consent` revocation or `DELETE ?scope=audio` and automated expiry cleanup (`purge_expired_interview_assets_and_evidence()` in `backend/worker.py`).
+
+### AI Interview Phase 5: External Company Interview Web/Reddit Adapters (Completed)
+- [x] **Step I5.1**: Implement compliant `BraveSearchDiscoveryAdapter`, `EmployerCareersAdapter` (`curl_cffi` `chrome120` + SSRF checks), OAuth `LicensedRedditAdapter` (`REDDIT_CLIENT_ID`/`SECRET`/`USER_AGENT`, `no_model_training`), and link-only `MediumLinkDiscoveryAdapter` / `LeetCodeLinkDiscoveryAdapter` (`backend/interview_research.py`).
+- [x] **Step I5.2**: Integrate 8-pattern query generation, 12–18m -> 36m date window expansion, weighted credibility scoring (`High`/`Medium`/`Low`/`Generated`), generalized pattern extraction (`normalize_research_evidence()`), and 24h research bundle caching.
+- [x] **Step I5.3**: Enforce `date_kind`, `confidence_label`, and `retention_expiry` governance with `GET /sources`, immediate excerpt scrubbing (`POST /sources/{source_id}/remove`), and active-only report rendering.
+
+### AI Interview Phase 6: Live 2-Minute Progressive Web-Prep Streaming (Completed)
+- [x] **Step I6.1**: Implement 5-stage progressive background preparation (`backend/interview_prep_worker.py`: `context_loaded`, `competencies_extracted`, `research_retrieved`, `questions_selected`, `plan_finalized`) streaming `prep.progress` and `prep.ready` SSE events into `PrepWindowPanel.tsx`.
+- [x] **Step I6.2**: Support immediate `POST /api/v1/interviews/{session_id}/start` without blocking and enforce the Non-Mutation Checkpoint (`merge_plan_without_mutating_asked`) so already-asked questions are never overwritten.
+
+### AI Interview Phase 7: Calibration, Evaluator Drift & Telemetry UI (Completed)
+- [x] **Step I7.1**: Add `interview_human_reviews` and `interview_analytics_preferences` tables (`backend/interview_calibration.py`) plus admin-only endpoints (`POST .../human-review`, `GET /api/v1/interviews/calibration`) computing MAE, within-0.5 agreement, Pearson r, readiness-band agreement, version/question-type drift breakdowns, and `<20` / `MAE > 0.5` alerts in `/interviews/calibration`.
+- [x] **Step I7.2**: Expose longitudinal candidate analytics (`GET /api/v1/interviews/analytics`, `POST .../analytics/opt-out`) with skill trajectories, 7-day priority competencies, replay improvement deltas, and consented aggregate cohorts enforcing `SAMPLE_SIZE_THRESHOLD = 20` (`INSUFFICIENT_SAMPLE_DISCLAIMER`).

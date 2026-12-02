@@ -37,6 +37,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
+    bubblewrap \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /opt/venv /opt/venv
@@ -47,7 +48,7 @@ RUN groupadd -g 1001 hireme && \
 
 COPY . .
 
-RUN mkdir -p /app/data && chown -R hireme:hireme /app
+RUN mkdir -p /app/data /app/media/logos /app/media/interview_audio && chown -R hireme:hireme /app
 
 USER hireme
 
