@@ -799,6 +799,16 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
               <MessageSquareText className="w-3.5 h-3.5" />
               <span>Ask Copilot</span>
             </Button>
+            <Link href={`/interviews/new?jobId=${encodeURIComponent(job.id)}`}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="font-semibold gap-1.5 h-9 px-4"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>Mock Interview</span>
+              </Button>
+            </Link>
           </div>
 
 

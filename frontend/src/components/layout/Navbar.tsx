@@ -16,11 +16,16 @@ export function Navbar() {
     { name: 'Saved jobs', href: '/saved-roles' },
     { name: 'Resumes', href: '/resumes' },
     { name: 'Applications', href: '/history' },
+    { name: 'Interviews', href: '/interviews' },
     { name: 'Alerts', href: '/alerts' },
     { name: 'Career profile', href: '/career' },
     ...(currentUser?.role === 'admin' ? [{ name: 'Admin', href: '/admin' }] : []),
   ];
-  const isActive = (href: string) => pathname === href || (href === '/explore' && pathname.startsWith('/jobs/')) || (href === '/resumes' && pathname.startsWith('/resumes'));
+  const isActive = (href: string) =>
+    pathname === href ||
+    (href === '/explore' && pathname.startsWith('/jobs/')) ||
+    (href === '/resumes' && pathname.startsWith('/resumes')) ||
+    (href === '/interviews' && pathname.startsWith('/interviews'));
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border bg-background">
