@@ -17,7 +17,7 @@ export function Footer() {
         </div>
         <nav aria-label="Footer navigation" className="flex flex-wrap gap-x-5 gap-y-3 text-sm text-muted-foreground">
           <Link href="/explore" className="hover:text-foreground">Browse jobs</Link>
-          <Link href="/saved-roles" className="hover:text-foreground">Saved jobs</Link>
+          <Link href="/my-career" className="hover:text-foreground">My Career</Link>
           <Link href="/profile" className="hover:text-foreground">Profile</Link>
         </nav>
         <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} HireMe</p>

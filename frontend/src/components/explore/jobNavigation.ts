@@ -92,5 +92,5 @@ export function safeReturnHref(value: string | null): string {
   if (!value) return '/explore';
   // Return only to known application lists, never an arbitrary redirect target.
   const path = value.split('?')[0];
-  return ['/explore', '/saved-roles', '/dashboard', '/history'].includes(path) ? value : '/explore';
+  return ['/explore', '/my-career', '/saved-roles', '/dashboard', '/history'].includes(path) ? value : '/explore';
 }

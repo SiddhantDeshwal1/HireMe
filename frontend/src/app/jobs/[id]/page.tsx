@@ -39,7 +39,7 @@ function JobDetailContent() {
   return <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-0 sm:px-6">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-0">
       <Link href={returnHref} scroll={false} className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
-        <ArrowLeft aria-hidden="true" className="h-4 w-4" />{returnHref.startsWith('/saved-roles') ? 'Back to saved jobs' : returnHref.startsWith('/history') ? 'Back to applications' : 'Back to jobs'}
+        <ArrowLeft aria-hidden="true" className="h-4 w-4" />{returnHref.includes('tab=saved') || returnHref.startsWith('/saved-roles') ? 'Back to saved jobs' : returnHref.startsWith('/my-career') || returnHref.startsWith('/history') ? 'Back to My Career' : 'Back to jobs'}
       </Link>
       {error && <button type="button" onClick={() => setRetryCount(value => value + 1)} className="text-sm underline underline-offset-4">Try again</button>}
     </div>

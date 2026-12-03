@@ -65,6 +65,6 @@ test('job selection does not become a feed filter', () => {
 });
 
 test('return navigation accepts supported lists and rejects external or unknown destinations', () => {
-  for (const path of ['/explore?search=Go&page=2', '/saved-roles?search=Amazon', '/history', '/dashboard?company=Google']) assert.equal(safeReturnHref(path), path);
+  for (const path of ['/explore?search=Go&page=2', '/my-career?tab=saved', '/saved-roles?search=Amazon', '/history', '/dashboard?company=Google']) assert.equal(safeReturnHref(path), path);
   for (const path of [null, '', 'https://example.com', '//example.com', 'javascript:alert(1)', '/admin', '/explore/../admin', '/explore\\evil']) assert.equal(safeReturnHref(path), '/explore');
 });

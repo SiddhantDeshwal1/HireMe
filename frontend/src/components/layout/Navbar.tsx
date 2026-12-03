@@ -13,9 +13,8 @@ export function Navbar() {
   const { currentUser } = usePreferences();
   const navLinks = [
     { name: 'Jobs', href: '/explore' },
-    { name: 'Saved jobs', href: '/saved-roles' },
     { name: 'Resume Studio', href: '/resumes' },
-    { name: 'Applications', href: '/history' },
+    { name: 'My Career', href: '/my-career' },
     { name: 'Interviews', href: '/interviews' },
     { name: 'Alerts', href: '/alerts' },
     ...(currentUser?.role === 'admin' ? [{ name: 'Admin', href: '/admin' }] : []),
@@ -23,6 +22,7 @@ export function Navbar() {
   const isActive = (href: string) =>
     pathname === href ||
     (href === '/explore' && pathname.startsWith('/jobs/')) ||
+    (href === '/my-career' && (pathname.startsWith('/my-career') || pathname.startsWith('/history') || pathname.startsWith('/saved'))) ||
     (href === '/resumes' && pathname.startsWith('/resumes')) ||
     (href === '/interviews' && pathname.startsWith('/interviews'));
 

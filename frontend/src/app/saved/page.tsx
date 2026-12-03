@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { redirect } from 'next/navigation';
 
 export default function SavedPage() {
-  redirect("/saved-roles");
+  redirect('/my-career?tab=saved');
 }
