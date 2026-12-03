@@ -352,7 +352,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
     <div className="border-b border-border bg-background shrink-0">
       {/* Search row */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 space-y-2.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           {/* Keyword input */}
           <div className="relative min-w-0 flex-1">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -369,178 +369,172 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             />
           </div>
 
-          {/* Search button */}
-          <button
-            type="button"
-            onClick={handleSearch}
-            className="shrink-0 h-10 px-5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold transition-colors"
-          >
-            Search
-          </button>
-        </div>
-
-        {/* Location filter row */}
-        <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="Location filter">
-          <span className="text-muted-foreground font-medium shrink-0 flex items-center gap-1">
-            <MapPin className="w-3.5 h-3.5" />
-            <span>Location:</span>
-          </span>
-
-          {/* Location combobox with multi-select checkbox dropdown */}
-          <div className="relative w-full sm:w-64" ref={locationContainerRef}>
-            <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            <input
-              type="text"
-              id="job-location"
-              aria-label="Job location"
-              role="combobox"
-              aria-expanded={isLocationOpen}
-              aria-controls="job-location-options"
-              aria-autocomplete="list"
-              aria-activedescendant={isLocationOpen && highlightedIndex >= 0 && locationSuggestions[highlightedIndex] ? `location-option-${highlightedIndex}` : undefined}
-              placeholder={selectedLocations.length > 0 ? `${selectedLocations.length} selected — add more…` : 'City, country, or Remote…'}
-              value={locationSearch}
-              onChange={(e) => {
-                setLocationSearch(e.target.value);
-                setIsLocationOpen(true);
-                setHighlightedIndex(-1);
-              }}
-              onFocus={() => setIsLocationOpen(true)}
-              onKeyDown={handleLocationKeyDown}
-              className="w-full h-10 pl-8 pr-10 text-xs sm:text-sm rounded-lg border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground placeholder:text-muted-foreground transition-colors"
-            />
-            {locationSearch && (
-              <button
-                type="button"
-                onClick={clearLocationSearch}
-                className="absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary/70 transition-colors cursor-pointer"
-                title="Clear location search"
-                aria-label="Clear location search"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-
-            {isLocationOpen && (
-              <div id="job-location-options" role="listbox" aria-multiselectable="true" aria-label="Location options" className="absolute top-full left-0 mt-1.5 w-full sm:w-80 max-h-72 overflow-y-auto bg-card border border-border rounded-xl shadow-xl z-50 p-1.5 scrollbar-thin">
-                <div className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/50 mb-1">
-                  <span>{!locationSearch.trim() ? 'Select locations' : 'Matching locations'}</span>
-                  <span className="text-xs text-primary font-medium">
-                    {selectedLocations.length > 0
-                      ? `${selectedLocations.length} selected`
-                      : !locationSearch.trim()
-                        ? 'Multi-select'
-                        : `${locationSuggestions.length} found`}
-                  </span>
-                </div>
-                {locationSearch.trim() && !hasExactSuggestion && (
-                  <button
-                    type="button"
-                    onClick={() => addCustomLocation(locationSearch)}
-                    className="w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-primary hover:bg-secondary/70 flex items-center gap-2 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Add &ldquo;{locationSearch.trim()}&rdquo;</span>
-                  </button>
-                )}
-                {locationSuggestions.length === 0 ? (
-                  <div className="px-3 py-4 text-xs text-muted-foreground text-center">
-                    No locations matching &ldquo;{locationSearch}&rdquo;
-                  </div>
-                ) : (
-                  locationSuggestions.map((loc, idx) => {
-                    const isSelected = selectedLocations.some((l) => l.toLowerCase() === loc.toLowerCase());
-                    const isHighlighted = idx === highlightedIndex;
-
-                    const isIndiaState =
-                      loc.includes(', India') &&
-                      (loc.includes('Karnataka') ||
-                        loc.includes('Maharashtra') ||
-                        loc.includes('Tamil Nadu') ||
-                        loc.includes('Telangana') ||
-                        loc.includes('Gujarat') ||
-                        loc.includes('Uttar Pradesh') ||
-                        loc.includes('Haryana') ||
-                        loc.includes('Kerala') ||
-                        loc.includes('West Bengal') ||
-                        loc.includes('Rajasthan') ||
-                        loc.includes('Punjab') ||
-                        loc.includes('Delhi'));
-
-                    return (
-                      <button
-                        key={loc}
-                        type="button"
-                        id={`location-option-${idx}`}
-                        role="option"
-                        tabIndex={-1}
-                        aria-selected={isSelected}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onMouseEnter={() => setHighlightedIndex(idx)}
-                        onClick={() => toggleLocation(loc)}
-                        className={`w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                          isHighlighted || isSelected
-                            ? 'bg-accent text-accent-foreground font-semibold'
-                            : 'text-foreground hover:bg-secondary/70'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 min-w-0 truncate">
-                          <span
-                            aria-hidden="true"
-                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
-                              isSelected
-                                ? 'border-primary bg-primary text-primary-foreground'
-                                : 'border-input bg-background'
-                            }`}
-                          >
-                            {isSelected && <Check className="h-3 w-3 stroke-[2.5]" />}
-                          </span>
-                          <span className="truncate">{loc}</span>
-                        </span>
-                        {isIndiaState ? (
-                          <span className="text-xs uppercase font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-secondary shrink-0">
-                            State
-                          </span>
-                        ) : loc === 'India' ? (
-                          <span className="text-xs uppercase font-bold text-primary px-1.5 py-0.5 rounded bg-primary/10 shrink-0">
-                            Country
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })
-                )}
-                {selectedLocations.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onFilterChange({ locations: [], page: 1 })}
-                    className="w-full text-xs text-muted-foreground hover:text-foreground py-1.5 border-t border-border mt-1 pt-2 text-center cursor-pointer"
-                  >
-                    Clear selection
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Only show user-selected locations */}
-          {selectedLocations.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" aria-label="Selected locations">
-              {selectedLocations.map((loc) => (
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Location combobox right of search bar */}
+            <div className="relative flex-1 sm:flex-initial sm:w-64 lg:w-72" ref={locationContainerRef} aria-label="Location filter">
+              <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <input
+                type="text"
+                id="job-location"
+                aria-label="Job location"
+                role="combobox"
+                aria-expanded={isLocationOpen}
+                aria-controls="job-location-options"
+                aria-autocomplete="list"
+                aria-activedescendant={isLocationOpen && highlightedIndex >= 0 && locationSuggestions[highlightedIndex] ? `location-option-${highlightedIndex}` : undefined}
+                placeholder={selectedLocations.length > 0 ? `${selectedLocations.length} selected — add more…` : 'City, country, or Remote…'}
+                value={locationSearch}
+                onChange={(e) => {
+                  setLocationSearch(e.target.value);
+                  setIsLocationOpen(true);
+                  setHighlightedIndex(-1);
+                }}
+                onFocus={() => setIsLocationOpen(true)}
+                onKeyDown={handleLocationKeyDown}
+                className="w-full h-10 pl-8 pr-10 text-xs sm:text-sm rounded-lg border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground placeholder:text-muted-foreground transition-colors"
+              />
+              {locationSearch && (
                 <button
-                  key={loc}
                   type="button"
-                  onClick={() => toggleLocation(loc)}
-                  className="inline-flex min-h-8 pointer-coarse:min-h-10 items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-primary bg-primary text-primary-foreground shadow-xs whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
-                  aria-label={`Remove ${loc}`}
+                  onClick={clearLocationSearch}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary/70 transition-colors cursor-pointer"
+                  title="Clear location search"
+                  aria-label="Clear location search"
                 >
-                  <span>{loc}</span>
-                  <X className="w-3 h-3 shrink-0" />
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
-              ))}
+              )}
+
+              {isLocationOpen && (
+                <div id="job-location-options" role="listbox" aria-multiselectable="true" aria-label="Location options" className="absolute top-full left-0 sm:left-auto sm:right-0 mt-1.5 w-full sm:w-80 max-h-72 overflow-y-auto bg-card border border-border rounded-xl shadow-xl z-50 p-1.5 scrollbar-thin">
+                  <div className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/50 mb-1">
+                    <span>{!locationSearch.trim() ? 'Select locations' : 'Matching locations'}</span>
+                    <span className="text-xs text-primary font-medium">
+                      {selectedLocations.length > 0
+                        ? `${selectedLocations.length} selected`
+                        : !locationSearch.trim()
+                          ? 'Multi-select'
+                          : `${locationSuggestions.length} found`}
+                    </span>
+                  </div>
+                  {locationSearch.trim() && !hasExactSuggestion && (
+                    <button
+                      type="button"
+                      onClick={() => addCustomLocation(locationSearch)}
+                      className="w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-primary hover:bg-secondary/70 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">Add &ldquo;{locationSearch.trim()}&rdquo;</span>
+                    </button>
+                  )}
+                  {locationSuggestions.length === 0 ? (
+                    <div className="px-3 py-4 text-xs text-muted-foreground text-center">
+                      No locations matching &ldquo;{locationSearch}&rdquo;
+                    </div>
+                  ) : (
+                    locationSuggestions.map((loc, idx) => {
+                      const isSelected = selectedLocations.some((l) => l.toLowerCase() === loc.toLowerCase());
+                      const isHighlighted = idx === highlightedIndex;
+
+                      const isIndiaState =
+                        loc.includes(', India') &&
+                        (loc.includes('Karnataka') ||
+                          loc.includes('Maharashtra') ||
+                          loc.includes('Tamil Nadu') ||
+                          loc.includes('Telangana') ||
+                          loc.includes('Gujarat') ||
+                          loc.includes('Uttar Pradesh') ||
+                          loc.includes('Haryana') ||
+                          loc.includes('Kerala') ||
+                          loc.includes('West Bengal') ||
+                          loc.includes('Rajasthan') ||
+                          loc.includes('Punjab') ||
+                          loc.includes('Delhi'));
+
+                      return (
+                        <button
+                          key={loc}
+                          type="button"
+                          id={`location-option-${idx}`}
+                          role="option"
+                          tabIndex={-1}
+                          aria-selected={isSelected}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseEnter={() => setHighlightedIndex(idx)}
+                          onClick={() => toggleLocation(loc)}
+                          className={`w-full text-left px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                            isHighlighted || isSelected
+                              ? 'bg-accent text-accent-foreground font-semibold'
+                              : 'text-foreground hover:bg-secondary/70'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0 truncate">
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                                isSelected
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-input bg-background'
+                              }`}
+                            >
+                              {isSelected && <Check className="h-3 w-3 stroke-[2.5]" />}
+                            </span>
+                            <span className="truncate">{loc}</span>
+                          </span>
+                          {isIndiaState ? (
+                            <span className="text-xs uppercase font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-secondary shrink-0">
+                              State
+                            </span>
+                          ) : loc === 'India' ? (
+                            <span className="text-xs uppercase font-bold text-primary px-1.5 py-0.5 rounded bg-primary/10 shrink-0">
+                              Country
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })
+                  )}
+                  {selectedLocations.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onFilterChange({ locations: [], page: 1 })}
+                      className="w-full text-xs text-muted-foreground hover:text-foreground py-1.5 border-t border-border mt-1 pt-2 text-center cursor-pointer"
+                    >
+                      Clear selection
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-          )}
+
+            {/* Search button */}
+            <button
+              type="button"
+              onClick={handleSearch}
+              className="shrink-0 h-10 px-5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold transition-colors"
+            >
+              Search
+            </button>
+          </div>
         </div>
+
+        {/* Selected location chips */}
+        {selectedLocations.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" aria-label="Selected locations">
+            {selectedLocations.map((loc) => (
+              <button
+                key={loc}
+                type="button"
+                onClick={() => toggleLocation(loc)}
+                className="inline-flex min-h-8 pointer-coarse:min-h-10 items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-primary bg-primary text-primary-foreground shadow-xs whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                aria-label={`Remove ${loc}`}
+              >
+                <span>{loc}</span>
+                <X className="w-3 h-3 shrink-0" />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Filter row */}
