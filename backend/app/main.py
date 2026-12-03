@@ -125,6 +125,12 @@ async def lifespan(app: FastAPI):
     yield
     log.info("HireMe backend shutting down...")
     worker_task.cancel()
+    try:
+        from app.db.database import get_connection
+        with get_connection() as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    except Exception as exc:
+        log.debug("WAL checkpoint on shutdown skipped: %s", exc)
 
 
 app = FastAPI(

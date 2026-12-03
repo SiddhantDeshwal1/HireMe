@@ -17,6 +17,8 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+import app.core.config  # noqa: F401  # Ensure root .env is loaded before reading JWT_SECRET
+
 log = logging.getLogger(__name__)
 
 _configured_secret = os.getenv("JWT_SECRET", "")

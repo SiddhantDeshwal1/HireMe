@@ -806,6 +806,41 @@ export async function deleteJobApplication(appId: string, username: string): Pro
   return true;
 }
 
+export async function fetchUserSavedJobIds(): Promise<string[]> {
+  const body = await requestApi<{ savedJobIds?: string[] }>('/user/saved-jobs');
+  return Array.isArray(body.savedJobIds) ? body.savedJobIds : [];
+}
+
+export async function saveUserJob(jobId: string): Promise<string[]> {
+  const body = await requestApi<{ savedJobIds?: string[] }>(
+    `/user/saved-jobs/${encodeURIComponent(jobId)}`,
+    { method: 'POST' },
+  );
+  return Array.isArray(body.savedJobIds) ? body.savedJobIds : [];
+}
+
+export async function removeUserJob(jobId: string): Promise<string[]> {
+  const body = await requestApi<{ savedJobIds?: string[] }>(
+    `/user/saved-jobs/${encodeURIComponent(jobId)}`,
+    { method: 'DELETE' },
+  );
+  return Array.isArray(body.savedJobIds) ? body.savedJobIds : [];
+}
+
+export async function fetchUserProfilePreferences(): Promise<UserPreferences | null> {
+  const body = await requestApi<{ preferences?: Partial<UserPreferences> }>('/user/profile');
+  if (!body || typeof body.preferences !== 'object' || body.preferences === null) return null;
+  if (Object.keys(body.preferences).length === 0) return null;
+  return body.preferences as UserPreferences;
+}
+
+export async function saveUserProfilePreferences(preferences: UserPreferences): Promise<void> {
+  await requestApi('/user/profile', {
+    method: 'PUT',
+    body: JSON.stringify({ preferences }),
+  });
+}
+
 // ── AI Career Copilot Context Sanitizers & SSE Client ────────────────────────
 
 function toPlainTextExcerpt(raw: string | undefined, maxLength: number = 1100): string | undefined {

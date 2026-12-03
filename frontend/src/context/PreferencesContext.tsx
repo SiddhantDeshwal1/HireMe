@@ -3,7 +3,16 @@
 import React, { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import { AuthUser, Currency, UserPreferences, UserProfile } from '@/types/job';
 import { clearAccessToken, restoreSession } from '@/lib/auth';
-import { clearPendingApplication, completeOnboardingApi, reportDeadLink } from '@/lib/api';
+import {
+  clearPendingApplication,
+  completeOnboardingApi,
+  fetchUserProfilePreferences,
+  fetchUserSavedJobIds,
+  removeUserJob,
+  reportDeadLink,
+  saveUserJob,
+  saveUserProfilePreferences,
+} from '@/lib/api';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   targetRoles: [
@@ -187,6 +196,45 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     getServerHydratedSnapshot
   );
 
+  const syncUserAccountState = async (user: AuthUser, revision: number) => {
+    try {
+      const [remoteSavedIds, remotePrefs] = await Promise.all([
+        fetchUserSavedJobIds().catch(() => null),
+        fetchUserProfilePreferences().catch(() => null),
+      ]);
+      if (revision !== authRevision || cachedAuthUser?.username !== user.username) return;
+
+      const localSaved = cachedProfile.savedJobIds;
+      let mergedSaved = localSaved;
+      if (Array.isArray(remoteSavedIds)) {
+        const missingRemote = localSaved.filter(id => !remoteSavedIds.includes(id));
+        if (missingRemote.length > 0) {
+          void Promise.all(missingRemote.map(id => saveUserJob(id).catch(() => null)));
+        }
+        mergedSaved = Array.from(new Set([...remoteSavedIds, ...localSaved]));
+      }
+
+      const mergedPrefs = remotePrefs
+        ? { ...DEFAULT_PREFERENCES, ...cachedProfile.preferences, ...remotePrefs }
+        : cachedProfile.preferences;
+
+      const nextProfile: UserProfile = {
+        ...cachedProfile,
+        preferences: mergedPrefs,
+        savedJobIds: mergedSaved,
+      };
+      cachedProfile = nextProfile;
+      try {
+        localStorage.setItem(profileStorageKey(user), JSON.stringify(nextProfile));
+      } catch {
+        // Ignore storage write errors
+      }
+      emitChange();
+    } catch {
+      // Keep local cached state if background sync fails
+    }
+  };
+
   useEffect(() => {
     if (isHydratedState) return;
     let active = true;
@@ -200,6 +248,9 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       cachedIsAuthModalOpen = false;
       isHydratedState = true;
       emitChange();
+      if (user) {
+        void syncUserAccountState(user, revision);
+      }
     }
     void hydrate();
     return () => { active = false; };
@@ -217,6 +268,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
 
   const login = (user: AuthUser) => {
     authRevision++;
+    const revision = authRevision;
     isHydratedState = true;
     cachedAuthUser = user;
     cachedIsAuthModalOpen = false;
@@ -235,6 +287,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       onboardingCompleted: user.onboardingCompleted || storedProfile.onboardingCompleted,
     };
     saveToStorage(updated);
+    void syncUserAccountState(user, revision);
   };
 
   const logout = () => {
@@ -267,6 +320,9 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       updatedAt: new Date().toISOString(),
     };
     saveToStorage(updated);
+    if (cachedAuthUser) {
+      void saveUserProfilePreferences(updated.preferences).catch(() => {});
+    }
   };
 
   const completeOnboarding = async (prefs: UserPreferences) => {
@@ -310,6 +366,10 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       updatedAt: new Date().toISOString(),
     };
     saveToStorage(updated);
+    if (cachedAuthUser) {
+      const request = alreadySaved ? removeUserJob(jobId) : saveUserJob(jobId);
+      void request.catch(() => {});
+    }
     return !alreadySaved;
   };
 
