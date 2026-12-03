@@ -79,6 +79,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+.hireme/
 
 # AI Assistant & Local Tooling Artifacts
 .agents/
