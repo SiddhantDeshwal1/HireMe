@@ -467,7 +467,18 @@ def send_webhook_alert(webhook: dict[str, Any], job: dict[str, Any], score: int)
         return False
 
 
-def _send_email(destination: str, subject: str, body: str) -> bool:
+def is_email_configured() -> bool:
+    """Return True when SMTP host and sender address are configured."""
+    return bool(os.getenv("ALERT_SMTP_HOST", "").strip() and os.getenv("ALERT_SMTP_FROM", "").strip())
+
+
+def is_telegram_configured() -> bool:
+    """Return True when a valid Telegram bot token format is configured."""
+    token = os.getenv("ALERT_TELEGRAM_BOT_TOKEN", "").strip()
+    return bool(re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token))
+
+
+def _send_email(destination: str, subject: str, body: str, html_body: str | None = None) -> bool:
     host = os.getenv("ALERT_SMTP_HOST", "").strip()
     sender = os.getenv("ALERT_SMTP_FROM", "").strip()
     if not host or not sender:
@@ -480,12 +491,19 @@ def _send_email(destination: str, subject: str, body: str) -> bool:
         message["To"] = destination
         message["Subject"] = subject
         message.set_content(body)
+        if html_body:
+            message.add_alternative(html_body, subtype="html")
         smtp_type = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
-        with smtp_type(host, port, timeout=8) as smtp:
+        with smtp_type(host, port, timeout=10) as smtp:
+            smtp.ehlo()
             if port != 465:
                 smtp.starttls()
-            username = os.getenv("ALERT_SMTP_USERNAME", "")
+                smtp.ehlo()
+            username = os.getenv("ALERT_SMTP_USERNAME", "").strip()
             password = os.getenv("ALERT_SMTP_PASSWORD", "")
+            if host.lower() == "smtp.gmail.com" and password:
+                # Google App Passwords are often copied with 4-char space groups.
+                password = password.replace(" ", "")
             if username and password:
                 smtp.login(username, password)
             smtp.send_message(message)
@@ -493,6 +511,18 @@ def _send_email(destination: str, subject: str, body: str) -> bool:
     except Exception:
         log.exception("Email alert delivery failed")
         return False
+
+
+def send_test_email_alert(destination: str) -> bool:
+    """Send a test email to confirm inbox delivery is working."""
+    subject = "HireMe Job Alerts — Test Email"
+    body = (
+        "Hi there,\n\n"
+        "Your HireMe email alert pipeline is configured and delivering to your inbox.\n"
+        "You will receive matching job alerts here whenever new roles match your saved searches or company watches.\n\n"
+        "— HireMe"
+    )
+    return _send_email(destination, subject, body)
 
 
 def _send_telegram(destination: str, message: str) -> bool:

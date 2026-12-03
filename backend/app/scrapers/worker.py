@@ -372,7 +372,7 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
                 if new_count > 0:
                     try:
                         from app.core.notifications import dispatch_job_alerts
-                        await loop.run_in_executor(None, dispatch_job_alerts, jobs[:new_count])
+                        await loop.run_in_executor(None, dispatch_job_alerts, jobs)
                     except Exception as alert_err:
                         log.warning("Notification alert dispatch error: %s", alert_err)
                 worker_telemetry.log(

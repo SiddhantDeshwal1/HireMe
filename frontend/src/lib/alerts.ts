@@ -13,6 +13,7 @@ export type SavedSearch = {
 export type CompanyWatch = { id: string; company_name: string; company_domain: string; is_active: boolean };
 export type AlertDestination = { channel: 'email' | 'telegram'; destination: string; verified: boolean };
 export type AlertContactSettings = { email?: string; telegramChatId?: string };
+export type AlertProviderStatus = { emailConfigured: boolean; telegramConfigured: boolean };
 
 class AlertRequestError extends Error {
   status: number;
@@ -44,7 +45,11 @@ export async function fetchAlertSettings() {
   const [searches, watches, destinationsRes] = await Promise.all([
     request<{ data: SavedSearch[] }>('/saved-searches'),
     request<{ data: CompanyWatch[] }>('/company-watches'),
-    request<{ data: AlertDestination[]; settings?: AlertContactSettings }>('/alert-destinations'),
+    request<{
+      data: AlertDestination[];
+      settings?: AlertContactSettings;
+      providerStatus?: AlertProviderStatus;
+    }>('/alert-destinations'),
   ]);
 
   let settings: AlertContactSettings = destinationsRes.settings ?? {};
@@ -65,6 +70,10 @@ export async function fetchAlertSettings() {
     watches: watches.data,
     destinations: destinationsRes.data,
     settings,
+    providerStatus: destinationsRes.providerStatus ?? {
+      emailConfigured: true,
+      telegramConfigured: true,
+    },
   };
 }
 
@@ -111,4 +120,7 @@ export async function confirmDestination(channel: 'email' | 'telegram', code: st
 }
 export async function deleteDestination(channel: 'email' | 'telegram') {
   return request(`/alert-destinations/${channel}`, 'DELETE');
+}
+export async function sendTestAlertEmail() {
+  return request<{ success: boolean; message: string }>('/alert-destinations/test', 'POST');
 }

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.core.auth import require_current_user
 from app.core.cache import cache
+from app.core.notifications import is_email_configured, is_telegram_configured, send_test_email_alert
 from app.db.database import get_or_create_user_profile, update_user_profile
 from app.db.saved_searches_repo import (
     confirm_alert_destination,
@@ -23,6 +24,7 @@ from app.db.saved_searches_repo import (
     delete_alert_destination,
     delete_company_watch,
     delete_saved_search,
+    get_verified_alert_destination,
     list_alert_destinations,
     list_company_watches,
     list_saved_searches,
@@ -189,6 +191,10 @@ async def get_user_alert_destinations(current_user: dict = Depends(require_curre
         "data": destinations,
         "count": len(destinations),
         "settings": _extract_contact_settings(profile),
+        "providerStatus": {
+            "emailConfigured": is_email_configured(),
+            "telegramConfigured": is_telegram_configured(),
+        },
     }
 
 
@@ -268,3 +274,25 @@ async def delete_user_alert_destination(channel: str, current_user: dict = Depen
     if not deleted:
         raise HTTPException(status_code=404, detail="Destination not found")
     return {"success": True}
+
+
+@router.post("/alert-destinations/test")
+async def send_user_alert_test_email(current_user: dict = Depends(require_current_user)):
+    """Send a test email to the user's verified email alert destination."""
+    if not is_email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Email SMTP is not configured in .env (set ALERT_SMTP_HOST and ALERT_SMTP_FROM).",
+        )
+    destination = get_verified_alert_destination(current_user["username"], "email")
+    if not destination:
+        raise HTTPException(
+            status_code=400,
+            detail="Verify your email address first before sending a test alert.",
+        )
+    if not send_test_email_alert(destination):
+        raise HTTPException(
+            status_code=503,
+            detail="Could not send the test email. Check your SMTP credentials in .env.",
+        )
+    return {"success": True, "message": f"Test email sent to {destination}."}

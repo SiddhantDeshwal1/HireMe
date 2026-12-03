@@ -28,6 +28,7 @@ import {
   type AlertChannel,
   type AlertContactSettings,
   type AlertDestination,
+  type AlertProviderStatus,
   type CompanyWatch,
   type SavedSearch,
   confirmDestination,
@@ -39,6 +40,7 @@ import {
   fetchAlertSettings,
   requestDestinationVerification,
   saveAlertContactSettings,
+  sendTestAlertEmail,
 } from '@/lib/alerts';
 
 const inputClass =
@@ -53,10 +55,13 @@ function DestinationCard({
   savedValue,
   destination,
   busy,
+  providerConfigured = true,
+  unconfiguredHint,
   onSaveContact,
   onSendCode,
   onConfirmCode,
   onDeleteDestination,
+  onSendTestEmail,
 }: {
   channel: 'email' | 'telegram';
   title: string;
@@ -66,10 +71,13 @@ function DestinationCard({
   savedValue: string;
   destination: AlertDestination | undefined;
   busy: boolean;
+  providerConfigured?: boolean;
+  unconfiguredHint?: string;
   onSaveContact: (value: string, sendCode: boolean) => Promise<void>;
   onSendCode: (value: string) => Promise<void>;
   onConfirmCode: (code: string) => Promise<boolean>;
   onDeleteDestination: () => Promise<unknown>;
+  onSendTestEmail?: () => Promise<unknown>;
 }) {
   const [draftValue, setDraftValue] = useState('');
   const [code, setCode] = useState('');
@@ -108,6 +116,12 @@ function DestinationCard({
             )
           )}
         </div>
+
+        {!providerConfigured && unconfiguredHint && (
+          <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+            {unconfiguredHint}
+          </p>
+        )}
 
         {hasConfiguredValue ? (
           <div className="space-y-3">
@@ -209,7 +223,22 @@ function DestinationCard({
       </div>
 
       {destination && (
-        <div className="flex justify-end border-t border-border/70 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+          {isVerified && providerConfigured && onSendTestEmail ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void onSendTestEmail()}
+              className="gap-1.5 text-xs"
+            >
+              <Send className="size-3.5" aria-hidden="true" />
+              Send test email
+            </Button>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             disabled={busy}
@@ -231,6 +260,10 @@ export default function AlertsPage() {
   const [watches, setWatches] = useState<CompanyWatch[]>([]);
   const [destinations, setDestinations] = useState<AlertDestination[]>([]);
   const [settings, setSettings] = useState<AlertContactSettings>({});
+  const [providerStatus, setProviderStatus] = useState<AlertProviderStatus>({
+    emailConfigured: true,
+    telegramConfigured: true,
+  });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -256,6 +289,7 @@ export default function AlertsPage() {
       setWatches(data.watches);
       setDestinations(data.destinations);
       setSettings(data.settings ?? {});
+      setProviderStatus(data.providerStatus);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Could not load alert settings.');
     } finally {
@@ -413,6 +447,8 @@ export default function AlertsPage() {
             savedValue={settings.email || ''}
             destination={emailDest}
             busy={busy}
+            providerConfigured={providerStatus.emailConfigured}
+            unconfiguredHint="SMTP is not configured yet. Add ALERT_SMTP_HOST, ALERT_SMTP_FROM, ALERT_SMTP_USERNAME, and ALERT_SMTP_PASSWORD (e.g. Gmail App Password) to your root .env file, then restart."
             onSaveContact={async (value, sendCode) => {
               if (sendCode) {
                 await act(async () => {
@@ -437,6 +473,9 @@ export default function AlertsPage() {
             }
             onDeleteDestination={() =>
               act(() => deleteDestination('email'), 'Email verification removed.')
+            }
+            onSendTestEmail={() =>
+              act(() => sendTestAlertEmail(), 'Test email delivered! Check your inbox.')
             }
           />
 
