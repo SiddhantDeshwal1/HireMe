@@ -47,7 +47,8 @@ import {
   type ResumeVersion,
 } from '@/lib/resumes';
 
-type StudioTab = 'analyzer' | 'library' | 'tailor';
+type StudioTab = 'analyzer' | 'library';
+type LensSubTab = 'audit' | 'tailor';
 type ViewMode = 'diff' | 'preview' | 'editor';
 
 function isDiagnosticReports(
@@ -1046,7 +1047,8 @@ function ResumeStudioContent() {
   const { currentUser, isHydrated, openAuthModal } = usePreferences();
   const initialJobId = params.get('jobId') || '';
 
-  const [activeTab, setActiveTab] = useState<StudioTab>(initialJobId ? 'tailor' : 'analyzer');
+  const [activeTab, setActiveTab] = useState<StudioTab>('analyzer');
+  const [lensSubTab, setLensSubTab] = useState<LensSubTab>(initialJobId ? 'tailor' : 'audit');
   const [resumes, setResumes] = useState<LibraryResume[]>([]);
   const [loadingResumes, setLoadingResumes] = useState(true);
   const [libraryError, setLibraryError] = useState('');
@@ -1055,7 +1057,8 @@ function ResumeStudioContent() {
 
   useEffect(() => {
     if (initialJobId) {
-      setActiveTab('tailor');
+      setActiveTab('analyzer');
+      setLensSubTab('tailor');
     }
   }, [initialJobId]);
 
@@ -1239,31 +1242,62 @@ function ResumeStudioContent() {
               <FolderOpen className="size-4 text-primary" />
               <span>My Resumes ({resumes.length})</span>
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'tailor'}
-              onClick={() => setActiveTab('tailor')}
-              className={`flex w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[160px] min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                activeTab === 'tailor'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <Layers className="size-4 text-primary" />
-              <span>Tailor &amp; Export</span>
-            </button>
           </div>
 
           {/* Tab Panels */}
           {activeTab === 'analyzer' && (
-            <ResumeAnalyzerChat
-              resumes={resumes}
-              loadingResumes={loadingResumes}
-              preselectedResume={preselectedForChat}
-              onClearPreselected={() => setPreselectedForChat(null)}
-              onLibraryUpdated={() => loadLibrary()}
-            />
+            <div className="space-y-4">
+              {/* Sub-mode switcher inside ResumeLens AI */}
+              <div
+                role="tablist"
+                aria-label="ResumeLens AI tools"
+                className="inline-flex w-full sm:w-auto flex-wrap gap-1 rounded-lg border border-border bg-card p-1 text-xs"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lensSubTab === 'audit'}
+                  onClick={() => setLensSubTab('audit')}
+                  className={`inline-flex flex-1 sm:flex-initial min-h-9 items-center justify-center gap-1.5 rounded-md px-3.5 py-1.5 font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    lensSubTab === 'audit'
+                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+                  }`}
+                >
+                  <Sparkles className="size-3.5" />
+                  <span>AI Audit &amp; Chat</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lensSubTab === 'tailor'}
+                  onClick={() => setLensSubTab('tailor')}
+                  className={`inline-flex flex-1 sm:flex-initial min-h-9 items-center justify-center gap-1.5 rounded-md px-3.5 py-1.5 font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    lensSubTab === 'tailor'
+                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+                  }`}
+                >
+                  <Layers className="size-3.5" />
+                  <span>Tailor &amp; Export</span>
+                </button>
+              </div>
+
+              {lensSubTab === 'audit' ? (
+                <ResumeAnalyzerChat
+                  resumes={resumes}
+                  loadingResumes={loadingResumes}
+                  preselectedResume={preselectedForChat}
+                  onClearPreselected={() => setPreselectedForChat(null)}
+                  onLibraryUpdated={() => loadLibrary()}
+                />
+              ) : (
+                <ResumeWorkspace
+                  key={`${currentUser.username}:${initialJobId}`}
+                  initialJobId={initialJobId}
+                />
+              )}
+            </div>
           )}
 
           {activeTab === 'library' && (
@@ -1273,16 +1307,10 @@ function ResumeStudioContent() {
               onLibraryUpdated={() => loadLibrary()}
               onAnalyzeResume={(resume) => {
                 setPreselectedForChat(resume);
+                setLensSubTab('audit');
                 setActiveTab('analyzer');
               }}
               onPreviewResume={(resume) => setPreviewTarget(resume)}
-            />
-          )}
-
-          {activeTab === 'tailor' && (
-            <ResumeWorkspace
-              key={`${currentUser.username}:${initialJobId}`}
-              initialJobId={initialJobId}
             />
           )}
         </div>
@@ -1328,6 +1356,7 @@ function ResumeStudioContent() {
                   const target = previewTarget;
                   setPreviewTarget(null);
                   setPreselectedForChat(target);
+                  setLensSubTab('audit');
                   setActiveTab('analyzer');
                 }}
                 className="gap-1.5"

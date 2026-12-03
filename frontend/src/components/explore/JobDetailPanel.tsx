@@ -37,7 +37,6 @@ import { getCanonicalCompanyName } from '@/lib/companyLogo';
 import { formatExperienceRange, formatWorkArrangement, formatEmploymentType, formatDegreeRequirements } from '@/lib/experience';
 import { formatSalary } from '@/lib/currency';
 import { CompanyLogo } from '@/components/ui/CompanyLogo';
-import { AskHireMeDrawer } from '@/components/explore/AskHireMePanel';
 
 // ── ATS Taxonomy & Extraction (Requirement 7) ─────────────────
 interface AtsCategory {
@@ -480,7 +479,6 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
   const [reportReason, setReportReason] = useState('expired');
   const [isReporting, setIsReporting] = useState(false);
   const [similarJobs, setSimilarJobs] = useState<JobPosting[]>([]);
-  const [isAskHireMeOpen, setIsAskHireMeOpen] = useState(false);
   const carouselRef = useRef<HTMLDivElement>(null);
   const Title = standalone ? 'h1' : 'h2';
 
@@ -590,9 +588,6 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
 
   const degrees = formatDegreeRequirements(job.degreeRequirements || job.acceptedDegrees);
 
-  // ATS keywords grouped by category
-  const atsCategorized = extractAtsKeywordsByCategory(job);
-
   // Job summary values
   const snapshotTopSkills = getSnapshotTopSkills(job);
   const snapshotExperience = getSnapshotExperience(job);
@@ -645,16 +640,6 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
                 aria-label="Copy job link"
               >
                 {isCopied ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsAskHireMeOpen(true)}
-                className="inline-flex items-center gap-1.5 min-h-10 px-3 py-2 text-xs font-medium rounded-lg border border-border bg-card text-foreground hover:bg-accent hover:text-accent-foreground transition-colors shadow-xs"
-                title="Ask HireMe about this job"
-                aria-label="Ask HireMe about this job"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-primary" />
-                <span>Ask HireMe</span>
               </button>
               <button
                 type="button"
@@ -854,45 +839,6 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
                     </span>
                   );
                 })}
-              </div>
-            </div>
-          )}
-
-          {/* ── Keywords found in this listing Section (Requirement 7) ── */}
-          {atsCategorized.length > 0 && (
-            <div className="space-y-3 p-4 rounded-xl bg-secondary/30 border border-border">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Target className="w-4 h-4 text-primary" />
-                  <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground">
-                    Keywords found in this listing
-                  </h2>
-                </div>
-                <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5 text-primary" />
-                  Scanner Matches
-                </span>
-              </div>
-
-              <div className="space-y-2.5">
-                {atsCategorized.map((group) => (
-                  <div key={group.category} className="space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      {group.category}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {group.keywords.map((kw) => (
-                        <span
-                          key={kw}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs sm:text-sm font-medium bg-accent text-accent-foreground border border-border hover:bg-accent/80 transition-colors"
-                        >
-                          <Target className="w-3.5 h-3.5 text-primary shrink-0" />
-                          <span>{kw}</span>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           )}
@@ -1224,15 +1170,6 @@ export function JobDetailPanel({ job, isLoading, onSelectJob, error, standalone 
               </Button>
             )}
           </div>}
-          {!isSampleData && (
-            <AskHireMeDrawer
-              jobId={job.id}
-              jobTitle={job.title}
-              companyName={job.company?.name}
-              isOpen={isAskHireMeOpen}
-              onClose={() => setIsAskHireMeOpen(false)}
-            />
-          )}
         </div>
       </div>
     </div>
