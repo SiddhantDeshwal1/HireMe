@@ -192,6 +192,28 @@ def _format_application_dict(row: dict[str, Any] | None) -> dict[str, Any] | Non
     return d
 
 
+def _validate_application_resume_id(username: str, job_id: str, resume_version_id: str) -> None:
+    """Verify a linked resume ID is either a matching reviewed version or an owned library resume."""
+    from app.db.database import get_or_create_user_profile, get_user_resume
+    from app.services.resume_preparation import get_resume_version
+
+    version = get_resume_version(username, resume_version_id)
+    if version is not None:
+        if version["jobId"] != job_id:
+            raise ValueError("Resume version must belong to this account and match this job")
+        return
+
+    if resume_version_id == "profile":
+        profile = get_or_create_user_profile(username)
+        if (profile.get("resumeText") or "").strip():
+            return
+
+    if get_user_resume(username, resume_version_id) is not None:
+        return
+
+    raise ValueError("Resume version must belong to this account and match this job")
+
+
 def record_application(username: str, data: dict[str, Any]) -> dict[str, Any]:
     """Record or update a user job application with enhanced tracking fields."""
     init_application_tables()
@@ -213,10 +235,7 @@ def record_application(username: str, data: dict[str, Any]) -> dict[str, Any]:
 
     resume_version_id = str(data.get("resume_version_id") or data.get("resumeVersionId") or "default").strip()
     if resume_version_id != "default":
-        from app.services.resume_preparation import get_resume_version
-        version = get_resume_version(username, resume_version_id)
-        if version is None or version["jobId"] != job_id:
-            raise ValueError("Resume version must belong to this account and match this job")
+        _validate_application_resume_id(username, job_id, resume_version_id)
     confirmation_text = str(data.get("confirmation_text") or data.get("confirmationText") or "").strip()
     confirmation_notes = str(data.get("confirmation_notes") or data.get("confirmationNotes") or "").strip()
     if submission_evidence == SUBMISSION_TIER_CONFIRMATION_VERIFIED and not (confirmation_text or confirmation_notes):
@@ -363,17 +382,14 @@ def update_submission_evidence(
 
 
 def link_resume_version(username: str, app_id: str, version_id: str) -> dict[str, Any] | None:
-    """Attach a saved version to an owned application for the same job."""
-    from app.services.resume_preparation import get_resume_version
+    """Attach a saved version or owned library resume to an owned application."""
     init_application_tables()
     with get_connection() as conn:
         row = conn.execute("SELECT job_id FROM job_applications WHERE id = ? AND username = ?", (app_id, username)).fetchone()
         if row is None:
             return None
         if version_id:
-            version = get_resume_version(username, version_id)
-            if version is None or version["jobId"] != row["job_id"]:
-                raise ValueError("Resume version must belong to this account and match this job")
+            _validate_application_resume_id(username, row["job_id"], version_id)
         conn.execute("UPDATE job_applications SET resume_version_id = ? WHERE id = ? AND username = ?",
                      (version_id or "default", app_id, username))
         conn.commit()

@@ -186,15 +186,168 @@ DATABASES_AND_SYSTEMS = [
 ]
 
 
+def _extract_page_link_annotations(page: Any) -> list[tuple[tuple[float, float, float, float] | None, str]]:
+    """Extract (rect, uri) pairs from PDF Link annotations on a page."""
+    raw_annots = page.get("/Annots")
+    if not raw_annots:
+        return []
+    try:
+        annot_list = raw_annots.get_object() if hasattr(raw_annots, "get_object") else raw_annots
+    except Exception:
+        return []
+    if not isinstance(annot_list, (list, tuple)):
+        return []
+
+    links: list[tuple[tuple[float, float, float, float] | None, str]] = []
+    for ref in annot_list:
+        try:
+            annot = ref.get_object() if hasattr(ref, "get_object") else ref
+            if not isinstance(annot, dict):
+                continue
+            if str(annot.get("/Subtype") or "") != "/Link":
+                continue
+            action = annot.get("/A")
+            if action is not None and hasattr(action, "get_object"):
+                action = action.get_object()
+            if not isinstance(action, dict):
+                continue
+            uri = str(action.get("/URI") or "").strip()
+            if not uri:
+                continue
+            rect_obj = annot.get("/Rect")
+            if rect_obj is not None and hasattr(rect_obj, "get_object"):
+                rect_obj = rect_obj.get_object()
+            rect: tuple[float, float, float, float] | None = None
+            if isinstance(rect_obj, (list, tuple)) and len(rect_obj) == 4:
+                try:
+                    x1, y1, x2, y2 = (float(v) for v in rect_obj)
+                    rect = (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+                except (TypeError, ValueError):
+                    rect = None
+            links.append((rect, uri))
+        except Exception:
+            continue
+    return links
+
+
+def _page_text_with_annotation_links(page: Any) -> str:
+    """Extract text from a PDF page and inline hyperlink annotation URIs onto matching lines."""
+    page_text = page.extract_text() or ""
+    annots = _extract_page_link_annotations(page)
+    if not annots:
+        return page_text
+
+    # Only attach http(s) / mailto URIs not already visibly present in page text
+    lower_page = page_text.lower()
+    missing_annots: list[tuple[tuple[float, float, float, float] | None, str]] = []
+    seen_uris: set[str] = set()
+    for rect, uri in annots:
+        uri_clean = uri.strip()
+        if not uri_clean:
+            continue
+        lower_uri = uri_clean.lower()
+        if not (lower_uri.startswith(("http://", "https://", "mailto:")) or "github.com/" in lower_uri or "linkedin.com/" in lower_uri or "leetcode.com/" in lower_uri):
+            continue
+        if lower_uri.rstrip("/") in lower_page or lower_uri in seen_uris:
+            continue
+        seen_uris.add(lower_uri)
+        missing_annots.append((rect, uri_clean))
+
+    if not missing_annots:
+        return page_text
+
+    lines = page_text.splitlines() if page_text else []
+    # Record visual fragments with device Y/X coordinates using visitor_text
+    coord_fragments: list[tuple[float, float, str]] = []
+    try:
+        def _visitor(text: str, cm: Any, tm: Any, _font_dict: Any, _font_size: Any) -> None:
+            stripped = (text or "").strip()
+            if not stripped:
+                return
+            try:
+                tx, ty = float(tm[4]), float(tm[5])
+                if cm and len(cm) >= 6:
+                    px = tx * float(cm[0]) + ty * float(cm[2]) + float(cm[4])
+                    py = tx * float(cm[1]) + ty * float(cm[3]) + float(cm[5])
+                else:
+                    px, py = tx, ty
+                coord_fragments.append((py, px, stripped))
+            except Exception:
+                return
+
+        page.extract_text(visitor_text=_visitor)
+    except Exception:
+        coord_fragments = []
+
+    line_additions: dict[int, list[str]] = {}
+    unmatched: list[str] = []
+
+    for rect, uri in missing_annots:
+        matched_line_idx: int | None = None
+        if rect and coord_fragments and lines:
+            rx1, ry1, rx2, ry2 = rect
+            y_mid = (ry1 + ry2) / 2.0
+            x_mid = (rx1 + rx2) / 2.0
+            best_frag: tuple[float, str] | None = None
+            for py, px, frag in coord_fragments:
+                if (ry1 - 8.0) <= py <= (ry2 + 8.0):
+                    x_dist = 0.0 if (rx1 - 12.0) <= px <= (rx2 + 12.0) else abs(px - x_mid)
+                    score = abs(py - y_mid) * 4.0 + x_dist * 0.25
+                    if best_frag is None or score < best_frag[0]:
+                        best_frag = (score, frag)
+            if best_frag is not None:
+                # Find the line whose text best contains fragments at that same vertical band
+                band_y = y_mid
+                band_words = [
+                    w.lower()
+                    for py, _px, frag in coord_fragments
+                    if abs(py - band_y) <= 8.0
+                    for w in re.findall(r"[A-Za-z0-9]{2,}", frag)
+                ]
+                best_line_score = 0
+                for idx, line in enumerate(lines):
+                    line_low = line.lower()
+                    hits = sum(1 for w in band_words if w in line_low)
+                    if hits > best_line_score:
+                        best_line_score = hits
+                        matched_line_idx = idx
+
+        # Fallback slug matching for repository URLs (e.g. github.com/user/cp-toolkit -> CP Toolkit)
+        if matched_line_idx is None and "github.com/" in uri.lower() and lines:
+            repo_part = uri.lower().split("github.com/", 1)[1].strip("/").split("/")
+            if len(repo_part) >= 2:
+                slug_tokens = [tok for tok in re.split(r"[-_.]+", repo_part[1]) if len(tok) >= 3]
+                best_slug_score = 0
+                for idx, line in enumerate(lines):
+                    line_compact = re.sub(r"[^a-z0-9]", "", line.lower())
+                    score = sum(1 for tok in slug_tokens if tok in line_compact)
+                    if score > best_slug_score:
+                        best_slug_score = score
+                        matched_line_idx = idx
+
+        if matched_line_idx is not None:
+            line_additions.setdefault(matched_line_idx, []).append(uri)
+        else:
+            unmatched.append(uri)
+
+    for idx, uris in line_additions.items():
+        lines[idx] = f"{lines[idx]} {' '.join(uris)}"
+    result = "\n".join(lines)
+    if unmatched:
+        suffix = f"Links: {' '.join(unmatched)}"
+        result = f"{result}\n{suffix}" if result else suffix
+    return result
+
+
 def extract_text_from_pdf(pdf_bytes: bytes) -> str:
-    """Extract raw text across up to 20 pages of a PDF document."""
+    """Extract raw text and embedded hyperlink annotations across up to 20 pages of a PDF."""
     if not pypdf or not pdf_bytes:
         return ""
     try:
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
         texts = []
-        for i, page in enumerate(reader.pages[:20]):
-            page_text = page.extract_text()
+        for page in reader.pages[:20]:
+            page_text = _page_text_with_annotation_links(page)
             if page_text:
                 texts.append(page_text)
         return "\n".join(texts)
@@ -257,22 +410,31 @@ def _extract_urls(text: str) -> dict[str, str]:
 
     for url in urls:
         lower = url.lower()
+        if lower.startswith("mailto:") or lower.endswith((".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif")):
+            continue
         if "linkedin.com/" in lower:
             if not result["linkedinUrl"]:
                 result["linkedinUrl"] = url
         elif "github.com/" in lower:
             # Prefer a profile-level GitHub URL over a specific repository URL if present.
             path_part = lower.split("github.com/", 1)[1].strip("/")
-            is_profile = "/" not in path_part and bool(path_part)
+            if not path_part or path_part.split("/")[0] in {"topics", "features", "explore", "marketplace", "settings"}:
+                continue
+            is_profile = "/" not in path_part
             if not result["githubUrl"] or (is_profile and "/" in result["githubUrl"].lower().split("github.com/", 1)[1].strip("/")):
                 result["githubUrl"] = url
         elif "leetcode.com/" in lower:
+            path_part = lower.split("leetcode.com/", 1)[1].strip("/")
+            if path_part.startswith(("problems/", "problemset/", "explore/", "discuss/", "contest/")):
+                continue
             if not result["leetcodeUrl"]:
                 result["leetcodeUrl"] = url
         elif "codeforces.com/" in lower:
             if not result["codeforcesUrl"]:
                 result["codeforcesUrl"] = url
         else:
+            if any(skip in lower for skip in ("fonts.googleapis.com", "schema.org", "w3.org", "shields.io")):
+                continue
             portfolio_candidates.append(url)
 
     if portfolio_candidates:
@@ -439,9 +601,31 @@ def _extract_best_projects(text: str) -> list[dict[str, Any]]:
             continue
 
         is_bullet = bool(_BULLET_PREFIX_RE.match(line))
-        if has_non_bullet_headers:
+        has_header_cue = bool(
+            "|" in stripped
+            or " — " in stripped
+            or " – " in stripped
+            or stripped.startswith("#")
+            or "github.com/" in stripped.lower()
+            or _FULL_URL_RE.search(stripped)
+            or re.search(r"\b(?:19|20)\d{2}\b|\b(?:Present|Current)\b", stripped, re.IGNORECASE)
+        )
+        is_wrapped_continuation = bool(
+            current
+            and not is_bullet
+            and not saw_blank
+            and (
+                stripped[0].islower()
+                or current[-1].rstrip().endswith(("-", ",", "(", "/"))
+                or (saw_bullet_in_current and not has_header_cue)
+            )
+        )
+
+        if is_wrapped_continuation:
+            starts_new = False
+        elif has_non_bullet_headers:
             starts_new = (not is_bullet) and bool(
-                not current or saw_blank or saw_bullet_in_current or "|" in stripped or stripped.startswith("#")
+                not current or saw_blank or saw_bullet_in_current or has_header_cue
             )
         else:
             starts_new = is_bullet or not current
@@ -464,15 +648,32 @@ def _extract_best_projects(text: str) -> list[dict[str, Any]]:
         if len(projects) >= 6:
             break
         block_text = "\n".join(block)
-        link = ""
-        url_match = _FULL_URL_RE.search(block_text) or _DOMAIN_URL_RE.search(block_text)
-        if url_match:
-            link = _normalize_url(url_match.group(0))
+        block_urls: list[str] = []
+        for m in list(_FULL_URL_RE.finditer(block_text)) + list(_DOMAIN_URL_RE.finditer(block_text)):
+            raw_u = m.group(0)
+            norm_u = _normalize_url(raw_u)
+            if norm_u and raw_u not in block_urls:
+                block_urls.append(raw_u)
+
+        github_link = ""
+        for raw_u in block_urls:
+            norm_u = _normalize_url(raw_u)
+            low_u = norm_u.lower()
+            if "github.com/" in low_u:
+                path_part = low_u.split("github.com/", 1)[1].strip("/")
+                if path_part and (not github_link or ("/" in path_part and "/" not in github_link.lower().split("github.com/", 1)[1].strip("/"))):
+                    github_link = norm_u
+
+        # Requirement: auto-add projects ONLY if a GitHub link is present on that project.
+        if not github_link:
+            continue
+
+        link = github_link
 
         first_line = _BULLET_PREFIX_RE.sub("", block[0]).strip()
         first_line = re.sub(r"^[#*`\s]+|[#*`\s]+$", "", first_line)
-        if url_match:
-            first_line = first_line.replace(url_match.group(0), "").strip()
+        for raw_u in block_urls:
+            first_line = first_line.replace(raw_u, "").strip()
         first_line = re.sub(r"\(\s*\)|\[\s*\]", "", first_line).strip(" |-—–:,")
 
         title = first_line
@@ -496,8 +697,8 @@ def _extract_best_projects(text: str) -> list[dict[str, Any]]:
 
         for extra_line in block[1:]:
             cleaned_line = _BULLET_PREFIX_RE.sub("", extra_line).strip()
-            if url_match:
-                cleaned_line = cleaned_line.replace(url_match.group(0), "").strip(" |-—–:,")
+            for raw_u in block_urls:
+                cleaned_line = cleaned_line.replace(raw_u, "").strip(" |-—–:,")
             if cleaned_line:
                 desc_parts.append(cleaned_line)
 
@@ -619,3 +820,37 @@ def analyze_resume_text(text: str) -> dict[str, Any]:
         "suggestedRoles": suggested_roles,
         "extractedProfile": extracted_profile,
     }
+
+
+RESUME_AUTOFILL_SCALAR_FIELDS = (
+    "firstName",
+    "lastName",
+    "email",
+    "phone",
+    "location",
+    "currentTitle",
+    "linkedinUrl",
+    "githubUrl",
+    "portfolioUrl",
+    "leetcodeUrl",
+    "codeforcesUrl",
+)
+
+
+def merge_extracted_profile_fields(
+    current_profile: dict[str, Any],
+    analysis: dict[str, Any],
+) -> dict[str, Any]:
+    """Return update dict filling blank scalar links/contact fields and empty bestProjects from resume analysis."""
+    extracted = analysis.get("extractedProfile") or {}
+    updates: dict[str, Any] = {}
+    for field in RESUME_AUTOFILL_SCALAR_FIELDS:
+        extracted_val = str(extracted.get(field) or "").strip()
+        existing_val = str(current_profile.get(field) or "").strip()
+        if not existing_val and extracted_val:
+            updates[field] = extracted_val
+
+    if not current_profile.get("bestProjects") and extracted.get("bestProjects"):
+        updates["bestProjects"] = extracted["bestProjects"]
+
+    return updates

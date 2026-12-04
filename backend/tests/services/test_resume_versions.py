@@ -66,3 +66,44 @@ def test_version_rejects_unreviewed_worksheet_and_pdf_glyph_limits():
         render_resume_pdf("हिन्दी", "classic")
     # DOCX keeps international characters intact.
     assert "हिन्दी".encode() in ZipFile(BytesIO(render_resume_docx("हिन्दी", "classic"))).read("word/document.xml")
+
+
+def test_library_resume_can_link_applications_prepare_and_build_interview_context():
+    from app.ai.interview.context import build_interview_context
+    from app.db.database import delete_user_resume, save_user_resume
+    from app.services.resume_preparation import prepare_resume
+
+    owner = "lib_owner_" + uuid4().hex
+    saved_lib = save_user_resume(
+        username=owner,
+        name="Primary Resume",
+        file_name="primary_resume.pdf",
+        resume_text="Ada Lovelace\nBuilt distributed Python and FastAPI services.",
+        resume_skills=["Python", "FastAPI"],
+        is_primary=True,
+    )
+    try:
+        prepared = prepare_resume(
+            {"id": "job-lib-1", "title": "Backend Engineer", "skills": ["Python", "FastAPI"]},
+            {"facts": []},
+            {"username": owner, "resumeText": "", "resumeSkills": []},
+        )
+        assert "Built distributed Python and FastAPI services." in prepared["originalResumeText"]
+
+        ctx = build_interview_context(
+            username=owner,
+            job_id="custom_role",
+            resume_version_id=saved_lib["id"],
+        )
+        assert "Built distributed Python and FastAPI services." in ctx.candidate.resume_excerpt
+
+        app_record = record_application(owner, {
+            "jobId": "job-lib-1",
+            "jobTitle": "Backend Engineer",
+            "companyName": "Example",
+            "applyUrl": "https://example.com/apply",
+            "resumeVersionId": saved_lib["id"],
+        })
+        assert app_record["resume_version_id"] == saved_lib["id"]
+    finally:
+        delete_user_resume(owner, saved_lib["id"])

@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape as xml_escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from app.services.career import _skill_key, resume_coverage
-from app.db.database import get_connection
+from app.db.database import get_connection, list_user_resumes
 
 
 ACTION_VERBS = {
@@ -71,6 +71,14 @@ class DiagnosticReports(dict):
 
 def prepare_resume(job: dict, career: dict, profile: dict) -> dict:
     original = profile.get("resumeText") or ""
+    profile_skills = list(profile.get("resumeSkills") or [])
+    if not original.strip() and profile.get("username"):
+        saved = list_user_resumes(str(profile["username"]))
+        primary = next((r for r in saved if r.get("isPrimary")), None) or (saved[0] if saved else None)
+        if primary:
+            original = primary.get("resumeText") or ""
+            if not profile_skills:
+                profile_skills = list(primary.get("resumeSkills") or [])
     skills = job.get("skills") or []
     facts = career.get("facts") or []
     selected = []
@@ -87,7 +95,7 @@ def prepare_resume(job: dict, career: dict, profile: dict) -> dict:
                 "factId": fact["id"], "kind": fact["kind"], "title": fact["title"],
                 "description": fact.get("description") or "", "matchedSkills": matches,
             })
-    coverage = resume_coverage(skills, facts, profile.get("resumeSkills") or [])
+    coverage = resume_coverage(skills, facts, profile_skills)
 
     # Coverage metric labeled hireme_resume_coverage (never ATS score)
     total_skills = len(coverage["present"]) + len(coverage["omitted"]) + len(coverage["unconfirmed"]) + len(coverage["missing"])

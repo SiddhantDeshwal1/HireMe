@@ -30,7 +30,11 @@ from app.ai.guardrails.chat_guardrails import (
 from app.ai.prompts.chat_prompts import INJECTION_REFUSAL_MESSAGE, PROMPT_LEAK_FALLBACK_MESSAGE
 from app.db import database
 from app.db.database import get_connection, get_job_by_id, get_or_create_user_profile, update_user_profile
-from app.ai.resume.analyzer import analyze_resume_text, extract_text_from_pdf
+from app.ai.resume.analyzer import (
+    analyze_resume_text,
+    extract_text_from_pdf,
+    merge_extracted_profile_fields,
+)
 from app.services.resume_preparation import ACTION_VERBS, METRIC_PATTERN, list_resume_versions
 from app.services.skill_extractor import extract_skills_from_text
 
@@ -141,25 +145,28 @@ def _sync_profile_if_needed(
 ) -> None:
     profile = get_or_create_user_profile(username)
     has_existing = bool((profile.get("resumeText") or "").strip())
-    if has_existing and not set_as_primary:
+    update_data = merge_extracted_profile_fields(profile, analysis)
+
+    if not has_existing or set_as_primary:
+        prefs = dict(profile.get("preferences") or {})
+        if analysis.get("allSkills"):
+            prefs["primaryTechStack"] = analysis["allSkills"][:8]
+        if analysis.get("inferredSeniority"):
+            prefs["experienceLevels"] = [analysis["inferredSeniority"]]
+        if analysis.get("suggestedRoles"):
+            prefs["targetRoles"] = analysis["suggestedRoles"]
+
+        update_data.update({
+            "resumeFileName": file_name,
+            "resumeText": resume_text,
+            "resumeSkills": analysis.get("allSkills") or [],
+            "preferences": prefs,
+        })
+        if analysis.get("experienceYears") is not None:
+            update_data["yearsOfExperience"] = analysis["experienceYears"]
+
+    if not update_data:
         return
-
-    prefs = dict(profile.get("preferences") or {})
-    if analysis.get("allSkills"):
-        prefs["primaryTechStack"] = analysis["allSkills"][:8]
-    if analysis.get("inferredSeniority"):
-        prefs["experienceLevels"] = [analysis["inferredSeniority"]]
-    if analysis.get("suggestedRoles"):
-        prefs["targetRoles"] = analysis["suggestedRoles"]
-
-    update_data: dict[str, Any] = {
-        "resumeFileName": file_name,
-        "resumeText": resume_text,
-        "resumeSkills": analysis.get("allSkills") or [],
-        "preferences": prefs,
-    }
-    if analysis.get("experienceYears") is not None:
-        update_data["yearsOfExperience"] = analysis["experienceYears"]
 
     update_user_profile(username, update_data)
     cache.invalidate_all()

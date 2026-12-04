@@ -1,4 +1,5 @@
 import { authHeaders } from '@/lib/auth';
+import { resolveBackendUrl } from '@/lib/backendUrl';
 
 export interface DiagnosticIssue {
   code: string;
@@ -135,8 +136,8 @@ export interface ResumeAnalyzerChatResponse {
   mode?: string;
 }
 
-const API_ROOT = `${process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000'}/api/v1`;
-const RESUME_BASE = `${API_ROOT}/resumes`;
+const getApiRoot = () => `${resolveBackendUrl()}/api/v1`;
+const getResumeBase = () => `${getApiRoot()}/resumes`;
 
 async function resumeError(response: Response): Promise<Error> {
   const payload = await response.json().catch(() => ({}));
@@ -171,14 +172,14 @@ function normalizeLibraryResume(raw: Record<string, unknown>, index = 0): Librar
 }
 
 export async function fetchResumeLibrary(signal?: AbortSignal): Promise<LibraryResume[]> {
-  const response = await fetch(`${RESUME_BASE}/library`, {
+  const response = await fetch(`${getResumeBase()}/library`, {
     headers: authHeaders(),
     cache: 'no-store',
     signal,
   });
   if (response.status === 404) {
     // Graceful fallback if the library route is not mounted yet: read primary resume from profile.
-    const profileRes = await fetch(`${API_ROOT}/user/profile`, {
+    const profileRes = await fetch(`${getApiRoot()}/user/profile`, {
       headers: authHeaders(),
       cache: 'no-store',
       signal,
@@ -217,14 +218,14 @@ export async function uploadLibraryResume(file: File): Promise<LibraryResume> {
   const formData = new FormData();
   formData.append('file', file);
 
-  let response = await fetch(`${RESUME_BASE}/library/upload`, {
+  let response = await fetch(`${getResumeBase()}/library/upload`, {
     method: 'POST',
     headers: authHeaders(),
     body: formData,
   });
 
   if (response.status === 404 || response.status === 405) {
-    response = await fetch(`${API_ROOT}/resume/upload`, {
+    response = await fetch(`${getApiRoot()}/resume/upload`, {
       method: 'POST',
       headers: authHeaders(),
       body: formData,
@@ -246,7 +247,7 @@ export async function pasteLibraryResume(input: {
   fileName?: string;
 }): Promise<LibraryResume> {
   const cleanLabel = input.fileName?.trim() || 'Pasted Resume';
-  let response = await fetch(`${RESUME_BASE}/library/paste`, {
+  let response = await fetch(`${getResumeBase()}/library/paste`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -256,7 +257,7 @@ export async function pasteLibraryResume(input: {
   });
 
   if (response.status === 404 || response.status === 405) {
-    response = await fetch(`${API_ROOT}/resume/parse`, {
+    response = await fetch(`${getApiRoot()}/resume/parse`, {
       method: 'POST',
       headers: { ...authHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -278,7 +279,7 @@ export async function pasteLibraryResume(input: {
 }
 
 export async function deleteLibraryResume(id: string): Promise<void> {
-  const response = await fetch(`${RESUME_BASE}/library/${encodeURIComponent(id)}`, {
+  const response = await fetch(`${getResumeBase()}/library/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: authHeaders(),
   });
@@ -359,7 +360,7 @@ export async function chatResumeAnalyzer(
     ...(input.message?.trim() ? [{ role: 'user' as const, content: input.message.trim() }] : []),
   ];
 
-  const response = await fetch(`${RESUME_BASE}/analyzer/chat`, {
+  const response = await fetch(`${getResumeBase()}/analyzer/chat`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -390,7 +391,7 @@ export async function chatResumeAnalyzer(
 export async function saveResumeVersion(input: {
   jobId: string; reviewedText: string; template: 'classic' | 'compact'; reviewed: boolean;
 }): Promise<ResumeVersion> {
-  const response = await fetch(`${RESUME_BASE}/versions`, {
+  const response = await fetch(`${getResumeBase()}/versions`, {
     method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
@@ -400,14 +401,14 @@ export async function saveResumeVersion(input: {
 
 export async function listResumeVersions(jobId?: string): Promise<ResumeVersion[]> {
   const query = jobId ? `?jobId=${encodeURIComponent(jobId)}` : '';
-  const response = await fetch(`${RESUME_BASE}/versions${query}`, { headers: authHeaders() });
+  const response = await fetch(`${getResumeBase()}/versions${query}`, { headers: authHeaders() });
   if (!response.ok) throw await resumeError(response);
   const result: { versions: ResumeVersion[] } = await response.json();
   return result.versions;
 }
 
 export async function downloadResumeVersion(version: ResumeVersion, format: 'pdf' | 'docx'): Promise<void> {
-  const response = await fetch(`${RESUME_BASE}/versions/${encodeURIComponent(version.id)}/export?format=${format}`, { headers: authHeaders() });
+  const response = await fetch(`${getResumeBase()}/versions/${encodeURIComponent(version.id)}/export?format=${format}`, { headers: authHeaders() });
   if (!response.ok) throw await resumeError(response);
   const url = URL.createObjectURL(await response.blob());
   const anchor = document.createElement('a');
@@ -422,7 +423,7 @@ export async function updateApplicationEvidence(appId: string, input: {
   confirmationText?: string;
   confirmationNotes?: string;
 }): Promise<unknown> {
-  const response = await fetch(`${RESUME_BASE}/applications/${encodeURIComponent(appId)}/evidence`, {
+  const response = await fetch(`${getResumeBase()}/applications/${encodeURIComponent(appId)}/evidence`, {
     method: 'PATCH', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
   if (!response.ok) throw await resumeError(response);
@@ -431,7 +432,7 @@ export async function updateApplicationEvidence(appId: string, input: {
 }
 
 export async function linkApplicationResume(appId: string, versionId: string): Promise<unknown> {
-  const response = await fetch(`${RESUME_BASE}/applications/${encodeURIComponent(appId)}/resume`, {
+  const response = await fetch(`${getResumeBase()}/applications/${encodeURIComponent(appId)}/resume`, {
     method: 'PATCH', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ versionId }),
   });
@@ -441,7 +442,7 @@ export async function linkApplicationResume(appId: string, versionId: string): P
 }
 
 export async function prepareResume(jobId: string, signal?: AbortSignal): Promise<ResumePreparation> {
-  const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000'}/api/v1/resumes/prepare`, {
+  const response = await fetch(`${getResumeBase()}/prepare`, {
     method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ jobId }), signal,
   });

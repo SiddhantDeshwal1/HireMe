@@ -142,10 +142,10 @@ def test_alert_destinations_settings_sync_and_validation():
     res = client.get("/api/v1/user/alert-destinations", headers=headers)
     assert res.status_code == 200
     body = res.json()
-    assert body["settings"]["email"] == "initial@example.com"
-    assert body["settings"]["telegramChatId"] == ""
+    assert body["settings"] == {"email": "initial@example.com"}
+    assert "telegramConfigured" not in body["providerStatus"]
 
-    # Reject invalid email / telegram chat id
+    # Reject invalid email
     bad_email = client.post(
         "/api/v1/user/alert-destinations/sync-settings",
         headers=headers,
@@ -153,23 +153,15 @@ def test_alert_destinations_settings_sync_and_validation():
     )
     assert bad_email.status_code == 400
 
-    bad_tg = client.put(
-        "/api/v1/user/alert-destinations/contact",
-        headers=headers,
-        json={"telegramChatId": "@not_numeric"},
-    )
-    assert bad_tg.status_code == 400
-
-    # Save valid email + telegramChatId
+    # Save valid email
     sync_res = client.post(
         "/api/v1/user/alert-destinations/sync-settings",
         headers=headers,
-        json={"email": "updated@example.com", "telegramChatId": "987654321"},
+        json={"email": "updated@example.com"},
     )
     assert sync_res.status_code == 200
     assert sync_res.json()["settings"] == {
         "email": "updated@example.com",
-        "telegramChatId": "987654321",
     }
 
     # GET reflects updated settings
@@ -177,7 +169,6 @@ def test_alert_destinations_settings_sync_and_validation():
     assert res2.status_code == 200
     assert res2.json()["settings"] == {
         "email": "updated@example.com",
-        "telegramChatId": "987654321",
     }
 
 

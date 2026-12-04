@@ -12,7 +12,7 @@ import {
   Loader2,
   RotateCcw,
   Send,
-  Sparkles,
+  SlidersHorizontal,
   Target,
   UploadCloud,
   User,
@@ -196,8 +196,8 @@ function AuditBreakdown({ audit }: { audit: ResumeAnalyzerStructuredAudit }) {
       {corrections.length > 0 && (
         <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
           <div className="flex items-center gap-1.5 font-semibold text-foreground">
-            <Sparkles className="size-3.5 shrink-0 text-primary" />
-            <span>Concrete Corrections</span>
+            <CheckCircle2 strokeWidth={1.5} className="size-4 shrink-0 text-primary" />
+            <span>Concrete corrections</span>
           </div>
           <ul className="space-y-2">
             {corrections.map((corr, idx) => {
@@ -442,18 +442,18 @@ export function ResumeAnalyzerChat({
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/30 px-5 py-4">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
-            <Sparkles className="size-5" aria-hidden="true" />
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
+            <FileText strokeWidth={1.5} className="size-5" aria-hidden="true" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold tracking-tight text-foreground">ResumeLens AI</h2>
-              <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                Guided Audit
+              <h2 className="text-base font-medium text-foreground">ResumeLens AI</h2>
+              <span className="rounded bg-secondary px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                Guided audit
               </span>
             </div>
             <p className="text-xs text-muted-foreground">
-              Interactive Resume Auditor &amp; Gap Analyzer
+              Interactive resume auditor and gap analyzer
             </p>
           </div>
         </div>
@@ -808,7 +808,7 @@ export function ResumeAnalyzerChat({
                   ← Switch resume
                 </button>
                 <Button type="submit" size="sm" disabled={sending || !roleDraft.trim()} className="min-h-10 gap-1.5 text-xs">
-                  <Sparkles className="size-3.5" />
+                  <SlidersHorizontal strokeWidth={1.5} className="size-3.5" />
                   Analyze resume
                 </Button>
               </div>

@@ -14,7 +14,7 @@ import { CompanyLogo } from '@/components/ui/CompanyLogo';
 import { JobListCard } from '@/components/explore/JobListCard';
 import { JobDetailPanel } from '@/components/explore/JobDetailPanel';
 import { useListScroll } from '@/components/explore/useListScroll';
-import { linkApplicationResume, listResumeVersions, updateApplicationEvidence, type ResumeVersion } from '@/lib/resumes';
+import { fetchResumeLibrary, linkApplicationResume, listResumeVersions, updateApplicationEvidence, type LibraryResume, type ResumeVersion } from '@/lib/resumes';
 
 type CareerTab = 'applications' | 'saved';
 
@@ -76,6 +76,7 @@ function ApplicationList({
   const [confirmationNotes, setConfirmationNotes] = useState('');
   const [savingEvidence, setSavingEvidence] = useState(false);
   const [availableVersions, setAvailableVersions] = useState<ResumeVersion[]>([]);
+  const [libraryResumes, setLibraryResumes] = useState<LibraryResume[]>([]);
   const [selectedVersionId, setSelectedVersionId] = useState('');
   const [savingVersion, setSavingVersion] = useState(false);
 
@@ -86,9 +87,16 @@ function ApplicationList({
     setConfirmationNotes(app.confirmation_notes ?? '');
     setSelectedVersionId(app.resume_version_id === 'default' ? '' : (app.resume_version_id ?? ''));
     setAvailableVersions([]);
-    void listResumeVersions(app.job_id)
-      .then(setAvailableVersions)
-      .catch(() => toast.error('Could not load resume versions for this job.'));
+    setLibraryResumes([]);
+    void Promise.all([
+      listResumeVersions(app.job_id).catch(() => []),
+      fetchResumeLibrary().catch(() => []),
+    ])
+      .then(([versions, lib]) => {
+        setAvailableVersions(versions);
+        setLibraryResumes(lib);
+      })
+      .catch(() => toast.error('Could not load resumes for this job.'));
   }
 
   async function saveLinkedVersion() {
@@ -275,9 +283,9 @@ function ApplicationList({
 
       {isLoading ? (
         <div role="status" className="space-y-3 py-6">
-          <span className="sr-only">Loading applications…</span>
+          <span className="sr-only">Loading applications</span>
           {[1, 2, 3].map((index) => (
-            <div key={index} className="h-20 animate-pulse rounded-lg border border-border bg-secondary" />
+            <div key={index} className="h-20 rounded-lg border border-border bg-secondary/70" />
           ))}
         </div>
       ) : error ? (
@@ -491,12 +499,25 @@ function ApplicationList({
                   onChange={(event) => setSelectedVersionId(event.target.value)}
                   className="min-h-10 w-full rounded-md border border-input bg-background px-3"
                 >
-                  <option value="">No saved version linked</option>
-                  {availableVersions.map((version) => (
-                    <option key={version.id} value={version.id}>
-                      {version.template} · {new Date(version.createdAt).toLocaleDateString()} · {version.id.slice(-8)}
-                    </option>
-                  ))}
+                  <option value="">No resume linked</option>
+                  {availableVersions.length > 0 && (
+                    <optgroup label="Tailored Versions for This Role">
+                      {availableVersions.map((version) => (
+                        <option key={version.id} value={version.id}>
+                          {version.template} · {new Date(version.createdAt).toLocaleDateString()} · {version.id.slice(-8)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {libraryResumes.length > 0 && (
+                    <optgroup label="Saved Library Resumes">
+                      {libraryResumes.map((resume) => (
+                        <option key={resume.id} value={resume.id}>
+                          {resume.fileName}{resume.isPrimary ? ' (Primary)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
                 <Button variant="outline" size="sm" disabled={savingVersion} onClick={() => void saveLinkedVersion()}>
                   {savingVersion ? 'Saving…' : 'Save resume link'}
@@ -789,9 +810,9 @@ function MyCareerContent() {
     <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <div className="flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">My Career</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Manage your submitted applications and saved jobs in one place.
+          <h1 className="text-2xl font-medium tracking-[-0.015em] sm:text-3xl">My Career</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Submitted applications and saved roles in one place
           </p>
         </div>
 
