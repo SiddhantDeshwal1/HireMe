@@ -25,7 +25,6 @@ import {
   Volume2,
   Lock,
   AlertCircle,
-  Sparkles,
   ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -62,7 +61,7 @@ import type {
   AudioRetentionPolicy,
   TranscriptRetentionPolicy,
 } from '@/types/interview';
-import { listResumeVersions, type ResumeVersion } from '@/lib/resumes';
+import { fetchResumeLibrary, listResumeVersions } from '@/lib/resumes';
 import { fetchJobs, fetchJobById, fetchJobApplications } from '@/lib/api';
 import { usePreferences } from '@/context/PreferencesContext';
 import type { JobApplication, JobFilters, JobPosting } from '@/types/job';
@@ -87,6 +86,13 @@ function formatJobLocation(location?: JobPosting['location']): string {
   );
 }
 
+interface InterviewResumeOption {
+  id: string;
+  label: string;
+  subtitle: string;
+  reviewedText: string;
+}
+
 function InterviewSetupContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -104,8 +110,8 @@ function InterviewSetupContent() {
   const [customRoleTitle, setCustomRoleTitle] = useState('');
   const [customCompanyName, setCustomCompanyName] = useState('');
 
-  // Resume versions state
-  const [resumeVersions, setResumeVersions] = useState<ResumeVersion[]>([]);
+  // Resume options state (tailored versions + uploaded library resumes)
+  const [resumeOptions, setResumeOptions] = useState<InterviewResumeOption[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState<string>('none');
   const [preferredResumeId, setPreferredResumeId] = useState<string | null>(null);
   const [loadingResumes, setLoadingResumes] = useState(true);
@@ -231,41 +237,47 @@ function InterviewSetupContent() {
     };
   }, [urlJobId, urlApplicationId, currentUser?.username, preferences]);
 
-  // Load resume versions whenever selected job changes
+  // Load tailored resume versions and uploaded library resumes whenever selected job changes
   useEffect(() => {
     let alive = true;
-    listResumeVersions(selectedJob?.id)
-      .then(async (versions) => {
+    Promise.all([
+      listResumeVersions(selectedJob?.id).catch(() => []),
+      selectedJob?.id ? listResumeVersions().catch(() => []) : Promise.resolve([]),
+      fetchResumeLibrary().catch(() => []),
+    ])
+      .then(([jobVersions, allVersions, libraryResumes]) => {
         if (!alive) return;
-        const resolved =
-          versions.length > 0 || !selectedJob?.id
-            ? versions
-            : await listResumeVersions().catch(() => []);
-        if (!alive) return;
-        setResumeVersions(resolved);
-        if (preferredResumeId && resolved.some((v) => v.id === preferredResumeId)) {
+        const versions = jobVersions.length > 0 ? jobVersions : allVersions;
+        const combined: InterviewResumeOption[] = [
+          ...versions.map((v) => ({
+            id: v.id,
+            label: v.jobTitle || 'Tailored Resume Version',
+            subtitle: `Tailored (${v.template}) · Saved ${new Date(v.createdAt).toLocaleDateString()}`,
+            reviewedText: v.reviewedText,
+          })),
+          ...libraryResumes.map((r) => ({
+            id: r.id,
+            label: r.fileName || 'Saved Resume',
+            subtitle: `${r.isPrimary ? 'Primary resume' : 'Saved resume'} · ${r.extractedSkills.length} skills`,
+            reviewedText: r.resumeText,
+          })),
+        ];
+        setResumeOptions(combined);
+
+        if (preferredResumeId && combined.some((item) => item.id === preferredResumeId)) {
           setSelectedResumeId(preferredResumeId);
+        } else if (versions.length > 0) {
+          setSelectedResumeId(versions[0].id);
+        } else if (libraryResumes.length > 0) {
+          const primary = libraryResumes.find((r) => r.isPrimary) ?? libraryResumes[0];
+          setSelectedResumeId(primary.id);
         } else {
-          setSelectedResumeId(resolved.length > 0 ? resolved[0].id : 'none');
+          setSelectedResumeId('none');
         }
         setLoadingResumes(false);
       })
       .catch(() => {
-        if (!alive) return;
-        listResumeVersions()
-          .then((allVersions) => {
-            if (!alive) return;
-            setResumeVersions(allVersions);
-            if (preferredResumeId && allVersions.some((v) => v.id === preferredResumeId)) {
-              setSelectedResumeId(preferredResumeId);
-            } else {
-              setSelectedResumeId(allVersions.length > 0 ? allVersions[0].id : 'none');
-            }
-            setLoadingResumes(false);
-          })
-          .catch(() => {
-            if (alive) setLoadingResumes(false);
-          });
+        if (alive) setLoadingResumes(false);
       });
     return () => {
       alive = false;
@@ -273,8 +285,8 @@ function InterviewSetupContent() {
   }, [selectedJob?.id, preferredResumeId]);
 
   const selectedResume = useMemo(() => {
-    return resumeVersions.find((v) => v.id === selectedResumeId);
-  }, [resumeVersions, selectedResumeId]);
+    return resumeOptions.find((v) => v.id === selectedResumeId);
+  }, [resumeOptions, selectedResumeId]);
 
   const filteredJobs = useMemo(() => {
     if (!jobSearchQuery.trim()) return availableJobs.slice(0, 6);
@@ -362,15 +374,24 @@ function InterviewSetupContent() {
     ? discoveredLeetCodeLinks
     : [];
 
-  const canSubmit = Boolean(
-    effectiveJob &&
-      effectiveJob.title.trim() &&
-      effectiveJob.company.trim() &&
-      agreedTerms &&
-      acknowledgedSimulation &&
-      (inputMode === 'text' || micConsent) &&
-      !submitting
-  );
+  const missingRequirements = useMemo(() => {
+    const missing: string[] = [];
+    if (!effectiveJob || !effectiveJob.title.trim() || !effectiveJob.company.trim()) {
+      missing.push('select or enter a target role in Step 1');
+    }
+    if (inputMode !== 'text' && !micConsent) {
+      missing.push('enable microphone consent in Step 5');
+    }
+    if (!agreedTerms) {
+      missing.push('accept Interview Practice Terms in Step 5');
+    }
+    if (!acknowledgedSimulation) {
+      missing.push('acknowledge Simulation Disclaimer in Step 5');
+    }
+    return missing;
+  }, [effectiveJob, inputMode, micConsent, agreedTerms, acknowledgedSimulation]);
+
+  const canSubmit = missingRequirements.length === 0 && !submitting;
 
   async function handleStartInterview(e: React.FormEvent) {
     e.preventDefault();
@@ -555,7 +576,7 @@ function InterviewSetupContent() {
                               company: job.company.name,
                             })
                           }
-                          className={`flex items-start justify-between rounded-lg border p-3 text-left transition-all ${
+                          className={`flex items-start justify-between rounded-lg border p-3 text-left transition-colors ${
                             isSelected
                               ? 'border-primary bg-primary/5 ring-1 ring-primary'
                               : 'border-border bg-card hover:border-primary/40'
@@ -665,51 +686,50 @@ function InterviewSetupContent() {
               <div>
                 <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
                   <FileText className="size-4 text-primary" aria-hidden="true" />
-                  2. Tailored Resume Version
+                  2. Resume &amp; Candidate Context
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  The AI interviewer references your reviewed resume facts to challenge claims and personalize behavioral prompts.
+                  The AI interviewer references your uploaded or tailored resume facts to challenge claims and personalize behavioral prompts.
                 </p>
               </div>
               <span className="text-xs text-muted-foreground">
-                Saved resume versions
+                Saved resumes &amp; tailored versions
               </span>
             </div>
 
             {loadingResumes ? (
-              <p className="text-xs text-muted-foreground">Loading resume versions...</p>
-            ) : resumeVersions.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Loading your resumes...</p>
+            ) : resumeOptions.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground flex items-center justify-between gap-3">
                 <span>
-                  No saved resume versions found for this role. You can proceed using your general profile.
+                  No saved resumes found yet. Upload one in Resume Studio or proceed using your general profile.
                 </span>
                 <Link
                   href="/resumes"
                   className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'text-xs shrink-0')}
                 >
-                  Create Resume
+                  Upload Resume
                 </Link>
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-2">
-                  {resumeVersions.map((version) => {
-                    const isSelected = selectedResumeId === version.id;
-                    const dateStr = new Date(version.createdAt).toLocaleDateString();
+                  {resumeOptions.map((option) => {
+                    const isSelected = selectedResumeId === option.id;
                     return (
                       <button
-                        key={version.id}
+                        key={option.id}
                         type="button"
-                        onClick={() => setSelectedResumeId(version.id)}
-                        className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-medium transition-all text-left ${
+                        onClick={() => setSelectedResumeId(option.id)}
+                        className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-medium transition-colors text-left ${
                           isSelected
                             ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary'
                             : 'border-border bg-card text-foreground hover:border-primary/40'
                         }`}
                       >
-                        <div className="font-semibold">{version.jobTitle || 'Resume Version'}</div>
+                        <div className="font-semibold">{option.label}</div>
                         <div className="text-xs text-muted-foreground mt-0.5">
-                          Template: {version.template} • Saved {dateStr}
+                          {option.subtitle}
                         </div>
                       </button>
                     );
@@ -717,7 +737,7 @@ function InterviewSetupContent() {
                   <button
                     type="button"
                     onClick={() => setSelectedResumeId('none')}
-                    className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
+                    className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
                       selectedResumeId === 'none'
                         ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary'
                         : 'border-border bg-card text-foreground hover:border-primary/40'
@@ -783,7 +803,7 @@ function InterviewSetupContent() {
                     key={key}
                     type="button"
                     onClick={() => setInterviewType(key as InterviewType)}
-                    className={`flex flex-col justify-between rounded-xl border p-4 text-left transition-all ${
+                    className={`flex flex-col justify-between rounded-xl border p-4 text-left transition-colors ${
                       isSelected
                         ? 'border-primary bg-primary/5 ring-1 ring-primary shadow-xs'
                         : 'border-border bg-card hover:border-primary/40'
@@ -830,7 +850,7 @@ function InterviewSetupContent() {
                     key={dur}
                     type="button"
                     onClick={() => setDuration(dur)}
-                    className={`rounded-lg border py-2.5 text-xs font-semibold transition-all ${
+                    className={`rounded-lg border py-2.5 text-xs font-semibold transition-colors ${
                       duration === dur
                         ? 'border-primary bg-primary text-primary-foreground shadow-xs'
                         : 'border-border bg-card text-foreground hover:bg-secondary'
@@ -856,7 +876,7 @@ function InterviewSetupContent() {
                       key={key}
                       type="button"
                       onClick={() => setDifficulty(key as InterviewDifficulty)}
-                      className={`rounded-lg border p-3 text-left transition-all ${
+                      className={`rounded-lg border p-3 text-left transition-colors ${
                         isSelected
                           ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary'
                           : 'border-border bg-card text-foreground hover:border-primary/40'
@@ -882,7 +902,7 @@ function InterviewSetupContent() {
                 <button
                   type="button"
                   onClick={() => handleSelectInputMode('text')}
-                  className={`flex items-start justify-between rounded-lg border p-3.5 text-left transition-all ${
+                  className={`flex items-start justify-between rounded-lg border p-3.5 text-left transition-colors ${
                     inputMode === 'text'
                       ? 'border-primary bg-primary/10 ring-1 ring-primary'
                       : 'border-border bg-card hover:border-primary/40'
@@ -903,7 +923,7 @@ function InterviewSetupContent() {
                 <button
                   type="button"
                   onClick={() => handleSelectInputMode('voice')}
-                  className={`flex items-start justify-between rounded-lg border p-3.5 text-left transition-all ${
+                  className={`flex items-start justify-between rounded-lg border p-3.5 text-left transition-colors ${
                     inputMode === 'voice'
                       ? 'border-primary bg-primary/10 ring-1 ring-primary'
                       : 'border-border bg-card hover:border-primary/40'
@@ -924,14 +944,14 @@ function InterviewSetupContent() {
                 <button
                   type="button"
                   onClick={() => handleSelectInputMode('mixed')}
-                  className={`flex items-start justify-between rounded-lg border p-3.5 text-left transition-all ${
+                  className={`flex items-start justify-between rounded-lg border p-3.5 text-left transition-colors ${
                     inputMode === 'mixed'
                       ? 'border-primary bg-primary/10 ring-1 ring-primary'
                       : 'border-border bg-card hover:border-primary/40'
                   }`}
                 >
                   <div className="flex items-start gap-2.5">
-                    <Sparkles className="size-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                    <Sliders strokeWidth={1.5} className="size-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
                       <div className="text-xs font-semibold text-foreground">Mixed (Voice + Text)</div>
                       <div className="text-xs text-muted-foreground mt-0.5">
@@ -996,7 +1016,7 @@ function InterviewSetupContent() {
                         key={speed}
                         type="button"
                         onClick={() => setPlaybackSpeed(speed)}
-                        className={`min-h-10 sm:min-h-0 rounded-lg border py-1.5 text-xs font-semibold transition-all ${
+                        className={`min-h-10 sm:min-h-0 rounded-lg border py-1.5 text-xs font-semibold transition-colors ${
                           playbackSpeed === speed
                             ? 'border-primary bg-primary text-primary-foreground shadow-xs'
                             : 'border-border bg-card text-foreground hover:bg-secondary'
@@ -1062,7 +1082,7 @@ function InterviewSetupContent() {
                       key={key}
                       type="button"
                       onClick={() => setProgrammingLanguage(key as ProgrammingLanguage)}
-                      className={`rounded-lg border py-2 text-xs font-semibold transition-all ${
+                      className={`rounded-lg border py-2 text-xs font-semibold transition-colors ${
                         isSelected
                           ? 'border-primary bg-primary text-primary-foreground shadow-xs'
                           : 'border-border bg-card text-foreground hover:bg-secondary'
@@ -1104,7 +1124,7 @@ function InterviewSetupContent() {
                     key={key}
                     type="button"
                     onClick={() => setInterviewerTone(key as InterviewerTone)}
-                    className={`rounded-lg border p-3.5 text-left transition-all ${
+                    className={`rounded-lg border p-3.5 text-left transition-colors ${
                       isSelected
                         ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary'
                         : 'border-border bg-card text-foreground hover:border-primary/40'
@@ -1265,13 +1285,15 @@ function InterviewSetupContent() {
           {/* Action Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 shadow-sm">
             <div className="text-xs text-muted-foreground">
-              {effectiveJob ? (
-                <span>
+              {missingRequirements.length === 0 && effectiveJob ? (
+                <span className="text-foreground">
                   Ready to launch: <strong>{effectiveJob.title}</strong> at{' '}
                   <strong>{effectiveJob.company}</strong> ({duration} min {INTERVIEW_TYPES[interviewType].label})
                 </span>
               ) : (
-                <span>Please select or specify a target role above</span>
+                <span>
+                  To start interview: <strong className="text-foreground font-medium">{missingRequirements.join('; ')}</strong>
+                </span>
               )}
             </div>
             <div className="flex items-center gap-3 w-full sm:w-auto">
@@ -1284,6 +1306,7 @@ function InterviewSetupContent() {
               <Button
                 type="submit"
                 disabled={!canSubmit}
+                title={missingRequirements.length > 0 ? `Complete required steps: ${missingRequirements.join(', ')}` : undefined}
                 className="w-full sm:w-auto gap-2 font-semibold shadow-sm"
               >
                 {submitting ? (

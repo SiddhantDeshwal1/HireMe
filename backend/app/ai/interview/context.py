@@ -391,7 +391,7 @@ def build_interview_context(
     raw_facts = career_profile.get("facts") or []
     confirmed_facts, _ = sanitize_facts_for_interview(raw_facts)
 
-    # 3. Fetch Resume Version or Profile Resume Text
+    # 3. Fetch Resume Version, Library Resume, or Profile Resume Text
     resume_text = ""
     resume_skills: list[str] = []
 
@@ -402,6 +402,15 @@ def build_interview_context(
                 resume_text = rv.get("reviewed_text") or rv.get("reviewedText") or ""
         except Exception as exc:
             log.warning("Failed to fetch resume_version %s: %s", resume_version_id, exc)
+
+    if not resume_text and resume_version_id and resume_version_id not in ("default", "profile"):
+        try:
+            saved_resume = database.get_user_resume(username, resume_version_id)
+            if saved_resume:
+                resume_text = saved_resume.get("resumeText") or ""
+                resume_skills = [str(s) for s in (saved_resume.get("resumeSkills") or [])]
+        except Exception as exc:
+            log.warning("Failed to fetch user_resume %s: %s", resume_version_id, exc)
 
     if not resume_text:
         # Fallback to user profile resume text
@@ -418,6 +427,19 @@ def build_interview_context(
                         pass
         except Exception as exc:
             log.warning("Failed to fetch user profile resume text for %s: %s", username, exc)
+
+    if not resume_text:
+        try:
+            saved_resumes = database.list_user_resumes(username)
+            primary_resume = next((r for r in saved_resumes if r.get("isPrimary")), None) or (
+                saved_resumes[0] if saved_resumes else None
+            )
+            if primary_resume:
+                resume_text = primary_resume.get("resumeText") or ""
+                if not resume_skills:
+                    resume_skills = [str(s) for s in (primary_resume.get("resumeSkills") or [])]
+        except Exception as exc:
+            log.warning("Failed to fetch fallback library resume for %s: %s", username, exc)
 
     sanitized_resume_excerpt = scrub_pii_and_eeo(resume_text)[:max_resume_chars]
 

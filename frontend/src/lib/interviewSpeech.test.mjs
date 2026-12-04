@@ -30,7 +30,7 @@ registerHooks({
 });
 
 const { clearAccessToken } = await import('./auth.ts');
-const { fetchSpeechToken, InterviewApiError } = await import('./interviewApi.ts');
+const { BACKEND_URL, fetchSpeechToken, InterviewApiError } = await import('./interviewApi.ts');
 const {
   InterviewSpeechClient,
   buildWebSocketUrl,
@@ -275,8 +275,121 @@ test('connectWithSpeechToken falls back cleanly without using login JWT when POS
   assert.match(fallbacks[0]?.message ?? '', /mic_consent/i);
 });
 
+test('fetchSpeechToken resolves relative /api/... ws_url and asr_ws_url against BACKEND_URL', async () => {
+  globalThis.fetch = async () =>
+    jsonResponse({
+      token: 'spt_relative_ws_token',
+      ws_url: '/api/v1/interviews/sess-rel/speech/ws',
+      asr_ws_url: '/api/v1/interviews/sess-rel/live',
+      tts_supported: true,
+      expires_in_seconds: 60,
+      mode: 'voice',
+    });
+
+  const expectedWsOrigin = BACKEND_URL.replace(/^http/i, 'ws').replace(/\/+$/, '');
+  const resp = await fetchSpeechToken('sess-rel', 'voice');
+
+  assert.equal(resp.ws_url, `${expectedWsOrigin}/api/v1/interviews/sess-rel/speech/ws`);
+  assert.equal(resp.asr_ws_url, `${expectedWsOrigin}/api/v1/interviews/sess-rel/live`);
+  assert.equal(
+    buildWebSocketUrl('sess-rel', resp.token, resp.ws_url),
+    `${expectedWsOrigin}/api/v1/interviews/sess-rel/speech/ws?token=spt_relative_ws_token`
+  );
+});
+
 test('startMicCapture returns false when micConsent is explicitly false', async () => {
   const client = new InterviewSpeechClient();
   const started = await client.startMicCapture({ micConsent: false });
   assert.equal(started, false);
+});
+
+test('startMicCapture optionally runs browser SpeechRecognition and forwards transcript.partial/final over WS', async () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let triggerResult = null;
+  let stopped = false;
+
+  class MockSpeechRecognition {
+    constructor() {
+      this.continuous = false;
+      this.interimResults = false;
+      this.lang = '';
+      this.onresult = null;
+      this.onerror = null;
+      this.onend = null;
+    }
+    start() {
+      triggerResult = (evt) => this.onresult?.(evt);
+    }
+    stop() {
+      stopped = true;
+    }
+  }
+
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      location: { origin: 'http://localhost:3000' },
+      SpeechRecognition: MockSpeechRecognition,
+    },
+  });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => ({
+          getTracks: () => [{ stop: () => {} }],
+        }),
+      },
+    },
+  });
+
+  try {
+    const client = new InterviewSpeechClient();
+    const connected = await client.connect('sess-sr', {
+      token: 'spt_sr_token',
+      ws_url: 'ws://localhost:8000/api/v1/interviews/sess-sr/speech/ws',
+    });
+    assert.equal(connected, true);
+
+    const started = await client.startMicCapture({ micConsent: true });
+    assert.equal(started, true);
+    assert.ok(triggerResult);
+
+    triggerResult({
+      resultIndex: 0,
+      results: {
+        length: 1,
+        0: { isFinal: false, length: 1, 0: { transcript: 'hello world', confidence: 0.8 } },
+      },
+    });
+    triggerResult({
+      resultIndex: 0,
+      results: {
+        length: 1,
+        0: { isFinal: true, length: 1, 0: { transcript: 'hello world final', confidence: 0.92 } },
+      },
+    });
+
+    const sentFrames = constructedSockets[0].sent
+      .filter((item) => typeof item === 'string')
+      .map((item) => JSON.parse(item));
+
+    assert.ok(sentFrames.some((f) => f.type === 'transcript.partial' && f.text === 'hello world'));
+    assert.ok(
+      sentFrames.some(
+        (f) => f.type === 'transcript.final' && f.text === 'hello world final' && f.confidence === 0.92
+      )
+    );
+
+    await client.stopMicCapture();
+    assert.equal(stopped, true);
+    await client.disconnect();
+  } finally {
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { location: { origin: 'http://localhost:3000' } },
+    });
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    else delete globalThis.navigator;
+  }
 });

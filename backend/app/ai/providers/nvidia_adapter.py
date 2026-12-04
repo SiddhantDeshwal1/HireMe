@@ -30,6 +30,7 @@ import logging
 import os
 import random
 import re
+import sqlite3
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -71,7 +72,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 LOCKED_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
-LOCKED_REASONING_EFFORT = "medium"
+LOCKED_REASONING_EFFORT = os.getenv("NVIDIA_REASONING_EFFORT", "low").strip() or "low"
 DEFAULT_INTERVIEW_MODEL = LOCKED_NVIDIA_MODEL
 DEFAULT_EVALUATION_MODEL = LOCKED_NVIDIA_MODEL
 DEFAULT_SESSION_TOKEN_BUDGET = 120000
@@ -103,6 +104,11 @@ def _get_base_url() -> str:
     if not raw:
         raw = os.getenv("NVIDIA_BASE_URL", DEFAULT_NVIDIA_BASE_URL).strip()
     return raw.rstrip("/") or DEFAULT_NVIDIA_BASE_URL
+
+
+def _get_reasoning_effort() -> str:
+    """Return configured NVIDIA reasoning effort, defaulting to 'low' for fast interactive latency."""
+    return os.getenv("NVIDIA_REASONING_EFFORT", "low").strip() or "low"
 
 
 def _get_interview_model() -> str:
@@ -148,7 +154,7 @@ MODEL_CAPABILITIES: dict[str, ModelCapabilities] = {
         supports_json_schema=False,
         context_window=131072,
         maximum_output_tokens=4096,
-        request_timeout=90.0,
+        request_timeout=25.0,
     ),
 }
 
@@ -159,7 +165,7 @@ DEFAULT_CONSERVATIVE_CAPABILITIES = ModelCapabilities(
     supports_json_schema=False,
     context_window=32768,
     maximum_output_tokens=2048,
-    request_timeout=45.0,
+    request_timeout=25.0,
 )
 
 
@@ -366,6 +372,8 @@ def log_interview_model_call(
                 ),
             )
             conn.commit()
+    except sqlite3.IntegrityError as exc:
+        log.debug("Skipping interview_model_call audit insert due to integrity constraint: %s", exc)
     except Exception as exc:
         log.warning("Could not persist interview_model_call audit record: %s", exc)
     return call_id
@@ -628,6 +636,7 @@ class NvidiaAdapter:
                 return fallback_factory()
             raise CircuitBreakerOpenError("NVIDIA NIM circuit breaker is OPEN due to repeated upstream failures.")
 
+        reasoning_effort = _get_reasoning_effort()
         # 3. Prepare Request Payload & Idempotency Key
         payload = {
             "model": LOCKED_NVIDIA_MODEL,
@@ -635,7 +644,7 @@ class NvidiaAdapter:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            "reasoning_effort": LOCKED_REASONING_EFFORT,
+            "reasoning_effort": reasoning_effort,
             "temperature": temperature,
             "max_tokens": effective_max_tokens,
         }
@@ -651,7 +660,7 @@ class NvidiaAdapter:
         client = await self._get_client()
 
         # 4. Retry Loop with Exponential Backoff
-        max_retries = 3
+        max_retries = 1
         backoff_base = 0.5
         attempt = 0
         last_error_code = None
@@ -744,7 +753,7 @@ class NvidiaAdapter:
                         "content": f"Schema requirement: {expected_schema_desc or 'Valid JSON'}\n\nMalformed text:\n{raw_completion[:3000]}",
                     },
                 ],
-                "reasoning_effort": LOCKED_REASONING_EFFORT,
+                "reasoning_effort": reasoning_effort,
                 "temperature": 0.0,
                 "max_tokens": effective_max_tokens,
             }

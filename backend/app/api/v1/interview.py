@@ -24,7 +24,7 @@ import re
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional
+from typing import Any, AsyncGenerator, Dict, Iterable, List, Literal, Optional
 
 from fastapi import (
     APIRouter,
@@ -1157,40 +1157,75 @@ def _build_report_from_session(
 
     for t in db_turns:
         tid = t["id"]
-        qid = t.get("question_id") or ""
-        resp_text = (t.get("candidate_transcript") or "").strip()
-        cand_code = t.get("candidate_code")
-        sub_run = latest_submission_by_turn.get(tid) or (
-            latest_submission_any if t.get("section_name") == "coding_or_case" else None
-        )
-        if not resp_text and not cand_code and not sub_run and tid not in existing_by_turn:
-            continue
-
-        q_meta = _find_question_in_session(live, db_questions, qid) or {}
-        q_text = q_meta.get("prompt_text") or q_meta.get("question_text") or t.get("displayed_text") or "Interview Question"
-        category = _category_for_section(t.get("section_name", ""), mode)
-        det_code = _code_run_dict_to_deterministic_result(sub_run)
-        combined_text = resp_text or (cand_code or "")
-
-        qe = _evaluator.evaluate_question_answer(
-            question_id=qid,
-            question_text=q_text,
-            candidate_response=combined_text,
-            category=category,  # type: ignore[arg-type]
-            transcript_confidence=t.get("transcript_confidence"),
-            user_flagged_transcript=bool(t.get("transcription_flagged_by_user", False)),
-            code_result=det_code,
-            hints_requested=len(t.get("hints_given") or []),
-            expected_key_points=q_meta.get("expected_answer_elements") or q_meta.get("expected_key_points"),
-        )
-        if tid not in existing_by_turn:
-            interview_db.save_evaluation(
-                session_id=session_id,
-                username=username,
-                eval_data=_eval_result_to_db_dict(tid, qe),
+        try:
+            qid = t.get("question_id") or ""
+            resp_text = (t.get("candidate_transcript") or "").strip()
+            cand_code = t.get("candidate_code")
+            sub_run = latest_submission_by_turn.get(tid) or (
+                latest_submission_any if t.get("section_name") == "coding_or_case" else None
             )
-            interview_db.update_turn(tid, session_id, username, {"evaluation_status": "evaluated"})
-        question_evals.append(qe)
+            if not resp_text and not cand_code and not sub_run and tid not in existing_by_turn:
+                continue
+
+            q_meta = _find_question_in_session(live, db_questions, qid) or {}
+            q_text = q_meta.get("prompt_text") or q_meta.get("question_text") or t.get("displayed_text") or "Interview Question"
+            category = _category_for_section(t.get("section_name", ""), mode)
+            det_code = _code_run_dict_to_deterministic_result(sub_run)
+            combined_text = resp_text or (cand_code or "")
+
+            existing_eval = existing_by_turn.get(tid)
+            submitted_at = str(t.get("submitted_at") or "")
+            sub_created_at = str(sub_run.get("created_at") or "") if sub_run else ""
+            eval_created_at = str(existing_eval.get("created_at") or "") if existing_eval else ""
+            updated_after_eval = bool(
+                existing_eval
+                and eval_created_at
+                and (
+                    (submitted_at and submitted_at > eval_created_at)
+                    or (sub_created_at and sub_created_at > eval_created_at)
+                )
+            )
+
+            qe: Optional[QuestionEvaluationResult] = None
+            if existing_eval is not None and not updated_after_eval:
+                try:
+                    qe = _db_eval_to_question_result(
+                        existing_eval,
+                        q_text,
+                        category,
+                        code_result=det_code,
+                        hints_requested=len(t.get("hints_given") or []),
+                        transcript_issue_flag=bool(t.get("transcription_flagged_by_user", False)),
+                    )
+                except Exception as reuse_exc:
+                    log.warning("Failed to reuse evaluation for turn %s in session %s; re-evaluating: %s", tid, session_id, reuse_exc)
+                    qe = None
+
+            if qe is None:
+                qe = _evaluator.evaluate_question_answer(
+                    question_id=qid,
+                    question_text=q_text,
+                    candidate_response=combined_text,
+                    category=category,  # type: ignore[arg-type]
+                    transcript_confidence=t.get("transcript_confidence"),
+                    user_flagged_transcript=bool(t.get("transcription_flagged_by_user", False)),
+                    code_result=det_code,
+                    hints_requested=len(t.get("hints_given") or []),
+                    expected_key_points=q_meta.get("expected_answer_elements") or q_meta.get("expected_key_points"),
+                )
+                try:
+                    interview_db.save_evaluation(
+                        session_id=session_id,
+                        username=username,
+                        eval_data=_eval_result_to_db_dict(tid, qe),
+                    )
+                    interview_db.update_turn(tid, session_id, username, {"evaluation_status": "evaluated"})
+                except Exception as persist_exc:
+                    log.warning("Could not persist evaluation for turn %s in session %s: %s", tid, session_id, persist_exc)
+
+            question_evals.append(qe)
+        except Exception as turn_exc:
+            log.warning("Skipping turn %s evaluation during report build for session %s: %s", tid, session_id, turn_exc)
 
     full_eval = _evaluator.evaluate_full_interview(session_id=session_id, question_evaluations=question_evals)
     report: ComprehensiveInterviewReport = _report_generator.generate_report(
@@ -1204,7 +1239,9 @@ def _build_report_from_session(
     seen_lc_urls = {str(lc.get("url") or "").strip().lower() for lc in leetcode_links if lc.get("url")}
     for q in db_questions:
         cat_id = q.get("catalog_problem_id")
-        if cat_id:
+        if not cat_id:
+            continue
+        try:
             prob = interview_db.get_catalog_problem(cat_id, include_hidden_tests=False)
             if prob and prob.get("source_links"):
                 for sl in prob["source_links"]:
@@ -1217,22 +1254,31 @@ def _build_report_from_session(
                         {
                             "title": prob.get("title", "Practice Problem"),
                             "url": sl_url,
-                            "difficulty": sl.get("difficulty", "Medium").title(),
+                            "difficulty": str(sl.get("difficulty") or "Medium").title(),
                             "topic": prob.get("topic", "Algorithms"),
                             "reason": sl.get("attribution_label", "Related verified practice problem"),
                             "surfaced_post_interview_only": True,
                         }
                     )
+        except Exception as cat_exc:
+            log.warning("Failed to enrich catalog LeetCode links for %s in session %s: %s", cat_id, session_id, cat_exc)
 
-    for sl_item in _collect_company_leetcode_links(session_id, username, live):
-        sl_url = str(sl_item.get("url") or "").strip()
-        if sl_url and sl_url.lower() in seen_lc_urls:
-            continue
-        if sl_url:
-            seen_lc_urls.add(sl_url.lower())
-        leetcode_links.append(sl_item)
+    try:
+        for sl_item in _collect_company_leetcode_links(session_id, username, live):
+            sl_url = str(sl_item.get("url") or "").strip()
+            if sl_url and sl_url.lower() in seen_lc_urls:
+                continue
+            if sl_url:
+                seen_lc_urls.add(sl_url.lower())
+            leetcode_links.append(sl_item)
+    except Exception as lc_exc:
+        log.warning("Failed to collect company LeetCode links for session %s: %s", session_id, lc_exc)
 
-    source_evidence = interview_db.get_source_evidence(session_id, username)
+    try:
+        source_evidence = interview_db.get_source_evidence(session_id, username)
+    except Exception as ev_exc:
+        log.warning("Failed to load source evidence for session %s: %s", session_id, ev_exc)
+        source_evidence = []
     source_summary = [report.company_pattern.model_dump()]
     for ev in source_evidence:
         source_summary.append(
@@ -1253,6 +1299,11 @@ def _build_report_from_session(
         elif isinstance(sec_info, (int, float)):
             section_scores_numeric[sec_name] = float(sec_info)
 
+    strongest_quotes = [e.quote for e in report.strongest_evidence]
+    if not strongest_quotes:
+        for qe in question_evals:
+            strongest_quotes.extend(qe.strongest_evidence)
+
     persisted_report = interview_db.save_report(
         session_id=session_id,
         username=username,
@@ -1260,7 +1311,7 @@ def _build_report_from_session(
             "readiness_band": report.overall_readiness_band,
             "overall_score": report.overall_score,
             "section_scores": section_scores_numeric,
-            "strongest_evidence": [e.quote for e in report.strongest_evidence],
+            "strongest_evidence": strongest_quotes[:5],
             "biggest_gaps": [f"{g.dimension_name}: {g.observed_gap}" for g in report.biggest_gaps],
             "question_feedback": [qc.model_dump() for qc in report.question_cards],
             "seven_day_plan": [p.model_dump() for p in report.practice_plan_7day],
@@ -1811,7 +1862,27 @@ async def end_interview_endpoint(
         interview_store.save_session(live)
 
     db_sess = _sync_session_to_db(live, username, ended=True)
-    persisted_report = _build_report_from_session(session_id, username, db_sess, live)
+    try:
+        persisted_report = _build_report_from_session(session_id, username, db_sess, live)
+    except Exception as rep_exc:
+        log.warning("Report synthesis degraded for session %s during /end: %s", session_id, rep_exc)
+        persisted_report = interview_db.save_report(
+            session_id=session_id,
+            username=username,
+            report_data={
+                "readiness_band": "Needs foundations",
+                "overall_score": 0.0,
+                "section_scores": {},
+                "strongest_evidence": [],
+                "biggest_gaps": [],
+                "question_feedback": [],
+                "seven_day_plan": [],
+                "resume_profile_suggestions": [],
+                "leetcode_practice_links": [],
+                "source_summary": [],
+                "limitations": ["Report generation encountered an unexpected error and degraded cleanly."],
+            },
+        )
 
     with interview_store.acquire_session_lock(session_id):
         live = _hydrate_store_session(db_sess, username)
@@ -2835,13 +2906,23 @@ def _db_eval_to_question_result(
     eval_row: Dict[str, Any],
     question_text: str,
     category: str,
+    *,
+    code_result: Optional[DeterministicCodeResult] = None,
+    hints_requested: int = 0,
+    transcript_issue_flag: bool = False,
 ) -> QuestionEvaluationResult:
     dims: Dict[str, DimensionScore] = {}
+    strengths = list(eval_row.get("strengths") or [])
+    attached_evidence = False
     for item in eval_row.get("rubric_scores") or []:
         dim_key = str(item.get("dimension", "overall"))
         is_ns = bool(item.get("not_scorable", False))
         score_val = None if is_ns else float(item.get("score", 0.0))
         anchor_int = int(round(score_val)) if score_val is not None else None
+        ev_quotes: List[str] = []
+        if not is_ns and score_val is not None and score_val >= 3.0 and strengths and not attached_evidence:
+            ev_quotes = strengths
+            attached_evidence = True
         dims[dim_key] = DimensionScore(
             dimension=dim_key,
             dimension_name=dim_key.replace("_", " ").title(),
@@ -2850,18 +2931,31 @@ def _db_eval_to_question_result(
             weight=float(item.get("weight", 1.0)),
             rubric_anchor=anchor_int,
             rubric_anchor_desc=RUBRIC_ANCHORS.get(anchor_int) if anchor_int is not None else None,
+            evidence_quotes=ev_quotes,
             feedback=str(item.get("feedback", "")),
         )
     w_score = float(eval_row.get("weighted_score", 0.0))
+    raw_conf = str(eval_row.get("evaluation_confidence") or "high").strip().lower()
+    conf_level: Literal["High", "Medium", "Low"] = (
+        "High" if raw_conf == "high" else ("Medium" if raw_conf == "medium" else "Low")
+    )
     return QuestionEvaluationResult(
         question_id=eval_row.get("question_id", ""),
         question_text=question_text,
         category=category,  # type: ignore[arg-type]
         dimension_scores=dims,
         weighted_score=w_score,
+        confidence_level=conf_level,
         readiness_band=get_readiness_band(w_score),
-        strongest_evidence=eval_row.get("strengths") or [],
-        biggest_gaps=eval_row.get("gaps") or [],
+        transcript_issue_flag=transcript_issue_flag,
+        unscored_dimensions=list(eval_row.get("not_scorable_dimensions") or []),
+        validation_pass_executed=bool(eval_row.get("second_pass_triggered", False)),
+        validation_reasons=list(eval_row.get("contradictions") or []),
+        validation_notes=eval_row.get("second_pass_reason"),
+        strongest_evidence=strengths,
+        biggest_gaps=list(eval_row.get("gaps") or []),
+        hints_requested=hints_requested,
+        code_result=code_result,
     )
 
 
@@ -3123,58 +3217,75 @@ async def _handle_speech_websocket(
     )
 
     async def _emit_tts(text: str, speed: float, turn_id: str, voice: Optional[str], is_replay: bool) -> None:
-        tts_res = await synthesize_tts_stream(
-            text=text,
-            speed=speed,
-            coordinator=coordinator,
-            voice=voice,
-        )
-        if tts_res.get("interrupted"):
+        try:
+            tts_res = await synthesize_tts_stream(
+                text=text,
+                speed=speed,
+                coordinator=coordinator,
+                voice=voice,
+            )
+            if tts_res.get("interrupted"):
+                await websocket.send_json(
+                    {
+                        "type": "tts.stop",
+                        "reason": "barge_in",
+                        "turn_id": turn_id or None,
+                    }
+                )
+                return
+            raw_audio = b"".join(tts_res.get("audio_chunks") or [])
+            audio_b64 = base64.b64encode(raw_audio).decode("ascii") if raw_audio else None
             await websocket.send_json(
                 {
-                    "type": "tts.stop",
-                    "reason": "barge_in",
+                    "type": "tts.audio",
+                    "text": tts_res["text"],
+                    "captions": tts_res["captions"],
+                    "speed": tts_res["speed"],
+                    "provider": tts_res["provider"],
+                    "fallback_text_only": tts_res["fallback_text_only"],
+                    "mime_type": tts_res.get("mime_type"),
+                    "audio_base64": audio_b64,
                     "turn_id": turn_id or None,
+                    "is_final": True,
+                    "is_replay": is_replay,
                 }
             )
+        except asyncio.CancelledError:
             return
-        raw_audio = b"".join(tts_res.get("audio_chunks") or [])
-        audio_b64 = base64.b64encode(raw_audio).decode("ascii") if raw_audio else None
-        await websocket.send_json(
-            {
-                "type": "tts.audio",
-                "text": tts_res["text"],
-                "captions": tts_res["captions"],
-                "speed": tts_res["speed"],
-                "provider": tts_res["provider"],
-                "fallback_text_only": tts_res["fallback_text_only"],
-                "mime_type": tts_res.get("mime_type"),
-                "audio_base64": audio_b64,
-                "turn_id": turn_id or None,
-                "is_final": True,
-                "is_replay": is_replay,
-            }
-        )
+        except (WebSocketDisconnect, RuntimeError):
+            return
+        except Exception as tts_exc:
+            log.debug("Speech WS TTS emission ended cleanly for session %s: %s", session_id, tts_exc)
 
     async def _require_ws_mic_consent() -> bool:
         nonlocal audio_byte_count
         if has_active_mic_consent(session_id, username):
             return True
         audio_byte_count = 0
-        await websocket.send_json(
-            {
-                "type": "error",
-                "code": "consent_revoked",
-                "message": "Microphone consent has been revoked.",
-                "recoverable": False,
-            }
-        )
-        await websocket.close(code=4403, reason="Microphone consent has been revoked.")
+        try:
+            await websocket.send_json(
+                {
+                    "type": "error",
+                    "code": "consent_revoked",
+                    "message": "Microphone consent has been revoked.",
+                    "recoverable": False,
+                }
+            )
+            await websocket.close(code=4403, reason="Microphone consent has been revoked.")
+        except Exception:
+            pass
         return False
 
     try:
         while True:
-            message = await websocket.receive()
+            try:
+                message = await asyncio.wait_for(websocket.receive(), timeout=25.0)
+            except asyncio.TimeoutError:
+                try:
+                    await websocket.send_json({"type": "ping", "timestamp": time.time()})
+                except Exception:
+                    break
+                continue
             if message.get("type") == "websocket.disconnect":
                 break
 
@@ -3217,6 +3328,9 @@ async def _handle_speech_websocket(
 
             if msg_type == "ping":
                 await websocket.send_json({"type": "pong", "timestamp": time.time()})
+
+            elif msg_type == "pong":
+                continue
 
             elif msg_type in ("audio.start", "mic.start"):
                 if not await _require_ws_mic_consent():
@@ -3404,11 +3518,12 @@ async def _handle_speech_websocket(
                         "recoverable": True,
                     }
                 )
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         if active_tts_task and not active_tts_task.done():
             active_tts_task.cancel()
+            await asyncio.gather(active_tts_task, return_exceptions=True)
 
 
 @router.websocket("/{session_id}/live")

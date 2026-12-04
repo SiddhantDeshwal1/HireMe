@@ -6,6 +6,7 @@
  */
 
 import { authHeaders, getAccessToken } from '@/lib/auth';
+import { resolveBackendUrl } from '@/lib/backendUrl';
 import type {
   AccessibilitySettings,
   AnalyticsReplaySummary,
@@ -76,8 +77,7 @@ import type {
   UIReadinessBand,
 } from '@/types/interview';
 
-export const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000';
+export const BACKEND_URL = resolveBackendUrl();
 export const API_BASE = `${BACKEND_URL}/api/v1`;
 export const INTERVIEW_BASE = `${API_BASE}/interviews`;
 
@@ -1750,11 +1750,24 @@ export async function fetchSpeechToken(
       502
     );
   }
-  const defaultWsUrl = `${BACKEND_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')}/api/v1/interviews/${encodeURIComponent(sessionId)}/live`;
+  const wsOrigin = BACKEND_URL.replace(/^http/i, 'ws').replace(/\/+$/, '');
+  const defaultWsUrl = `${wsOrigin}/api/v1/interviews/${encodeURIComponent(sessionId)}/live`;
+  const resolveBackendWsUrl = (rawUrl: string): string => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return defaultWsUrl;
+    if (trimmed.startsWith('/api/')) {
+      return `${wsOrigin}${trimmed}`;
+    }
+    return trimmed;
+  };
+  const wsUrl = resolveBackendWsUrl(asString(rec.ws_url, defaultWsUrl));
+  const asrWsUrl = resolveBackendWsUrl(
+    asString(rec.asr_ws_url, asString(rec.ws_url, defaultWsUrl))
+  );
   return {
     token,
-    ws_url: asString(rec.ws_url, defaultWsUrl),
-    asr_ws_url: asString(rec.asr_ws_url, asString(rec.ws_url, defaultWsUrl)),
+    ws_url: wsUrl,
+    asr_ws_url: asrWsUrl,
     tts_supported: asBoolean(rec.tts_supported, false),
     expires_in_seconds: asNumber(rec.expires_in_seconds, 900),
     mode: asString(rec.mode, mode ?? 'voice'),

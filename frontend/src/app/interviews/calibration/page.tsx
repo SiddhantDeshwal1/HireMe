@@ -292,7 +292,7 @@ export default function InterviewCalibrationPage() {
             {[1, 2, 3, 4, 5].map((n) => (
               <div
                 key={n}
-                className="h-28 animate-pulse rounded-xl border border-border bg-card/60"
+                className="h-28 rounded-xl border border-border bg-card/60"
               />
             ))}
           </div>

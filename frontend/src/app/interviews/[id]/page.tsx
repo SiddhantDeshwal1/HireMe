@@ -175,6 +175,7 @@ export default function InterviewLivePage() {
 
   // Evaluating state countdown / step animation
   const [evaluatingStep, setEvaluatingStep] = useState(1);
+  const [isEndingInterview, setIsEndingInterview] = useState(false);
 
   // Refs for WebSocket speech client, barge-in, recorded audio, and chat scrolling
   const turnsEndRef = useRef<HTMLDivElement>(null);
@@ -515,7 +516,7 @@ export default function InterviewLivePage() {
 
   // Total session countdown timer (ticks every second if not paused and active)
   useEffect(() => {
-    if (isPaused || isLoading || !session) return;
+    if (isPaused || isLoading || !session || isEndingInterview) return;
     if (
       session.state === 'evaluating' ||
       session.state === 'completed' ||
@@ -529,28 +530,38 @@ export default function InterviewLivePage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [isPaused, isLoading, session]);
+  }, [isPaused, isLoading, session, isEndingInterview]);
 
   // Evaluating progression redirect effect
   useEffect(() => {
-    if (!session || (session.state !== 'evaluating' && session.state !== 'completed')) return;
+    const isEvaluatingOrReady =
+      isEndingInterview ||
+      session?.state === 'evaluating' ||
+      session?.state === 'completed' ||
+      session?.state === 'report_ready';
+    if (!isEvaluatingOrReady) return;
 
+    const intervalMs = session?.state === 'report_ready' ? 250 : 1200;
     const stepTimer = setInterval(() => {
       setEvaluatingStep((prev) => (prev < 4 ? prev + 1 : 4));
-    }, 1200);
+    }, intervalMs);
 
     return () => clearInterval(stepTimer);
-  }, [session]);
+  }, [isEndingInterview, session?.state]);
 
   useEffect(() => {
-    if (!session || (session.state !== 'evaluating' && session.state !== 'completed')) return;
+    const isEvaluatingOrReady =
+      session?.state === 'evaluating' ||
+      session?.state === 'completed' ||
+      session?.state === 'report_ready';
+    if (!isEvaluatingOrReady) return;
     if (evaluatingStep < 4) return;
 
     const redirectTimer = setTimeout(() => {
       router.push(`/interviews/${encodeURIComponent(interviewId)}/report`);
     }, 300);
     return () => clearTimeout(redirectTimer);
-  }, [session, evaluatingStep, interviewId, router]);
+  }, [session?.state, evaluatingStep, interviewId, router]);
 
   // Close open modals on Escape key
   useEffect(() => {
@@ -916,13 +927,17 @@ export default function InterviewLivePage() {
   // Handle End Interview Early
   const handleConfirmEndEarly = async () => {
     setIsEndEarlyConfirmOpen(false);
+    setIsEndingInterview(true);
+    setEvaluatingStep(1);
     if (speechClientRef.current) {
       await speechClientRef.current.disconnect();
     }
     try {
       const updated = await endInterviewEarly(interviewId);
       setSession(updated);
+      setIsEndingInterview(false);
     } catch (err) {
+      setIsEndingInterview(false);
       toast.error(err instanceof Error ? err.message : 'Could not end the interview session.');
     }
   };
@@ -1125,6 +1140,7 @@ export default function InterviewLivePage() {
 
   // ================= STATE 2: EVALUATING / COMPLETED =================
   if (
+    isEndingInterview ||
     session.state === 'evaluating' ||
     session.state === 'completed' ||
     session.state === 'report_ready'
@@ -1219,10 +1235,21 @@ export default function InterviewLivePage() {
 
           <div className="pt-4">
             <Button
+              disabled={
+                isEndingInterview &&
+                session.state !== 'report_ready' &&
+                session.state !== 'completed'
+              }
               onClick={() => router.push(`/interviews/${encodeURIComponent(interviewId)}/report`)}
               className="gap-2 font-medium"
             >
-              <span>View Evaluation Report Now</span>
+              <span>
+                {isEndingInterview &&
+                session.state !== 'report_ready' &&
+                session.state !== 'completed'
+                  ? 'Finalizing Evaluation Report...'
+                  : 'View Evaluation Report Now'}
+              </span>
               <ArrowRight className="h-4 w-4" />
             </Button>
           </div>
@@ -1500,7 +1527,15 @@ export default function InterviewLivePage() {
           <div className="mx-auto max-w-4xl space-y-6">
             {/* Chronological Turns Stream */}
             <div className="space-y-4">
-              {session.turns.map((turn) => (
+              {session.turns
+                .filter(
+                  (turn) =>
+                    !(
+                      !turn.candidate_response?.trim() &&
+                      turn.turn_id === session.current_turn?.turn_id
+                    )
+                )
+                .map((turn) => (
                 <div key={turn.turn_id} className="space-y-3">
                   {/* Interviewer Turn Bubble */}
                   <div className="flex items-start gap-3">

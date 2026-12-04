@@ -12,7 +12,6 @@ import {
   Code2,
   ExternalLink,
   RotateCcw,
-  Sparkles,
   Printer,
   ChevronDown,
   ChevronUp,
@@ -554,7 +553,7 @@ function ReportContent() {
                   {/* Progress bar */}
                   <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
                     <div
-                      className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                      className={`h-full rounded-full transition-[width] duration-500 ${barColor}`}
                       style={{ width: `${percentage}%` }}
                     />
                   </div>
@@ -578,9 +577,9 @@ function ReportContent() {
           {/* Strongest Evidence */}
           <section className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-6 shadow-xs space-y-4">
             <div className="flex items-center gap-2">
-              <Sparkles className="size-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              <h2 className="text-base font-bold text-emerald-950 dark:text-emerald-100">
-                Strongest Observable Evidence
+              <CheckCircle2 strokeWidth={1.5} className="size-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <h2 className="text-base font-medium text-emerald-950 dark:text-emerald-100">
+                Strongest observable evidence
               </h2>
             </div>
             <p className="text-xs text-emerald-900/80 dark:text-emerald-200/80">
@@ -896,7 +895,7 @@ function ReportContent() {
 
                   {/* Replay Question Interactive Form */}
                   {isReplaying && (
-                    <div className="rounded-xl border border-primary/40 bg-primary/5 p-5 space-y-4 transition-all">
+                    <div className="rounded-xl border border-primary/40 bg-primary/5 p-5 space-y-4 transition-colors">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <RotateCcw className="size-4 text-primary" />
@@ -971,8 +970,8 @@ function ReportContent() {
                       className="flex w-full items-center justify-between p-3.5 text-left text-xs font-semibold text-foreground hover:text-primary transition-colors"
                     >
                       <span className="flex items-center gap-2">
-                        <Sparkles className="size-4 text-primary" />
-                        Better Answer Model / Optimal Approach
+                        <CheckCircle2 strokeWidth={1.5} className="size-4 text-primary" />
+                        Better answer model / optimal approach
                       </span>
                       {isModelExpanded ? (
                         <ChevronUp className="size-4" />
@@ -1031,7 +1030,7 @@ function ReportContent() {
                 return (
                   <div
                     key={`${item.slug}-${idx}`}
-                    className="group flex flex-col justify-between rounded-lg border border-border bg-card p-4 shadow-2xs hover:border-primary/40 transition-all space-y-3"
+                    className="group flex flex-col justify-between rounded-lg border border-border bg-card p-4 hover:border-primary/40 transition-colors space-y-3"
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
@@ -1126,7 +1125,7 @@ function ReportContent() {
             {report.sevenDayPlan.map((dayPlan) => (
               <div
                 key={dayPlan.day}
-                className="rounded-lg border border-border bg-card p-4 transition-all hover:border-primary/40 space-y-2.5"
+                className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary/40 space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                   <div className="flex items-center gap-2.5">

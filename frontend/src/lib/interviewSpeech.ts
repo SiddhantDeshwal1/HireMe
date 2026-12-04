@@ -83,8 +83,42 @@ export interface MicCaptureStopResult {
   durationMs: number;
 }
 
+interface BrowserSpeechRecognitionAlternative {
+  transcript: string;
+  confidence: number;
+}
+
+interface BrowserSpeechRecognitionResult {
+  isFinal: boolean;
+  length: number;
+  [index: number]: BrowserSpeechRecognitionAlternative | undefined;
+}
+
+interface BrowserSpeechRecognitionEvent {
+  resultIndex?: number;
+  results: {
+    length: number;
+    [index: number]: BrowserSpeechRecognitionResult | undefined;
+  };
+}
+
+interface BrowserSpeechRecognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
+
 interface WebkitAudioWindow extends Window {
   webkitAudioContext?: typeof AudioContext;
+  SpeechRecognition?: BrowserSpeechRecognitionConstructor;
+  webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
 }
 
 const TARGET_PCM_SAMPLE_RATE = 16000;
@@ -413,6 +447,9 @@ export class InterviewSpeechClient {
   private mediaRecorder: MediaRecorder | null = null;
   private recordedChunks: BlobPart[] = [];
   private micStartedAtMs = 0;
+  private speechRecognition: BrowserSpeechRecognition | null = null;
+  private hasServerAsrTranscript = false;
+  private pendingBrowserTranscripts = 0;
 
   // TTS playback state
   private activeHtmlAudio: HTMLAudioElement | null = null;
@@ -548,6 +585,8 @@ export class InterviewSpeechClient {
     }
 
     this.disconnectSocketOnly();
+    this.hasServerAsrTranscript = false;
+    this.pendingBrowserTranscripts = 0;
     this.setState('connecting');
 
     let url: string;
@@ -647,9 +686,21 @@ export class InterviewSpeechClient {
     const event = parsed as unknown as InterviewWsEvent;
     switch (event.type) {
       case 'transcript.interim':
+        if (this.pendingBrowserTranscripts > 0) {
+          this.pendingBrowserTranscripts--;
+        } else {
+          this.hasServerAsrTranscript = true;
+          this.stopBrowserSpeechRecognition();
+        }
         this.callbacks.onInterimCaption?.(event);
         break;
       case 'transcript.final':
+        if (this.pendingBrowserTranscripts > 0) {
+          this.pendingBrowserTranscripts--;
+        } else {
+          this.hasServerAsrTranscript = true;
+          this.stopBrowserSpeechRecognition();
+        }
         this.callbacks.onFinalTranscript?.(event);
         break;
       case 'speech.low_confidence':
@@ -786,6 +837,7 @@ export class InterviewSpeechClient {
       }
 
       this.sendJson({ type: 'mic.start', sample_rate: TARGET_PCM_SAMPLE_RATE });
+      this.startBrowserSpeechRecognition();
       return true;
     } catch {
       await this.stopMicCapture();
@@ -793,10 +845,124 @@ export class InterviewSpeechClient {
     }
   }
 
+  private startBrowserSpeechRecognition(): void {
+    if (typeof window === 'undefined' || this.hasServerAsrTranscript) {
+      return;
+    }
+    const win = window as WebkitAudioWindow;
+    const RecognitionCtor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (typeof RecognitionCtor !== 'function') {
+      return;
+    }
+
+    this.stopBrowserSpeechRecognition();
+
+    try {
+      const recognition = new RecognitionCtor();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+
+      recognition.onresult = (event: BrowserSpeechRecognitionEvent) => {
+        if (this.hasServerAsrTranscript) {
+          this.stopBrowserSpeechRecognition();
+          return;
+        }
+        const results = event?.results;
+        if (!results || typeof results.length !== 'number') return;
+
+        const startIdx = typeof event.resultIndex === 'number' ? event.resultIndex : 0;
+        const interimParts: string[] = [];
+        const finalParts: string[] = [];
+        let confidenceSum = 0;
+        let confidenceCount = 0;
+
+        for (let i = startIdx; i < results.length; i++) {
+          const result = results[i];
+          const alt = result?.[0];
+          const transcript = typeof alt?.transcript === 'string' ? alt.transcript.trim() : '';
+          if (!transcript) continue;
+          if (result?.isFinal) {
+            finalParts.push(transcript);
+            if (typeof alt?.confidence === 'number' && Number.isFinite(alt.confidence) && alt.confidence > 0) {
+              confidenceSum += alt.confidence;
+              confidenceCount++;
+            }
+          } else {
+            interimParts.push(transcript);
+          }
+        }
+
+        const interimText = interimParts.join(' ').trim();
+        if (interimText) {
+          const sent = this.sendJson({ type: 'transcript.partial', text: interimText });
+          if (sent) {
+            this.pendingBrowserTranscripts++;
+          } else {
+            this.callbacks.onInterimCaption?.({
+              type: 'transcript.interim',
+              text: interimText,
+            });
+          }
+        }
+
+        const finalText = finalParts.join(' ').trim();
+        if (finalText) {
+          const confidence =
+            confidenceCount > 0 ? Number((confidenceSum / confidenceCount).toFixed(3)) : 1.0;
+          const sent = this.sendJson({
+            type: 'transcript.final',
+            text: finalText,
+            confidence,
+          });
+          if (sent) {
+            this.pendingBrowserTranscripts++;
+          } else {
+            this.callbacks.onFinalTranscript?.({
+              type: 'transcript.final',
+              text: finalText,
+              confidence,
+            });
+          }
+        }
+      };
+
+      recognition.onerror = () => {
+        // Non-fatal in headless/unsupported contexts; PCM streaming continues uninterrupted.
+      };
+
+      recognition.onend = () => {
+        if (this.speechRecognition === recognition) {
+          this.speechRecognition = null;
+        }
+      };
+
+      recognition.start();
+      this.speechRecognition = recognition;
+    } catch {
+      this.speechRecognition = null;
+    }
+  }
+
+  private stopBrowserSpeechRecognition(): void {
+    const recognition = this.speechRecognition;
+    this.speechRecognition = null;
+    if (!recognition) return;
+    try {
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+      recognition.stop();
+    } catch {
+      // ignore SpeechRecognition stop errors
+    }
+  }
+
   /**
    * Stops active microphone capture and returns the recorded audio Blob (if enabled).
    */
   async stopMicCapture(): Promise<MicCaptureStopResult> {
+    this.stopBrowserSpeechRecognition();
     const durationMs =
       this.micStartedAtMs > 0 ? Math.max(0, Date.now() - this.micStartedAtMs) : 0;
     this.micStartedAtMs = 0;
