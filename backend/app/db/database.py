@@ -6,10 +6,13 @@ resume skill-matching, company filtering, and full user profile storage.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import logging
+import os
 import re
 import sqlite3
+import sys
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -17,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from app.core.config import DB_PATH, LOGOS_MEDIA_DIR
+from app.core.config import DB_PATH, DEFAULT_DB_PATH, LEGACY_REPO_DB_PATH, LOGOS_MEDIA_DIR
 from app.models.job import NormalizedJob
 from app.services.skill_extractor import extract_skills_from_text
 
@@ -84,7 +87,230 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+_LEGACY_BACKFILL_TABLES: tuple[str, ...] = (
+    "users",
+    "user_profiles",
+    "user_resumes",
+    "user_saved_jobs",
+    "job_applications",
+    "application_status_events",
+    "notification_webhooks",
+    "user_saved_searches",
+    "user_company_watches",
+    "user_alert_destinations",
+    "career_profiles",
+    "resume_versions",
+    "interview_sessions",
+    "interview_plans",
+    "interview_questions",
+    "interview_source_evidence",
+    "interview_turns",
+    "interview_answer_segments",
+    "interview_code_runs",
+    "interview_evaluations",
+    "interview_reports",
+    "interview_consents",
+    "interview_audio_assets",
+    "interview_human_reviews",
+    "interview_analytics_preferences",
+)
+
+
+def _get_table_names(conn: sqlite3.Connection) -> set[str]:
+    """Return the set of table names present in the SQLite connection."""
+    return {
+        row[0]
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+
+
+def _get_common_columns(
+    src_conn: sqlite3.Connection,
+    dst_conn: sqlite3.Connection,
+    table: str,
+) -> list[str]:
+    """Return ordered column names shared by source and destination schemas."""
+    src_cols = [row[1] for row in src_conn.execute(f'PRAGMA table_info("{table}")').fetchall()]
+    dst_cols = {row[1] for row in dst_conn.execute(f'PRAGMA table_info("{table}")').fetchall()}
+    return [col for col in src_cols if col in dst_cols]
+
+
+def _count_users_in_db(db_path: Path) -> int:
+    """Return the number of rows in `users` for `db_path`, or 0 if missing."""
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=25.0)
+        has_users = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"
+        ).fetchone()
+        if not has_users:
+            return 0
+        return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _backfill_legacy_user_data(dst_path: Path, legacy_path: Path) -> dict[str, int]:
+    """Backfill user, resume, alert, career, and interview rows from legacy DB into dst_path.
+
+    Uses INSERT OR IGNORE across common columns in a single transaction so newer jobs
+    and existing rows in `dst_path` are preserved untouched.
+    """
+    src_conn: sqlite3.Connection | None = None
+    dst_conn: sqlite3.Connection | None = None
+    counts: dict[str, int] = {}
+    try:
+        src_conn = sqlite3.connect(str(legacy_path), timeout=25.0)
+        dst_conn = sqlite3.connect(str(dst_path), timeout=25.0, isolation_level=None)
+        dst_conn.execute("PRAGMA journal_mode=WAL;")
+        dst_conn.execute("PRAGMA foreign_keys=ON;")
+
+        src_tables = _get_table_names(src_conn)
+        dst_tables = _get_table_names(dst_conn)
+
+        referenced_job_ids: set[str] = set()
+        for ref_table, ref_col in (
+            ("user_saved_jobs", "job_id"),
+            ("job_applications", "job_id"),
+            ("resume_versions", "job_id"),
+            ("interview_sessions", "job_id"),
+        ):
+            if ref_table not in src_tables:
+                continue
+            ref_cols = {
+                row[1]
+                for row in src_conn.execute(f'PRAGMA table_info("{ref_table}")').fetchall()
+            }
+            if ref_col not in ref_cols:
+                continue
+            rows = src_conn.execute(
+                f'SELECT DISTINCT "{ref_col}" FROM "{ref_table}" '
+                f'WHERE "{ref_col}" IS NOT NULL AND TRIM("{ref_col}") != \'\''
+            ).fetchall()
+            referenced_job_ids.update(str(row[0]) for row in rows if row[0])
+
+        dst_conn.execute("BEGIN IMMEDIATE;")
+        try:
+            if referenced_job_ids and "jobs" in src_tables and "jobs" in dst_tables:
+                common_job_cols = _get_common_columns(src_conn, dst_conn, "jobs")
+                if common_job_cols and "id" in common_job_cols:
+                    col_sql = ", ".join(f'"{c}"' for c in common_job_cols)
+                    val_sql = ", ".join("?" for _ in common_job_cols)
+                    job_ids = sorted(referenced_job_ids)
+                    inserted_jobs = 0
+                    for idx in range(0, len(job_ids), 500):
+                        chunk = job_ids[idx : idx + 500]
+                        in_sql = ", ".join("?" for _ in chunk)
+                        job_rows = src_conn.execute(
+                            f'SELECT {col_sql} FROM "jobs" WHERE "id" IN ({in_sql})',
+                            chunk,
+                        ).fetchall()
+                        if job_rows:
+                            cur = dst_conn.executemany(
+                                f'INSERT OR IGNORE INTO "jobs" ({col_sql}) VALUES ({val_sql})',
+                                [tuple(row) for row in job_rows],
+                            )
+                            if cur.rowcount and cur.rowcount > 0:
+                                inserted_jobs += cur.rowcount
+                    counts["jobs"] = inserted_jobs
+
+            for table in _LEGACY_BACKFILL_TABLES:
+                if table not in src_tables or table not in dst_tables:
+                    continue
+                common_cols = _get_common_columns(src_conn, dst_conn, table)
+                if not common_cols:
+                    continue
+                col_sql = ", ".join(f'"{c}"' for c in common_cols)
+                val_sql = ", ".join("?" for _ in common_cols)
+                rows = src_conn.execute(f'SELECT {col_sql} FROM "{table}"').fetchall()
+                if not rows:
+                    counts[table] = 0
+                    continue
+                cur = dst_conn.executemany(
+                    f'INSERT OR IGNORE INTO "{table}" ({col_sql}) VALUES ({val_sql})',
+                    [tuple(row) for row in rows],
+                )
+                counts[table] = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+
+            dst_conn.execute("COMMIT;")
+        except Exception:
+            try:
+                if dst_conn.in_transaction:
+                    dst_conn.execute("ROLLBACK;")
+            except Exception:
+                pass
+            raise
+
+        log.info(
+            "Backfilled legacy user data from %s to %s (users=%d, interview_sessions=%d, user_resumes=%d, referenced_jobs=%d)",
+            legacy_path,
+            dst_path,
+            counts.get("users", 0),
+            counts.get("interview_sessions", 0),
+            counts.get("user_resumes", 0),
+            counts.get("jobs", 0),
+        )
+        return counts
+    finally:
+        if dst_conn is not None:
+            dst_conn.close()
+        if src_conn is not None:
+            src_conn.close()
+
+
+def _migrate_legacy_db_if_needed(backfill: bool = True) -> None:
+    """Safely migrate legacy in-repo DB to DEFAULT_DB_PATH or backfill empty user data."""
+    if os.getenv("HIREME_DB_PATH"):
+        return
+    if "pytest" in sys.modules or os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    if DB_PATH != DEFAULT_DB_PATH:
+        return
+    if not LEGACY_REPO_DB_PATH.exists():
+        return
+
+    if not DB_PATH.exists():
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = DB_PATH.with_name(f"{DB_PATH.name}.tmp")
+        tmp_path.unlink(missing_ok=True)
+
+        src: sqlite3.Connection | None = None
+        dst: sqlite3.Connection | None = None
+        try:
+            src = sqlite3.connect(str(LEGACY_REPO_DB_PATH), timeout=25.0)
+            dst = sqlite3.connect(str(tmp_path), timeout=25.0)
+            src.backup(dst)
+        except Exception:
+            if dst is not None:
+                dst.close()
+                dst = None
+            if src is not None:
+                src.close()
+                src = None
+            tmp_path.unlink(missing_ok=True)
+            raise
+        finally:
+            if dst is not None:
+                dst.close()
+            if src is not None:
+                src.close()
+
+        tmp_path.replace(DB_PATH)
+        log.info("Migrated legacy database from %s to %s", LEGACY_REPO_DB_PATH, DB_PATH)
+        return
+
+    if not backfill:
+        return
+
+    if _count_users_in_db(DB_PATH) == 0 and _count_users_in_db(LEGACY_REPO_DB_PATH) > 0:
+        _backfill_legacy_user_data(DB_PATH, LEGACY_REPO_DB_PATH)
+
+
 def init_db() -> None:
+    _migrate_legacy_db_if_needed(backfill=False)
     with get_connection() as conn:
         # Jobs table
         conn.execute("""
@@ -239,6 +465,17 @@ def init_db() -> None:
         existing_app_cols = {r["name"] for r in conn.execute("PRAGMA table_info(job_applications)").fetchall()}
         if "description_snapshot" not in existing_app_cols:
             conn.execute("ALTER TABLE job_applications ADD COLUMN description_snapshot TEXT DEFAULT '';")
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS application_status_events (
+                id TEXT PRIMARY KEY,
+                application_id TEXT NOT NULL,
+                username TEXT NOT NULL,
+                previous_status TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+        """)
 
         # Users table (Phase 9 Authentication)
         conn.execute("""
@@ -409,6 +646,31 @@ def init_db() -> None:
         """)
         conn.commit()
 
+        # Initialize source registry table
+        try:
+            from app.db.source_registry import init_source_registry_db
+            init_source_registry_db(conn)
+        except Exception as reg_err:
+            log.warning("Source registry auto-init skipped: %s", reg_err)
+
+    # Ensure secondary domain tables exist before legacy user backfill runs
+    for _init_mod, _init_fn in (
+        ("app.services.applications", "init_application_tables"),
+        ("app.db.saved_searches_repo", "init_saved_searches_db"),
+        ("app.services.career", "init_career_tables"),
+        ("app.services.resume_preparation", "init_resume_version_tables"),
+        ("app.db.interview_db", "init_interview_tables"),
+        ("app.ai.interview.calibration", "init_calibration_tables"),
+    ):
+        try:
+            mod = importlib.import_module(_init_mod)
+            getattr(mod, _init_fn)()
+        except Exception as init_err:
+            log.warning("Domain table auto-init skipped for %s.%s: %s", _init_mod, _init_fn, init_err)
+
+    _migrate_legacy_db_if_needed(backfill=True)
+
+    with get_connection() as conn:
         # Disable only the known legacy seeded credential. Explicitly bootstrapped
         # administrators have different IDs and are preserved.
         seeded = conn.execute("SELECT id, password_hash FROM users WHERE id = 'usr_sudo_admin'").fetchone()
@@ -420,13 +682,6 @@ def init_db() -> None:
                     (hash_password(uuid.uuid4().hex + uuid.uuid4().hex),),
                 )
                 conn.commit()
-
-        # Initialize source registry table
-        try:
-            from app.db.source_registry import init_source_registry_db
-            init_source_registry_db(conn)
-        except Exception as reg_err:
-            log.warning("Source registry auto-init skipped: %s", reg_err)
 
     log.info("SQLite database initialized at %s with WAL mode, mmap & 64MB cache", DB_PATH)
 

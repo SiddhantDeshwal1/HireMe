@@ -54,6 +54,7 @@ class GreenhouseJobsScraper(BaseScraper):
         self.site_name = self.company_token
         self.site_url = site_url or f"https://boards.greenhouse.io/{self.company_token}"
         self.api_url = f"https://boards-api.greenhouse.io/v1/boards/{self.company_token}/jobs?content=true"
+        self.last_error: str | None = None
 
         self._session = requests.Session(impersonate="chrome120")
         self._session.headers.update({
@@ -88,11 +89,13 @@ class GreenhouseJobsScraper(BaseScraper):
         )
 
     def scrape_jobs(self, filters: SearchFilters) -> list[NormalizedJob]:
+        self.last_error = None
         logger.info("[Greenhouse:%s] Scraping jobs keyword=%r", self.company_token, filters.keyword)
         try:
             resp = self._session.get(self.api_url, timeout=20)
             if resp.status_code == 404:
                 logger.warning("[Greenhouse:%s] Board not found (HTTP 404): %s", self.company_token, self.api_url)
+                self.last_error = f"HTTP 404: Board not found ({self.api_url})"
                 return []
             resp.raise_for_status()
             data = resp.json()
@@ -100,8 +103,10 @@ class GreenhouseJobsScraper(BaseScraper):
             status_code = getattr(getattr(exc, "response", None), "status_code", None)
             if status_code == 404:
                 logger.warning("[Greenhouse:%s] Board not found (HTTP 404): %s", self.company_token, exc)
+                self.last_error = f"HTTP 404: Board not found ({self.api_url})"
                 return []
             logger.error("[Greenhouse:%s] API request failed: %s", self.company_token, exc)
+            self.last_error = f"API request failed: {exc}"
             return []
         except Exception as exc:
             # Handle curl_cffi HTTPError, generic HTTP 404, or other client errors gracefully
@@ -109,8 +114,15 @@ class GreenhouseJobsScraper(BaseScraper):
             status_code = getattr(response, "status_code", None)
             if status_code == 404 or "404" in str(exc):
                 logger.warning("[Greenhouse:%s] Board not found (HTTP 404): %s", self.company_token, exc)
+                self.last_error = f"HTTP 404: Board not found ({self.api_url})"
                 return []
             logger.error("[Greenhouse:%s] API request failed: %s", self.company_token, exc)
+            self.last_error = f"API request failed: {exc}"
+            return []
+
+        if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+            logger.warning("[Greenhouse:%s] Unexpected API response format", self.company_token)
+            self.last_error = "Unexpected response format from Greenhouse API"
             return []
 
         raw_jobs = data.get("jobs", [])

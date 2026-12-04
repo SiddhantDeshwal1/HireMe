@@ -37,7 +37,12 @@ def load_project_env() -> None:
 
 load_project_env()
 
-DEFAULT_DB_PATH = REPO_ROOT / "db" / "hireme_jobs.db"
+LEGACY_REPO_DB_PATH = REPO_ROOT / "db" / "hireme_jobs.db"
+DEFAULT_DB_PATH = (
+    Path(os.getenv("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+    / "hireme"
+    / "hireme_jobs.db"
+)
 DB_PATH = Path(os.getenv("HIREME_DB_PATH") or DEFAULT_DB_PATH)
 MEDIA_DIR = BACKEND_DIR / "media"
 LOGOS_MEDIA_DIR = MEDIA_DIR / "logos"

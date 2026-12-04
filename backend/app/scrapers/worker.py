@@ -11,6 +11,7 @@ import asyncio
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import partial
 import logging
 import os
 import random
@@ -163,14 +164,20 @@ def read_links() -> list[str]:
     return [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
 
 
+def _consume_future_exception(fut: asyncio.Future[Any]) -> None:
+    if fut.cancelled():
+        return
+    exc = fut.exception()
+    if exc is not None:
+        log.debug("Background logo scrape failed: %s", exc)
+
+
 def _schedule_logo_scrape(company_name: str, domain: str = "", board_url: str = "") -> None:
     """Trigger company logo scraping without blocking the caller."""
     try:
         loop = asyncio.get_running_loop()
-        task = loop.create_task(
-            loop.run_in_executor(None, ensure_company_logo, company_name, domain, board_url)
-        )
-        task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+        future = loop.run_in_executor(None, ensure_company_logo, company_name, domain, board_url)
+        future.add_done_callback(_consume_future_exception)
     except RuntimeError:
         threading.Thread(
             target=ensure_company_logo,
@@ -276,6 +283,9 @@ def _run_scraper_sync(url: str, filters: SearchFilters) -> ScrapeOutcome:
         if not isinstance(jobs, list):
             raise TypeError("Scraper returned a non-list result")
         duration_ms = int((time.perf_counter() - t0) * 1000)
+        scraper_error = getattr(scraper, "last_error", None)
+        if scraper_error and not jobs:
+            return ScrapeOutcome([], scraper.site_name, duration_ms, "error", False, str(scraper_error))
         complete = scraper.__class__.__name__ == "AshbyJobsScraper"
         status = ("success" if jobs else "empty") if complete else "partial"
         return ScrapeOutcome(jobs, scraper.site_name, duration_ms, status, complete)
@@ -284,6 +294,33 @@ def _run_scraper_sync(url: str, filters: SearchFilters) -> ScrapeOutcome:
         site_name = getattr(locals().get("scraper"), "site_name", urlparse(url).netloc)
         log.error("[%s] Scraper raised error: %s", site_name.upper(), exc)
         return ScrapeOutcome([], site_name, duration_ms, "error", False, str(exc))
+
+
+def _persist_board_outcome_sync(
+    board: dict[str, Any], outcome: ScrapeOutcome
+) -> tuple[int, str, str | None]:
+    """Persist scraped jobs, observations, and board absence closures synchronously."""
+    url = board["source_url"]
+    jobs = outcome.jobs
+    site_name = outcome.site_name
+    status = outcome.status
+    error = outcome.error
+    new_count = 0
+    try:
+        if jobs and status != "error":
+            new_count = upsert_jobs(jobs, ttl_days=5)
+            from app.services.job_history import record_job_observations
+            record_job_observations(jobs, board_url=url)
+        if outcome.complete and status != "error":
+            from app.services.job_history import record_complete_board_scan
+            closed_ids = record_complete_board_scan(url, {job.id for job in jobs})
+            for job_id in closed_ids:
+                mark_job_dead(job_id, reason="complete_board_absence")
+    except Exception as exc:
+        log.exception("Could not persist scrape outcome for %s", site_name)
+        status = "error"
+        error = f"Persistence failed: {exc}"
+    return new_count, status, error
 
 
 async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
@@ -331,110 +368,123 @@ async def scrape_all_sites(is_manual: bool = False) -> dict[str, Any]:
                 "status": "scraping",
                 "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
             }
-            async with semaphore:
-                if index:
-                    await asyncio.sleep(random.uniform(1.0, 4.0))
-                outcome = await loop.run_in_executor(None, _run_scraper_sync, url, filters)
+            try:
+                async with semaphore:
+                    if index:
+                        await asyncio.sleep(random.uniform(1.0, 4.0))
+                    outcome = await loop.run_in_executor(None, _run_scraper_sync, url, filters)
+            except Exception as exc:
+                log.exception("Board task failed unexpectedly for %s", url)
+                outcome = ScrapeOutcome([], parsed_comp, 0, "error", False, str(exc))
             return board, outcome
 
-        for board, outcome in await asyncio.gather(*(run_board(index, board) for index, board in enumerate(boards))):
-            url = board["source_url"]
-            jobs = outcome.jobs
-            site_name = outcome.site_name
-            duration_ms = outcome.duration_ms
-            status = outcome.status
-            new_count = 0
-            try:
-                if jobs:
-                    new_count = upsert_jobs(jobs, ttl_days=5)
-                    from app.services.job_history import record_job_observations
-                    record_job_observations(jobs, board_url=url)
-                if outcome.complete:
-                    from app.services.job_history import record_complete_board_scan
-                    closed_ids = record_complete_board_scan(url, {job.id for job in jobs})
-                    for job_id in closed_ids:
-                        mark_job_dead(job_id, reason="complete_board_absence")
-            except Exception as exc:
-                log.exception("Could not persist scrape outcome for %s", site_name)
-                status = "error"
-                outcome.error = f"Persistence failed: {exc}"
+        try:
+            tasks = [asyncio.create_task(run_board(index, board)) for index, board in enumerate(boards)]
+            for completed in asyncio.as_completed(tasks):
+                try:
+                    board, outcome = await completed
+                except Exception as exc:
+                    log.exception("Unexpected error awaiting board task: %s", exc)
+                    outcome_counts["error"] += 1
+                    continue
 
-            if jobs and status != "error":
-                total_new += new_count
-                total_scraped_cycle += len(jobs)
-                worker_telemetry.total_scraped_all_time += len(jobs)
-
-                comp_name = (getattr(jobs[0], "company_name", None) or board.get("employer_name") or site_name or "").strip()
-                comp_domain = (getattr(jobs[0], "company_domain", None) or "").strip()
-                _schedule_logo_scrape(comp_name, comp_domain, url)
-
-                # Dispatch notification alerts for newly discovered roles
-                if new_count > 0:
-                    try:
-                        from app.core.notifications import dispatch_job_alerts
-                        await loop.run_in_executor(None, dispatch_job_alerts, jobs)
-                    except Exception as alert_err:
-                        log.warning("Notification alert dispatch error: %s", alert_err)
-                worker_telemetry.log(
-                    site_name.capitalize(),
-                    "success" if status == "success" else "warn",
-                    f"Scraped {len(jobs)} listings (+{new_count} new openings, {len(jobs) - new_count} merged) in {duration_ms}ms.",
-                    new_jobs=new_count,
-                    total_scraped=len(jobs),
-                    duration_ms=duration_ms,
+                url = board["source_url"]
+                jobs = outcome.jobs
+                site_name = outcome.site_name
+                duration_ms = outcome.duration_ms
+                new_count, status, error = await loop.run_in_executor(
+                    None, _persist_board_outcome_sync, board, outcome
                 )
-                worker_telemetry.site_statuses[url] = {
-                    "url": url,
-                    "company": site_name.capitalize(),
-                    "status": status,
-                    "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
-                    "lastNewJobs": new_count,
-                    "totalFound": len(jobs),
-                    "durationMs": duration_ms,
-                }
-            else:
+                outcome.error = error
+
+                try:
+                    if jobs and status != "error":
+                        total_new += new_count
+                        total_scraped_cycle += len(jobs)
+                        worker_telemetry.total_scraped_all_time += len(jobs)
+
+                        comp_name = (getattr(jobs[0], "company_name", None) or board.get("employer_name") or site_name or "").strip()
+                        comp_domain = (getattr(jobs[0], "company_domain", None) or "").strip()
+                        _schedule_logo_scrape(comp_name, comp_domain, url)
+
+                        # Dispatch notification alerts for newly discovered roles
+                        if new_count > 0:
+                            try:
+                                from app.core.notifications import dispatch_job_alerts
+                                await loop.run_in_executor(None, dispatch_job_alerts, jobs)
+                            except Exception as alert_err:
+                                log.warning("Notification alert dispatch error: %s", alert_err)
+                        worker_telemetry.log(
+                            site_name.capitalize(),
+                            "success" if status == "success" else "warn",
+                            f"Scraped {len(jobs)} listings (+{new_count} new openings, {len(jobs) - new_count} merged) in {duration_ms}ms.",
+                            new_jobs=new_count,
+                            total_scraped=len(jobs),
+                            duration_ms=duration_ms,
+                        )
+                        worker_telemetry.site_statuses[url] = {
+                            "url": url,
+                            "company": site_name.capitalize(),
+                            "status": status,
+                            "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
+                            "lastNewJobs": new_count,
+                            "totalFound": len(jobs),
+                            "durationMs": duration_ms,
+                        }
+                    else:
+                        worker_telemetry.log(
+                            site_name.capitalize(),
+                            "error" if status == "error" else "warn",
+                            f"Scrape {status}: {error or '0 openings returned'} in {duration_ms}ms.",
+                            duration_ms=duration_ms,
+                        )
+                        worker_telemetry.site_statuses[url] = {
+                            "url": url,
+                            "company": site_name.capitalize(),
+                            "status": status,
+                            "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
+                            "lastNewJobs": 0,
+                            "totalFound": 0,
+                            "durationMs": duration_ms,
+                        }
+
+                    outcome_counts[status] += 1
+                    await loop.run_in_executor(
+                        None,
+                        partial(
+                            update_source_board_run_status,
+                            board.get("id") or url,
+                            status,
+                            error=error,
+                            metrics={
+                                "jobs_found": len(jobs),
+                                "new_jobs": new_count,
+                                "duration_ms": duration_ms,
+                                "complete": outcome.complete and status != "error",
+                            },
+                        ),
+                    )
+                except Exception as exc:
+                    log.exception("Failed post-scrape telemetry/status update for %s: %s", site_name, exc)
+
+            # Invalidate query cache and clean up expired jobs only if jobs were scraped
+            if total_scraped_cycle > 0:
+                cache.invalidate_all()
+                await loop.run_in_executor(None, cleanup_expired_jobs)
+
+            # Automated dead-link background verification
+            dead_pruned = await loop.run_in_executor(None, verify_dead_links_batch, 5)
+            if dead_pruned > 0:
                 worker_telemetry.log(
-                    site_name.capitalize(),
-                    "error" if status == "error" else "warn",
-                    f"Scrape {status}: {outcome.error or '0 openings returned'} in {duration_ms}ms.",
-                    duration_ms=duration_ms,
+                    "Verifier", "info",
+                    f"Automated verifier inspected active listings and pruned {dead_pruned} dead/closed openings."
                 )
-                worker_telemetry.site_statuses[url] = {
-                    "url": url,
-                    "company": site_name.capitalize(),
-                    "status": status,
-                    "lastScrapedAt": datetime.now(timezone.utc).isoformat(),
-                    "lastNewJobs": 0,
-                    "totalFound": 0,
-                    "durationMs": duration_ms,
-                }
-
-            outcome_counts[status] += 1
-            update_source_board_run_status(
-                board.get("id") or url, status, error=outcome.error,
-                metrics={"jobs_found": len(jobs), "new_jobs": new_count,
-                         "duration_ms": duration_ms, "complete": outcome.complete and status != "error"},
-            )
-
-        # Invalidate query cache so users immediately see fresh openings
-        if total_scraped_cycle > 0:
-            cache.invalidate_all()
-
-        # Clean up expired jobs
-        cleanup_expired_jobs()
-
-        # Automated dead-link background verification
-        dead_pruned = await loop.run_in_executor(None, verify_dead_links_batch, 5)
-        if dead_pruned > 0:
-            worker_telemetry.log(
-                "Verifier", "info",
-                f"Automated verifier inspected active listings and pruned {dead_pruned} dead/closed openings."
-            )
+        finally:
+            worker_telemetry.is_scraping_now = False
+            worker_telemetry.scrapers_active = 0
 
         now = datetime.now(timezone.utc)
         duration_secs = round(time.time() - start_time, 2)
-        worker_telemetry.is_scraping_now = False
-        worker_telemetry.scrapers_active = 0
         worker_telemetry.last_sync = now
         poll_seconds = _next_poll_seconds()
         worker_telemetry.next_sync = now + timedelta(seconds=poll_seconds)

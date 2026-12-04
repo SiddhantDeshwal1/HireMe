@@ -6,7 +6,7 @@
     "board_identifier": "razorpay",
     "source_url": "https://boards.greenhouse.io/razorpay",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Fintech",
@@ -20,7 +20,7 @@
     "board_identifier": "swiggy",
     "source_url": "https://boards.greenhouse.io/swiggy",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Consumer/QuickCommerce",
@@ -34,7 +34,7 @@
     "board_identifier": "zomato",
     "source_url": "https://jobs.lever.co/zomato",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "FoodDelivery/QuickCommerce",
@@ -62,7 +62,7 @@
     "board_identifier": "phonepe",
     "source_url": "https://boards.greenhouse.io/phonepe",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Fintech",
@@ -76,7 +76,7 @@
     "board_identifier": "postman",
     "source_url": "https://boards.greenhouse.io/postman",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India/Global",
       "focus": "DeveloperTools",
@@ -90,7 +90,7 @@
     "board_identifier": "browserstack",
     "source_url": "https://boards.greenhouse.io/browserstack",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India/Global",
       "focus": "DeveloperTools",
@@ -118,7 +118,7 @@
     "board_identifier": "urbancompany",
     "source_url": "https://boards.greenhouse.io/urbancompany",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "GigEconomy",
@@ -132,7 +132,7 @@
     "board_identifier": "zepto",
     "source_url": "https://boards.greenhouse.io/zepto",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "QuickCommerce",
@@ -174,7 +174,7 @@
     "board_identifier": "juspay",
     "source_url": "https://jobs.lever.co/juspay",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Payments",
@@ -188,7 +188,7 @@
     "board_identifier": "dream11",
     "source_url": "https://jobs.lever.co/dream11",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Gaming",
@@ -202,7 +202,7 @@
     "board_identifier": "khatabook",
     "source_url": "https://jobs.lever.co/khatabook",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "SME Fintech",
@@ -216,7 +216,7 @@
     "board_identifier": "lenskart",
     "source_url": "https://boards.greenhouse.io/lenskart",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "D2C/RetailTech",
@@ -230,7 +230,7 @@
     "board_identifier": "cleartax",
     "source_url": "https://jobs.lever.co/cleartax",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Fintech/Tax",
@@ -244,7 +244,7 @@
     "board_identifier": "classplus",
     "source_url": "https://jobs.lever.co/classplus",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "EdTech",
@@ -258,7 +258,7 @@
     "board_identifier": "shiprocket",
     "source_url": "https://jobs.lever.co/shiprocket",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "LogisticsTech",
@@ -272,7 +272,7 @@
     "board_identifier": "cars24",
     "source_url": "https://boards.greenhouse.io/cars24",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "AutoTech",
@@ -286,7 +286,7 @@
     "board_identifier": "bharatpe",
     "source_url": "https://boards.greenhouse.io/bharatpe",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Fintech",
@@ -300,7 +300,7 @@
     "board_identifier": "coindcx",
     "source_url": "https://boards.greenhouse.io/coindcx",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Crypto/Web3",
@@ -328,7 +328,7 @@
     "board_identifier": "navi",
     "source_url": "https://boards.greenhouse.io/navi",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Fintech",
@@ -342,7 +342,7 @@
     "board_identifier": "upstox",
     "source_url": "https://boards.greenhouse.io/upstox",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Brokerage/Fintech",
@@ -356,7 +356,7 @@
     "board_identifier": "darwinbox",
     "source_url": "https://boards.greenhouse.io/darwinbox",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India/SEA",
       "focus": "HRTech",
@@ -370,7 +370,7 @@
     "board_identifier": "leadsquared",
     "source_url": "https://boards.greenhouse.io/leadsquared",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "CRM/SaaS",
@@ -412,7 +412,7 @@
     "board_identifier": "chargebee",
     "source_url": "https://boards.greenhouse.io/chargebee",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India/US",
       "focus": "SubscriptionBilling",
@@ -440,7 +440,7 @@
     "board_identifier": "hasura",
     "source_url": "https://boards.greenhouse.io/hasura",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India/Global",
       "focus": "GraphQL/DevTools",
@@ -450,9 +450,9 @@
   {
     "id": "board_zeta",
     "employer_name": "Zeta",
-    "adapter_type": "greenhouse",
+    "adapter_type": "lever",
     "board_identifier": "zeta",
-    "source_url": "https://boards.greenhouse.io/zeta",
+    "source_url": "https://jobs.lever.co/zeta",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -468,7 +468,7 @@
     "board_identifier": "mpl",
     "source_url": "https://boards.greenhouse.io/mpl",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India/Global",
       "focus": "Gaming",
@@ -482,7 +482,7 @@
     "board_identifier": "sprinklr",
     "source_url": "https://boards.greenhouse.io/sprinklr",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India/US",
       "focus": "Enterprise CX",
@@ -496,7 +496,7 @@
     "board_identifier": "pocketaces",
     "source_url": "https://jobs.lever.co/pocketaces",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "DigitalMedia",
@@ -510,7 +510,7 @@
     "board_identifier": "apna",
     "source_url": "https://boards.greenhouse.io/apna",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "JobsPlatform",
@@ -538,7 +538,7 @@
     "board_identifier": "coinswitch",
     "source_url": "https://boards.greenhouse.io/coinswitch",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Crypto/Fintech",
@@ -552,7 +552,7 @@
     "board_identifier": "moj",
     "source_url": "https://boards.greenhouse.io/moj",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "Social/Video",
@@ -566,7 +566,7 @@
     "board_identifier": "cuemath",
     "source_url": "https://jobs.lever.co/cuemath",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India/Global",
       "focus": "EdTech",
@@ -580,7 +580,7 @@
     "board_identifier": "spinny",
     "source_url": "https://jobs.lever.co/spinny",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "AutoTech",
@@ -594,7 +594,7 @@
     "board_identifier": "practo",
     "source_url": "https://jobs.lever.co/practo",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "HealthTech",
@@ -608,7 +608,7 @@
     "board_identifier": "unacademy",
     "source_url": "https://boards.greenhouse.io/unacademy",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "EdTech",
@@ -622,7 +622,7 @@
     "board_identifier": "shadowfax",
     "source_url": "https://boards.greenhouse.io/shadowfax",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "India",
       "focus": "LogisticsTech",
@@ -762,7 +762,7 @@
     "board_identifier": "github",
     "source_url": "https://boards.greenhouse.io/github",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "Global/Remote",
       "focus": "DeveloperPlatform",
@@ -801,8 +801,8 @@
     "id": "board_doordash",
     "employer_name": "DoorDash",
     "adapter_type": "greenhouse",
-    "board_identifier": "doordash",
-    "source_url": "https://boards.greenhouse.io/doordash",
+    "board_identifier": "doordashusa",
+    "source_url": "https://boards.greenhouse.io/doordashusa",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -857,8 +857,8 @@
     "id": "board_square",
     "employer_name": "Block",
     "adapter_type": "greenhouse",
-    "board_identifier": "square",
-    "source_url": "https://boards.greenhouse.io/square",
+    "board_identifier": "block",
+    "source_url": "https://boards.greenhouse.io/block",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -926,9 +926,9 @@
   {
     "id": "board_snowflake",
     "employer_name": "Snowflake",
-    "adapter_type": "greenhouse",
+    "adapter_type": "ashby",
     "board_identifier": "snowflake",
-    "source_url": "https://boards.greenhouse.io/snowflake",
+    "source_url": "https://jobs.ashbyhq.com/snowflake",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -940,9 +940,9 @@
   {
     "id": "board_palantir",
     "employer_name": "Palantir",
-    "adapter_type": "greenhouse",
+    "adapter_type": "lever",
     "board_identifier": "palantir",
-    "source_url": "https://boards.greenhouse.io/palantir",
+    "source_url": "https://jobs.lever.co/palantir",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1014,7 +1014,7 @@
     "board_identifier": "hashicorp",
     "source_url": "https://boards.greenhouse.io/hashicorp",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "Global/Remote",
       "focus": "InfrastructureAsCode",
@@ -1042,7 +1042,7 @@
     "board_identifier": "atlassian",
     "source_url": "https://boards.greenhouse.io/atlassian",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "Global/US/India",
       "focus": "ProductivityCollab",
@@ -1056,7 +1056,7 @@
     "board_identifier": "zoom",
     "source_url": "https://boards.greenhouse.io/zoom",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "Global/US/India",
       "focus": "VideoConferencing",
@@ -1067,8 +1067,8 @@
     "id": "board_box",
     "employer_name": "Box",
     "adapter_type": "greenhouse",
-    "board_identifier": "box",
-    "source_url": "https://boards.greenhouse.io/box",
+    "board_identifier": "boxinc",
+    "source_url": "https://boards.greenhouse.io/boxinc",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1094,9 +1094,9 @@
   {
     "id": "board_plaid",
     "employer_name": "Plaid",
-    "adapter_type": "greenhouse",
+    "adapter_type": "ashby",
     "board_identifier": "plaid",
-    "source_url": "https://boards.greenhouse.io/plaid",
+    "source_url": "https://jobs.ashbyhq.com/plaid",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1122,9 +1122,9 @@
   {
     "id": "board_supabase",
     "employer_name": "Supabase",
-    "adapter_type": "lever",
+    "adapter_type": "ashby",
     "board_identifier": "supabase",
-    "source_url": "https://jobs.lever.co/supabase",
+    "source_url": "https://jobs.ashbyhq.com/supabase",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1140,7 +1140,7 @@
     "board_identifier": "retool",
     "source_url": "https://boards.greenhouse.io/retool",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "Global/US",
       "focus": "InternalTools",
@@ -1164,9 +1164,9 @@
   {
     "id": "board_openai",
     "employer_name": "OpenAI",
-    "adapter_type": "greenhouse",
+    "adapter_type": "ashby",
     "board_identifier": "openai",
-    "source_url": "https://boards.greenhouse.io/openai",
+    "source_url": "https://jobs.ashbyhq.com/openai",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1178,9 +1178,9 @@
   {
     "id": "board_anthropic",
     "employer_name": "Anthropic",
-    "adapter_type": "lever",
+    "adapter_type": "greenhouse",
     "board_identifier": "anthropic",
-    "source_url": "https://jobs.lever.co/anthropic",
+    "source_url": "https://boards.greenhouse.io/anthropic",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1206,9 +1206,9 @@
   {
     "id": "board_ramp",
     "employer_name": "Ramp",
-    "adapter_type": "greenhouse",
+    "adapter_type": "ashby",
     "board_identifier": "ramp",
-    "source_url": "https://boards.greenhouse.io/ramp",
+    "source_url": "https://jobs.ashbyhq.com/ramp",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1220,9 +1220,9 @@
   {
     "id": "board_notion",
     "employer_name": "Notion",
-    "adapter_type": "lever",
+    "adapter_type": "ashby",
     "board_identifier": "notion",
-    "source_url": "https://jobs.lever.co/notion",
+    "source_url": "https://jobs.ashbyhq.com/notion",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1248,9 +1248,9 @@
   {
     "id": "board_netlify",
     "employer_name": "Netlify",
-    "adapter_type": "lever",
+    "adapter_type": "greenhouse",
     "board_identifier": "netlify",
-    "source_url": "https://jobs.lever.co/netlify",
+    "source_url": "https://boards.greenhouse.io/netlify",
     "crawl_interval_minutes": 360,
     "is_active": 1,
     "coverage_metrics": {
@@ -1294,7 +1294,7 @@
     "board_identifier": "remote",
     "source_url": "https://jobs.ashbyhq.com/remote",
     "crawl_interval_minutes": 360,
-    "is_active": 1,
+    "is_active": 0,
     "coverage_metrics": {
       "region": "Global/Remote",
       "focus": "GlobalHR",

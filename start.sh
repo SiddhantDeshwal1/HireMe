@@ -246,7 +246,8 @@ source "$VENV_DIR/bin/activate"
 
 log_msg "Verifying Python packages from backend/requirements.txt..."
 pip install -q -r "$BACKEND_DIR/requirements.txt"
-mkdir -p "$ROOT_DIR/db" "$BACKEND_DIR/media/logos" "$BACKEND_DIR/media/interview_audio" "$FRONTEND_DIR/public/logos"
+RESOLVED_DB_PATH="${HIREME_DB_PATH:-${XDG_DATA_HOME:-$HOME/.local/share}/hireme/hireme_jobs.db}"
+mkdir -p "$(dirname "$RESOLVED_DB_PATH")" "$BACKEND_DIR/media/logos" "$BACKEND_DIR/media/interview_audio" "$FRONTEND_DIR/public/logos"
 
 SANDBOX_INFO="restricted subprocess"
 if command -v bwrap &>/dev/null; then
@@ -256,7 +257,7 @@ elif command -v podman &>/dev/null; then
 elif command -v docker &>/dev/null; then
     SANDBOX_INFO="docker"
 fi
-log_ok "Backend ready (DB: ${HIREME_DB_PATH:-$ROOT_DIR/db/hireme_jobs.db} | Sandbox: $SANDBOX_INFO)."
+log_ok "Backend ready (DB: $RESOLVED_DB_PATH | Sandbox: $SANDBOX_INFO)."
 
 # ── Step 4: Frontend Dependencies ─────────────────────────────────────────────
 log_step "4/6" "Frontend Dependencies & Build"

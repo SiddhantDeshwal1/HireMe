@@ -226,23 +226,22 @@ def test_import_curated_boards_into_registry():
     res = import_curated_boards_into_registry()
     assert res["curated_imported"] == 100
     assert res["links_imported"] >= 9
-    assert res["total_active"] >= 100
+    assert res["total_active"] >= 59
 
     active_boards = get_active_source_boards()
-    active_urls = {b["source_url"] for b in active_boards}
     active_names = {b["employer_name"].lower() for b in active_boards}
 
-    # Verify required priority employers
+    # Verify required active priority employers
     required_names = [
         "stripe",
         "figma",
         "rubrik",
         "datadog",
         "cloudflare",
-        "razorpay",
-        "swiggy",
-        "zomato",
         "cred",
+        "meesho",
+        "groww",
+        "inmobi",
     ]
     for req in required_names:
         assert any(req in name for name in active_names), f"Missing priority employer: {req}"
@@ -252,7 +251,7 @@ def test_worker_read_links_uses_registry_and_fallback(tmp_path):
     """Verify read_links() prioritizes registry URLs and falls back to links.txt."""
     # When registry has active boards
     links = read_links()
-    assert len(links) >= 100
+    assert len(links) >= 59
     assert "https://boards.greenhouse.io/stripe" in links
 
     # Test fallback behavior when registry is empty

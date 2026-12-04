@@ -42,6 +42,7 @@ class LeverJobsScraper(BaseScraper):
         self.site_name = self.company_token
         self.site_url = site_url or f"https://jobs.lever.co/{self.company_token}"
         self.api_url = f"https://api.lever.co/v0/postings/{self.company_token}?mode=json"
+        self.last_error: str | None = None
 
         self._session = requests.Session(impersonate="chrome120")
         self._session.headers.update({
@@ -77,19 +78,32 @@ class LeverJobsScraper(BaseScraper):
         )
 
     def scrape_jobs(self, filters: SearchFilters) -> list[NormalizedJob]:
+        self.last_error = None
         limit = max(10, filters.max_pages * 15)
         api_url = f"https://api.lever.co/v0/postings/{self.company_token}?mode=json&limit={limit}"
         log.info("[Lever:%s] Scraping jobs keyword=%r from %s", self.company_token, filters.keyword, api_url)
         try:
             resp = self._session.get(api_url, timeout=25)
+            if getattr(resp, "status_code", None) == 404:
+                log.warning("[Lever:%s] Board not found (HTTP 404): %s", self.company_token, api_url)
+                self.last_error = f"HTTP 404: Board not found ({api_url})"
+                return []
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:
+            response = getattr(exc, "response", None)
+            status_code = getattr(response, "status_code", None)
+            if status_code == 404 or "404" in str(exc):
+                log.warning("[Lever:%s] Board not found (HTTP 404): %s", self.company_token, exc)
+                self.last_error = f"HTTP 404: Board not found ({api_url})"
+                return []
             log.error("[Lever:%s] API request failed: %s", self.company_token, exc)
+            self.last_error = f"API request failed: {exc}"
             return []
 
         if not isinstance(data, list):
             log.warning("[Lever:%s] Expected list response, got %s", self.company_token, type(data))
+            self.last_error = f"Expected list response, got {type(data).__name__}"
             return []
 
         log.info("[Lever:%s] Total jobs returned from API: %d", self.company_token, len(data))
