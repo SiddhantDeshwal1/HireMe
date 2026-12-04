@@ -1,4 +1,5 @@
 import { authHeaders } from '@/lib/auth';
+import { resolveBackendUrl } from '@/lib/backendUrl';
 
 export interface CareerFact {
   id: string;
@@ -33,10 +34,10 @@ export interface ListingHistory {
   lastCheckedAt: string | null;
   events: { type: string; observedAt: string; sourceUrl: string; changedFields: string[] }[];
 }
-const API = `${process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000'}/api/v1`;
+const getApiBase = () => `${resolveBackendUrl()}/api/v1`;
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API}${path}`, { ...options, headers: { ...authHeaders(), 'Content-Type': 'application/json' }, signal: options.signal ?? AbortSignal.timeout(15000) });
+  const response = await fetch(`${getApiBase()}${path}`, { ...options, headers: { ...authHeaders(), 'Content-Type': 'application/json' }, signal: options.signal ?? AbortSignal.timeout(15000) });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(response.status === 401 ? 'Sign in to access your career information.' : typeof body?.detail === 'string' ? body.detail : 'Could not complete the request. Please try again.');

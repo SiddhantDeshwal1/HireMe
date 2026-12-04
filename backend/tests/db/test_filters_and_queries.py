@@ -10,7 +10,6 @@ Covers:
 """
 import pytest
 import sys
-import asyncio
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -246,23 +245,17 @@ def test_database_and_main_endpoint_aliases():
     assert found is True
 
     # Test get_jobs FastAPI endpoint handler directly
-    loop = asyncio.new_event_loop()
-    try:
-        resp = loop.run_until_complete(
-            get_jobs(
-                organisations="Google",
-                employment_type="Full-time",
-                work_arrangement="Onsite",
-                min_exp=2.0,
-                max_exp=6.0,
-                sort_by="experience",
-            )
-        )
-        assert "data" in resp
-        assert "pagination" in resp
-        assert resp["pagination"]["page"] == 1
-    finally:
-        loop.close()
+    resp = get_jobs(
+        organisations="Google",
+        employment_type="Full-time",
+        work_arrangement="Onsite",
+        min_exp=2.0,
+        max_exp=6.0,
+        sort_by="experience",
+    )
+    assert "data" in resp
+    assert "pagination" in resp
+    assert resp["pagination"]["page"] == 1
 
     # Verify FastAPI routes
     routes = {r.path for r in app.routes if hasattr(r, "path")}

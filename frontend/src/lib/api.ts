@@ -7,6 +7,7 @@
 
 import { RAW_MOCK_JOBS } from '@/data/mockJobs';
 import { authHeaders, getAccessToken } from '@/lib/auth';
+import { resolveBackendUrl } from '@/lib/backendUrl';
 import { calculateMatchScore } from '@/lib/matchScore';
 import {
   AdminScraperStatus,
@@ -19,19 +20,77 @@ import {
   JobFilters,
   JobPosting,
   PaginatedResponse,
+  PaginationDetails,
   ResumeAnalysisResult,
   UserPreferences,
   UserProfile,
   UserProfileDashboard,
 } from '@/types/job';
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000';
-const API_BASE = `${BACKEND_URL}/api/v1`;
+function getApiBase(): string {
+  return `${resolveBackendUrl()}/api/v1`;
+}
 
 // Client-side query cache (stale-while-revalidate pattern)
 const clientCache = new Map<string, { data: PaginatedResponse<JobPosting>; timestamp: number }>();
 const singleJobCache = new Map<string, { data: JobPosting; timestamp: number }>();
-const CACHE_TTL_MS = 45_000; // 45 seconds
+const CACHE_TTL_MS = 300_000; // 5 minutes
+
+export interface ExploreSessionSnapshot {
+  queryKey: string;
+  returnHref: string;
+  jobs: JobPosting[];
+  pagination: PaginationDetails;
+  isSampleData: boolean;
+  selectedJob: JobPosting | null;
+  resumeSkills: string[];
+  hasResume: boolean;
+  resumeLoadedForUser: string | null;
+}
+
+const DEFAULT_EXPLORE_PAGINATION: PaginationDetails = {
+  page: 1,
+  limit: 20,
+  totalMatching: 0,
+  totalPages: 1,
+  hasNextPage: false,
+  hasPrevPage: false,
+};
+
+let exploreSessionCache: ExploreSessionSnapshot | null = null;
+let hasLoadedLiveFeed = false;
+
+export function getExploreSessionSnapshot(): ExploreSessionSnapshot | null {
+  return exploreSessionCache;
+}
+
+export function setExploreSessionSnapshot(
+  patch: Partial<ExploreSessionSnapshot> | null
+): ExploreSessionSnapshot | null {
+  if (patch === null) {
+    exploreSessionCache = null;
+    return null;
+  }
+  const base: ExploreSessionSnapshot = exploreSessionCache ?? {
+    queryKey: '',
+    returnHref: '/explore',
+    jobs: [],
+    pagination: DEFAULT_EXPLORE_PAGINATION,
+    isSampleData: false,
+    selectedJob: null,
+    resumeSkills: [],
+    hasResume: false,
+    resumeLoadedForUser: null,
+  };
+  exploreSessionCache = {
+    ...base,
+    ...patch,
+  };
+  if (exploreSessionCache.jobs.length > 0 && !exploreSessionCache.isSampleData) {
+    hasLoadedLiveFeed = true;
+  }
+  return exploreSessionCache;
+}
 
 const FX_RATES_TO_USD: Record<string, number> = {
   USD: 1,
@@ -194,7 +253,7 @@ function buildJobsQuery(filters: JobFilters, limit: number = 10, preferences?: U
   params.set('page', String(filters.page || 1));
   params.set('limit', String(filters.limit || limit));
 
-  return `${API_BASE}/jobs?${params.toString()}`;
+  return `${getApiBase()}/jobs?${params.toString()}`;
 }
 
 function scoreJobs(jobs: JobPosting[], preferences: UserPreferences): JobPosting[] {
@@ -204,13 +263,130 @@ function scoreJobs(jobs: JobPosting[], preferences: UserPreferences): JobPosting
   });
 }
 
+export interface FetchJobsOptions {
+  allowMockFallback?: boolean;
+}
+
+const JOBS_FETCH_TIMEOUT_MS = 15_000;
+const JOBS_RETRY_DELAY_MS = 300;
+const TRANSIENT_STATUS_CODES = new Set([502, 503, 504]);
+
+function createAbortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function isCallerAbortError(err: unknown, callerSignal?: AbortSignal): boolean {
+  if (callerSignal?.aborted) return true;
+  if (!err || typeof err !== 'object') return false;
+  return (err as { name?: string }).name === 'AbortError';
+}
+
+function createTimeoutOrCombinedSignal(
+  callerSignal?: AbortSignal,
+  timeoutMs: number = JOBS_FETCH_TIMEOUT_MS
+): { signal: AbortSignal; cleanup: () => void } {
+  if (!callerSignal) {
+    return {
+      signal: AbortSignal.timeout(timeoutMs),
+      cleanup: () => {},
+    };
+  }
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+    return {
+      signal: AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]),
+      cleanup: () => {},
+    };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    const timeoutErr =
+      typeof DOMException !== 'undefined'
+        ? new DOMException('Request timed out.', 'TimeoutError')
+        : Object.assign(new Error('Request timed out.'), { name: 'TimeoutError' });
+    controller.abort(timeoutErr);
+  }, timeoutMs);
+  const onAbort = () => {
+    clearTimeout(timer);
+    controller.abort(callerSignal.reason ?? createAbortError());
+  };
+  if (callerSignal.aborted) {
+    onAbort();
+  } else {
+    callerSignal.addEventListener('abort', onAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+function waitBeforeRetry(ms: number, callerSignal?: AbortSignal): Promise<void> {
+  if (callerSignal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      callerSignal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    callerSignal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export function peekCachedJobs(
+  filters: JobFilters,
+  preferences: UserPreferences,
+  limit: number = 10
+): PaginatedResponse<JobPosting> | null {
+  const actualLimit = filters.limit || limit;
+  const url = buildJobsQuery(filters, actualLimit, preferences);
+  const cached = clientCache.get(url);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return {
+      ...cached.data,
+      fromCache: true,
+    };
+  }
+  return null;
+}
+
+export function peekCachedJobById(jobId: string): JobPosting | null {
+  if (!jobId) return null;
+  const now = Date.now();
+  const cached = singleJobCache.get(jobId);
+  if (cached && now - cached.timestamp < CACHE_TTL_MS) {
+    return cached.data;
+  }
+  if (exploreSessionCache?.selectedJob?.id === jobId) {
+    return exploreSessionCache.selectedJob;
+  }
+  return exploreSessionCache?.jobs.find((job) => job.id === jobId) ?? null;
+}
+
 export async function fetchJobs(
   filters: JobFilters,
   preferences: UserPreferences,
   limit: number = 10,
   forceFresh: boolean = false,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: FetchJobsOptions
 ): Promise<PaginatedResponse<JobPosting>> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
   const actualLimit = filters.limit || limit;
   const url = buildJobsQuery(filters, actualLimit, preferences);
   const now = Date.now();
@@ -226,26 +402,74 @@ export async function fetchJobs(
     }
   }
 
-  try {
-    const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(8000), headers: authHeaders() });
-    if (res.ok) {
-      const body = (await res.json()) as PaginatedResponse<JobPosting>;
-      const result: PaginatedResponse<JobPosting> = {
-        data: body.data,
-        pagination: body.pagination,
-        fromCache: body.fromCache,
-      };
-      clientCache.set(url, { data: result, timestamp: now });
-      return result;
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal?.aborted) {
+      throw createAbortError();
     }
-  } catch (e: unknown) {
-    if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') {
-      throw e;
+
+    const { signal: reqSignal, cleanup } = createTimeoutOrCombinedSignal(signal, JOBS_FETCH_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { signal: reqSignal, headers: authHeaders() });
+      if (signal?.aborted) {
+        throw createAbortError();
+      }
+      if (res.ok) {
+        const body = (await res.json()) as PaginatedResponse<JobPosting>;
+        if (signal?.aborted) {
+          throw createAbortError();
+        }
+        const result: PaginatedResponse<JobPosting> = {
+          data: body.data,
+          pagination: body.pagination,
+          fromCache: body.fromCache,
+        };
+        clientCache.set(url, { data: result, timestamp: Date.now() });
+        if (!result.isMockData) {
+          hasLoadedLiveFeed = true;
+        }
+        return result;
+      }
+
+      lastError = new Error(`Jobs request failed (${res.status}).`);
+      if (attempt === 0 && TRANSIENT_STATUS_CODES.has(res.status)) {
+        await waitBeforeRetry(JOBS_RETRY_DELAY_MS, signal);
+        continue;
+      }
+      break;
+    } catch (e: unknown) {
+      if (isCallerAbortError(e, signal)) {
+        throw e instanceof Error ? e : createAbortError();
+      }
+      lastError = e;
+      if (attempt === 0) {
+        await waitBeforeRetry(JOBS_RETRY_DELAY_MS, signal);
+        continue;
+      }
+      console.warn('Backend fetch error:', e);
+    } finally {
+      cleanup();
     }
-    console.warn('Backend fetch error, using fallback:', e);
   }
 
-  // Fallback to local mock data if offline
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
+  const hasLiveSessionData =
+    hasLoadedLiveFeed ||
+    clientCache.size > 0 ||
+    Boolean(exploreSessionCache && !exploreSessionCache.isSampleData && exploreSessionCache.jobs.length > 0);
+  const allowMockFallback = options?.allowMockFallback ?? !hasLiveSessionData;
+
+  if (!allowMockFallback) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Unable to load live job listings. Please try again.');
+  }
+
+  // Fallback to local mock data only when backend is unreachable and no live feed is loaded yet
   return fetchJobsMock(filters, preferences, actualLimit);
 }
 
@@ -254,27 +478,34 @@ export async function fetchJobById(
   preferences: UserPreferences,
   signal?: AbortSignal
 ): Promise<JobPosting | null> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
   const now = Date.now();
   const cached = singleJobCache.get(jobId);
   if (cached && now - cached.timestamp < CACHE_TTL_MS) {
     return cached.data;
   }
 
+  const { signal: reqSignal, cleanup } = createTimeoutOrCombinedSignal(signal, 10_000);
   try {
-    const res = await fetch(`${API_BASE}/jobs/${encodeURIComponent(jobId)}`, {
-      signal: signal ?? AbortSignal.timeout(5000),
+    const res = await fetch(`${getApiBase()}/jobs/${encodeURIComponent(jobId)}`, {
+      signal: reqSignal,
       headers: authHeaders(),
     });
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     if (res.ok) {
       const job = (await res.json()) as JobPosting;
-      singleJobCache.set(jobId, { data: job, timestamp: now });
+      singleJobCache.set(jobId, { data: job, timestamp: Date.now() });
       return job;
     }
     if (res.status === 404) return null;
     throw new Error(`Job request failed (${res.status}).`);
   } catch (e: unknown) {
-    if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') {
-      throw e;
+    if (isCallerAbortError(e, signal)) {
+      throw e instanceof Error ? e : createAbortError();
     }
     const found = (RAW_MOCK_JOBS as JobPosting[]).find((job) => job.id === jobId);
     if (found) {
@@ -282,6 +513,8 @@ export async function fetchJobById(
       return { ...found, isSampleData: true, matchScore: score, matchReasons: reasons };
     }
     throw new Error('Job details could not be loaded. Check your connection and try again.');
+  } finally {
+    cleanup();
   }
 }
 
@@ -565,7 +798,7 @@ export async function fetchSimilarJobs(
   signal?: AbortSignal
 ): Promise<JobPosting[]> {
   try {
-    const res = await fetch(`${API_BASE}/jobs/${encodeURIComponent(jobId)}/similar?limit=${limit}`, {
+    const res = await fetch(`${getApiBase()}/jobs/${encodeURIComponent(jobId)}/similar?limit=${limit}`, {
       signal: signal ?? AbortSignal.timeout(5000),
     });
     if (res.ok) {
@@ -583,7 +816,7 @@ export async function fetchSimilarJobs(
 
 export async function fetchCompanies(): Promise<CompanyOption[]> {
   try {
-    const res = await fetch(`${API_BASE}/companies`, { signal: AbortSignal.timeout(4000) });
+    const res = await fetch(`${getApiBase()}/companies`, { signal: AbortSignal.timeout(4000) });
     if (res.ok) {
       return (await res.json()) as CompanyOption[];
     }
@@ -597,7 +830,7 @@ export async function fetchCompanies(): Promise<CompanyOption[]> {
 async function requestApi<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(`${getApiBase()}${path}`, {
       ...options,
       headers: {
         ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
@@ -642,7 +875,7 @@ export async function completeOnboardingApi(
   const token = getAccessToken();
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/user/onboarding/complete`, {
+    response = await fetch(`${getApiBase()}/user/onboarding/complete`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -939,7 +1172,7 @@ export function buildSanitizedCandidateContext(
 
 export async function fetchChatStatus(): Promise<ChatStatusResponse> {
   try {
-    const res = await fetch(`${API_BASE}/chat/status`, {
+    const res = await fetch(`${getApiBase()}/chat/status`, {
       signal: AbortSignal.timeout(3000),
     });
     if (res.ok) {
@@ -977,7 +1210,7 @@ export async function streamChatCompletion(
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
   try {
-    const res = await fetch(`${API_BASE}/chat/stream`, {
+    const res = await fetch(`${getApiBase()}/chat/stream`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

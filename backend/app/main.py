@@ -72,7 +72,11 @@ from app.ai.guardrails.chat_guardrails import check_rate_limit
 from app.ai.providers.chat_agent import get_chat_status, stream_nvidia_chat, complete_nvidia_chat
 from app.core.notifications import send_test_webhook_alert
 from app.core.cache import cache
-from app.ai.resume.analyzer import analyze_resume_text, extract_text_from_pdf
+from app.ai.resume.analyzer import (
+    analyze_resume_text,
+    extract_text_from_pdf,
+    merge_extracted_profile_fields,
+)
 from app.services.matching_engine import calculate_match_score
 from app.scrapers.worker import periodic_worker, worker_telemetry, scrape_all_sites, add_career_link, read_links
 from urllib.parse import urlparse
@@ -192,7 +196,7 @@ class LoginRequest(BaseModel):
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @app.get("/api/health")
-async def health():
+def health():
     """Health check, database metrics, and cache statistics."""
     db_stats = get_db_stats()
     cache_stats = cache.stats()
@@ -218,7 +222,7 @@ async def clear_cache(admin_user: dict = Depends(require_admin_user)):
 
 
 @app.get("/api/v1/companies")
-async def get_companies():
+def get_companies():
     """Return live list of tracked companies and active opening counts."""
     cache_key = "companies:list"
     cached = cache.get(cache_key)
@@ -231,7 +235,7 @@ async def get_companies():
 
 @app.get("/api/jobs", response_model=JobsResponse)
 @app.get("/api/v1/jobs", response_model=JobsResponse)
-async def get_jobs(
+def get_jobs(
     q: str | None = Query(None, description="Full-text search keyword"),
     companies: str | None = Query(None, description="Comma-separated company names"),
     organisations: str | None = Query(None, description="Alias for companies"),
@@ -475,7 +479,7 @@ async def get_jobs(
 
 @app.get("/api/jobs/{job_id}")
 @app.get("/api/v1/jobs/{job_id}")
-async def get_job(
+def get_job(
     job_id: str,
     current_user: dict | None = Depends(get_current_user_optional),
 ):
@@ -524,7 +528,7 @@ async def get_job(
 
 
 @app.get("/api/v1/jobs/{job_id}/similar")
-async def get_similar_jobs_endpoint(
+def get_similar_jobs_endpoint(
     job_id: str,
     limit: int = Query(5, ge=1, le=20),
 ):
@@ -540,7 +544,7 @@ async def get_similar_jobs_endpoint(
 
 
 @app.post("/api/v1/jobs/{job_id}/report-dead")
-async def report_dead(job_id: str, body: ReportDeadRequest):
+def report_dead(job_id: str, body: ReportDeadRequest):
     """Report a dead or expired job listing in DB."""
     count = report_job_dead_in_db(job_id)
     cache.invalidate_all()
@@ -554,7 +558,7 @@ async def report_dead(job_id: str, body: ReportDeadRequest):
 # ── Authentication & Multi-User Identity (Phase 9) ───────────────────────────
 
 @app.post("/api/v1/auth/register", status_code=status.HTTP_201_CREATED)
-async def register(req: UserRegisterRequest):
+def register(req: UserRegisterRequest):
     """Register a new candidate account with password hashing and JWT token."""
     existing = get_user_by_username(req.username)
     if existing:
@@ -578,7 +582,7 @@ async def register(req: UserRegisterRequest):
 
 
 @app.post("/api/v1/auth/login")
-async def login(credentials: LoginRequest):
+def login(credentials: LoginRequest):
     """
     Authenticate user and return signed JWT access token.
     New accounts must be created through the registration endpoint.
@@ -604,7 +608,7 @@ async def login(credentials: LoginRequest):
 
 
 @app.get("/api/v1/auth/me")
-async def get_current_user_profile(user: dict = Depends(require_current_user)):
+def get_current_user_profile(user: dict = Depends(require_current_user)):
     """Fetch profile of currently authenticated bearer user."""
     safe_user = dict(user)
     safe_user.pop("password_hash", None)
@@ -614,7 +618,7 @@ async def get_current_user_profile(user: dict = Depends(require_current_user)):
 # ── User-Isolated Saved Jobs (Database Persisted) ──────────────────────────────
 
 @app.get("/api/v1/user/saved-jobs")
-async def get_saved_jobs(
+def get_saved_jobs(
     username: str | None = None,
     current_user: dict = Depends(require_current_user),
 ):
@@ -626,7 +630,7 @@ async def get_saved_jobs(
 
 
 @app.post("/api/v1/user/saved-jobs/{job_id}", status_code=status.HTTP_201_CREATED)
-async def save_job(
+def save_job(
     job_id: str,
     username: str | None = None,
     current_user: dict = Depends(require_current_user),
@@ -639,7 +643,7 @@ async def save_job(
 
 
 @app.delete("/api/v1/user/saved-jobs/{job_id}")
-async def unsave_job(
+def unsave_job(
     job_id: str,
     username: str | None = None,
     current_user: dict = Depends(require_current_user),
@@ -714,7 +718,7 @@ class JobApplicationRequest(BaseModel):
 
 
 @app.get("/api/v1/user/applications/outcomes")
-async def get_user_application_outcomes_endpoint(
+def get_user_application_outcomes_endpoint(
     current_user: dict = Depends(require_current_user),
 ):
     """Aggregate application outcomes and response rates with sample-size safeguards."""
@@ -726,7 +730,7 @@ async def get_user_application_outcomes_endpoint(
 
 
 @app.get("/api/v1/user/applications")
-async def get_user_applications_endpoint(
+def get_user_applications_endpoint(
     username: str | None = None,
     current_user: dict = Depends(require_current_user),
 ):
@@ -740,7 +744,7 @@ async def get_user_applications_endpoint(
 
 
 @app.post("/api/v1/user/applications", status_code=status.HTTP_201_CREATED)
-async def record_user_application_endpoint(
+def record_user_application_endpoint(
     payload: JobApplicationRequest,
     current_user: dict = Depends(require_current_user),
 ):
@@ -765,7 +769,7 @@ class ApplicationStatusUpdate(BaseModel):
 
 
 @app.patch("/api/v1/user/applications/{app_id}")
-async def update_user_application_endpoint(
+def update_user_application_endpoint(
     app_id: str,
     payload: ApplicationStatusUpdate,
     current_user: dict = Depends(require_current_user),
@@ -777,7 +781,7 @@ async def update_user_application_endpoint(
 
 
 @app.delete("/api/v1/user/applications/{app_id}")
-async def delete_user_application_endpoint(
+def delete_user_application_endpoint(
     app_id: str,
     username: str | None = None,
     current_user: dict = Depends(require_current_user),
@@ -811,21 +815,6 @@ class OnboardingCompleteRequest(BaseModel):
     profile: dict[str, Any] | None = None
 
 
-_RESUME_AUTOFILL_SCALAR_FIELDS = (
-    "firstName",
-    "lastName",
-    "email",
-    "phone",
-    "location",
-    "currentTitle",
-    "linkedinUrl",
-    "githubUrl",
-    "portfolioUrl",
-    "leetcodeUrl",
-    "codeforcesUrl",
-)
-
-
 def _apply_resume_analysis_to_profile(
     username: str,
     stored_file_name: str,
@@ -856,14 +845,7 @@ def _apply_resume_analysis_to_profile(
         update_data["yearsOfExperience"] = analysis["experienceYears"]
 
     extracted = analysis.get("extractedProfile") or {}
-    for field in _RESUME_AUTOFILL_SCALAR_FIELDS:
-        extracted_val = str(extracted.get(field) or "").strip()
-        existing_val = str(current_profile.get(field) or "").strip()
-        if not existing_val and extracted_val:
-            update_data[field] = extracted_val
-
-    if not current_profile.get("bestProjects") and extracted.get("bestProjects"):
-        update_data["bestProjects"] = extracted["bestProjects"]
+    update_data.update(merge_extracted_profile_fields(current_profile, analysis))
 
     updated_profile = update_user_profile(username=username, data=update_data)
 
@@ -903,7 +885,7 @@ def _apply_resume_analysis_to_profile(
 
 
 @app.get("/api/v1/user/profile")
-async def get_user_profile_endpoint(
+def get_user_profile_endpoint(
     username: str | None = None,
     current_user: dict = Depends(require_current_user),
 ):
@@ -912,7 +894,7 @@ async def get_user_profile_endpoint(
 
 
 @app.put("/api/v1/user/profile")
-async def update_user_profile_endpoint(
+def update_user_profile_endpoint(
     body: ProfileUpdateRequest,
     username: str | None = None,
     current_user: dict = Depends(require_current_user),
@@ -932,7 +914,7 @@ async def update_user_profile_endpoint(
 
 
 @app.post("/api/v1/user/onboarding/complete")
-async def complete_onboarding_endpoint(
+def complete_onboarding_endpoint(
     body: OnboardingCompleteRequest | None = None,
     current_user: dict = Depends(require_current_user),
 ):
@@ -1017,7 +999,7 @@ def _validate_resume_text(text: str) -> str:
 
 
 @app.post("/api/v1/resume/parse")
-async def parse_resume_endpoint(
+def parse_resume_endpoint(
     payload: ResumeParseRequest,
     current_user: dict = Depends(require_current_user),
 ):

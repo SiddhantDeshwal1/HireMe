@@ -1,12 +1,42 @@
 import test, { beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { registerHooks } from 'node:module';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const srcDir = path.resolve(__dirname, '..');
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('@/')) {
+      const base = path.join(srcDir, specifier.slice(2));
+      for (const candidate of [
+        `${base}.ts`,
+        `${base}.tsx`,
+        `${base}.mts`,
+        `${base}.js`,
+        `${base}.mjs`,
+        path.join(base, 'index.ts'),
+      ]) {
+        if (existsSync(candidate)) {
+          return nextResolve(pathToFileURL(candidate).href, context);
+        }
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const {
   authenticateAccount,
   authHeaders,
   clearAccessToken,
   getAccessToken,
   restoreSession,
-} from './auth.ts';
+} = await import('./auth.ts');
+const { resolveBackendUrl } = await import('./backendUrl.ts');
 
 const originalFetch = globalThis.fetch;
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -57,13 +87,63 @@ test('invalid credentials reject without a token or an implicit registration req
   assert.deepEqual(authHeaders(), {});
 });
 
-test('an offline sign-in rejects and creates no local identity token', async () => {
+test('an offline sign-in rejects after retry and creates no local identity token', async () => {
   let attempts = 0;
   globalThis.fetch = async () => { attempts++; throw new TypeError('Failed to fetch'); };
   await assert.rejects(authenticateAccount('login', 'admin', 'admin'), /Could not reach the sign-in service/);
-  assert.equal(attempts, 1);
+  assert.equal(attempts, 2);
   assert.equal(getAccessToken(), null);
   assert.equal(stored.size, 0);
+});
+
+test('authenticateAccount retries once on transient network error and succeeds on the second attempt', async () => {
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts++;
+    if (attempts === 1) {
+      throw new TypeError('Failed to fetch');
+    }
+    return response({ accessToken: 'recovered-token', user });
+  };
+  const result = await authenticateAccount('login', 'jules', 'password');
+  assert.deepEqual(result, user);
+  assert.equal(attempts, 2);
+  assert.equal(getAccessToken(), 'recovered-token');
+  assert.equal(stored.get(tokenKey), 'recovered-token');
+});
+
+test('authenticateAccount does not retry on HTTP 401', async () => {
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts++;
+    return response({ detail: 'Invalid username or password.' }, 401);
+  };
+  await assert.rejects(
+    authenticateAccount('login', 'jules', 'wrong-password'),
+    /Invalid username or password\./,
+  );
+  assert.equal(attempts, 1);
+  assert.equal(getAccessToken(), null);
+  assert.equal(stored.has(tokenKey), false);
+});
+
+test('resolveBackendUrl rewrites localhost to window.location.hostname on a non-localhost hostname', () => {
+  const previousBackendEnv = process.env.NEXT_PUBLIC_BACKEND_URL;
+  process.env.NEXT_PUBLIC_BACKEND_URL = 'http://localhost:8000';
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { location: { hostname: '10.243.18.60' } },
+  });
+  try {
+    assert.equal(resolveBackendUrl(), 'http://10.243.18.60:8000');
+  } finally {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+    if (previousBackendEnv === undefined) {
+      delete process.env.NEXT_PUBLIC_BACKEND_URL;
+    } else {
+      process.env.NEXT_PUBLIC_BACKEND_URL = previousBackendEnv;
+    }
+  }
 });
 
 test('successful login stores the server token and sends a normalized username without changing the password', async () => {
