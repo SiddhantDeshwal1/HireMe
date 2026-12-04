@@ -1,7 +1,7 @@
 """
 HireMe Notification & Webhook Alert Engine
 ==========================================
-Dispatches personalized role alerts to verified email and Telegram destinations.
+Dispatches personalized role alerts to verified email destinations.
 Includes delivery records, quiet hours suppression, and daily digest formatting.
 """
 from __future__ import annotations
@@ -11,13 +11,18 @@ import logging
 import os
 import re
 import smtplib
+import socket
+import ssl
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 from typing import Any
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from curl_cffi import requests
+
+import app.core.config  # noqa: F401  # ensure root .env is loaded for CLI/service calls
 
 log = logging.getLogger(__name__)
 
@@ -336,27 +341,6 @@ def format_discord_payload(job: dict[str, Any], score: int) -> dict[str, Any]:
     }
 
 
-def format_telegram_payload(job: dict[str, Any], score: int | None) -> dict[str, Any]:
-    """Format a Telegram bot message payload."""
-    title = job.get("title", "Role")
-    company_obj = job.get("company") if isinstance(job.get("company"), dict) else {}
-    company = job.get("company_name") or company_obj.get("name", "Company")
-    apply_url = job.get("apply_url") or job.get("applyUrl", "")
-    work_setup = job.get("work_setup") or job.get("workSetup", "unknown")
-    skills = job.get("skills", [])
-    skills_str = ", ".join(skills[:4]) if skills else "Not listed"
-
-    text = (
-        f"New role matching your HireMe alert{f' ({score}% match)' if score is not None else ''}\n\n"
-        f"{title}\nCompany: {company}\nSetup: {work_setup}\n"
-        f"Skills: {skills_str}\nApply: {apply_url}"
-    )
-    return {
-        "text": text,
-        "disable_web_page_preview": True,
-    }
-
-
 def format_generic_payload(job: dict[str, Any], score: int) -> dict[str, Any]:
     """Format a standard JSON webhook payload."""
     return {
@@ -375,7 +359,7 @@ def format_daily_digest(
 ) -> dict[str, Any]:
     """
     Format a summarized daily digest of matched jobs for a user.
-    Supports 'discord', 'telegram', and 'generic' (or 'email') channel formats.
+    Supports 'discord' and 'generic' (or 'email') channel formats.
     """
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     total_jobs = len(jobs)
@@ -408,24 +392,6 @@ def format_daily_digest(
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 }
             ],
-        }
-
-    elif channel.lower() == "telegram":
-        lines = [
-            f"📋 *HireMe Daily Job Digest for @{username}* — `{date_str}`\n",
-            f"Found *{total_jobs}* new opening(s) matching your criteria:\n",
-        ]
-        for j in jobs[:10]:
-            title = j.get("title", "Role")
-            company = j.get("company_name") or j.get("company", {}).get("name", "Company")
-            url = j.get("apply_url") or j.get("applyUrl", "https://hireme.dev")
-            score = j.get("matchScore")
-            score_label = f" (`{score}% match`)" if isinstance(score, (int, float)) and not isinstance(score, bool) and 0 <= score <= 100 else ""
-            lines.append(f"• *{title}* at {company}{score_label}\n  [Apply Here]({url})")
-        return {
-            "text": "\n".join(lines),
-            "parse_mode": "Markdown",
-            "disable_web_page_preview": True,
         }
 
     else:
@@ -467,15 +433,138 @@ def send_webhook_alert(webhook: dict[str, Any], job: dict[str, Any], score: int)
         return False
 
 
+def _redact_secret(value: Any, secret: str = "") -> str:
+    """Return a string representation with any sensitive credential redacted."""
+    text = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
+    if secret:
+        text = text.replace(secret, "***")
+    return text
+
+
+def _parse_email_address(raw_value: str) -> tuple[str, str]:
+    """Parse an email address (optionally with display name) and validate basic syntax."""
+    cleaned = raw_value.strip()
+    if not cleaned or "\r" in cleaned or "\n" in cleaned:
+        return "", ""
+    display_name, addr = parseaddr(cleaned)
+    addr = addr.strip()
+    if not addr or "@" not in addr or any(ch.isspace() for ch in addr):
+        return "", ""
+    local_part, _, domain = addr.partition("@")
+    if not local_part or not domain or "." not in domain:
+        return "", ""
+    return display_name.strip(), addr
+
+
+def _build_email_message(
+    destination: str,
+    subject: str,
+    body: str,
+    sender: str,
+    html_body: str | None = None,
+    reply_to: str | None = None,
+) -> tuple[EmailMessage, str, str]:
+    """Construct an RFC-compliant EmailMessage with Date, Message-ID, and Reply-To."""
+    sender_name, sender_addr = _parse_email_address(sender)
+    if not sender_addr:
+        raise ValueError("Invalid ALERT_SMTP_FROM address")
+
+    dest_name, dest_addr = _parse_email_address(destination)
+    if not dest_addr:
+        raise ValueError("Invalid destination email address")
+
+    clean_subject = subject.replace("\r", " ").replace("\n", " ").strip()
+    sender_domain = sender_addr.rsplit("@", 1)[1]
+
+    reply_to_addr = sender_addr
+    if reply_to:
+        reply_name, parsed_reply = _parse_email_address(reply_to)
+        if parsed_reply:
+            reply_to_addr = formataddr((reply_name, parsed_reply)) if reply_name else parsed_reply
+
+    message = EmailMessage()
+    message["From"] = formataddr((sender_name, sender_addr)) if sender_name else sender_addr
+    message["To"] = formataddr((dest_name, dest_addr)) if dest_name else dest_addr
+    message["Subject"] = clean_subject
+    message["Date"] = formatdate(localtime=True)
+    message["Message-ID"] = make_msgid(domain=sender_domain)
+    message["Reply-To"] = reply_to_addr
+    message.set_content(body)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
+    return message, sender_addr, dest_addr
+
+
+def _can_use_resend_https_fallback(host: str, password: str) -> bool:
+    return host.strip().lower() == "smtp.resend.com" and password.strip().startswith("re_")
+
+
+def _send_email_via_resend_api(
+    sender: str,
+    destination: str,
+    subject: str,
+    body: str,
+    *,
+    html_body: str | None = None,
+    reply_to: str | None = None,
+    api_key: str,
+) -> bool:
+    """Deliver email via Resend's official HTTPS API when outbound SMTP ports are blocked."""
+    clean_key = api_key.strip()
+    payload: dict[str, Any] = {
+        "from": sender,
+        "to": [destination],
+        "subject": subject,
+        "text": body,
+    }
+    if html_body:
+        payload["html"] = html_body
+    if reply_to:
+        payload["reply_to"] = reply_to
+
+    try:
+        resp = requests.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {clean_key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=10,
+            allow_redirects=False,
+        )
+        if resp.status_code in (200, 201):
+            email_id = ""
+            try:
+                email_id = str(resp.json().get("id") or "")
+            except Exception:
+                pass
+            log.info(
+                "Email alert delivered via Resend HTTPS API fallback to %s (id=%s)",
+                destination,
+                email_id or "unknown",
+            )
+            return True
+        log.error(
+            "Resend HTTPS API fallback failed (status=%s): %s",
+            resp.status_code,
+            _redact_secret(resp.text[:300], clean_key),
+        )
+        return False
+    except Exception as exc:
+        log.error(
+            "Resend HTTPS API fallback error (%s): %s",
+            type(exc).__name__,
+            _redact_secret(exc, clean_key),
+        )
+        return False
+
+
 def is_email_configured() -> bool:
-    """Return True when SMTP host and sender address are configured."""
-    return bool(os.getenv("ALERT_SMTP_HOST", "").strip() and os.getenv("ALERT_SMTP_FROM", "").strip())
-
-
-def is_telegram_configured() -> bool:
-    """Return True when a valid Telegram bot token format is configured."""
-    token = os.getenv("ALERT_TELEGRAM_BOT_TOKEN", "").strip()
-    return bool(re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token))
+    """Return True when SMTP host and a valid sender address are configured."""
+    host = os.getenv("ALERT_SMTP_HOST", "").strip()
+    _, sender_addr = _parse_email_address(os.getenv("ALERT_SMTP_FROM", ""))
+    return bool(host and sender_addr)
 
 
 def _send_email(destination: str, subject: str, body: str, html_body: str | None = None) -> bool:
@@ -484,32 +573,103 @@ def _send_email(destination: str, subject: str, body: str, html_body: str | None
     if not host or not sender:
         log.warning("Email alert unavailable: ALERT_SMTP_HOST or ALERT_SMTP_FROM is missing")
         return False
+
     try:
         port = int(os.getenv("ALERT_SMTP_PORT", "587"))
-        message = EmailMessage()
-        message["From"] = sender
-        message["To"] = destination
-        message["Subject"] = subject
-        message.set_content(body)
-        if html_body:
-            message.add_alternative(html_body, subtype="html")
-        smtp_type = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
-        with smtp_type(host, port, timeout=10) as smtp:
-            smtp.ehlo()
-            if port != 465:
-                smtp.starttls()
+    except ValueError:
+        log.warning("Email alert unavailable: invalid ALERT_SMTP_PORT")
+        return False
+
+    reply_to = os.getenv("ALERT_SMTP_REPLY_TO", "").strip() or None
+    try:
+        message, _sender_addr, dest_addr = _build_email_message(
+            destination=destination,
+            subject=subject,
+            body=body,
+            sender=sender,
+            html_body=html_body,
+            reply_to=reply_to,
+        )
+    except ValueError as exc:
+        log.warning("Email alert rejected before send: %s", exc)
+        return False
+
+    username = os.getenv("ALERT_SMTP_USERNAME", "").strip()
+    password = os.getenv("ALERT_SMTP_PASSWORD", "")
+    if host.lower() == "smtp.gmail.com" and password:
+        # Google App Passwords are often copied with 4-char space groups.
+        password = password.replace(" ", "")
+
+    context = ssl.create_default_context()
+    try:
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, timeout=10, context=context) as smtp:
                 smtp.ehlo()
-            username = os.getenv("ALERT_SMTP_USERNAME", "").strip()
-            password = os.getenv("ALERT_SMTP_PASSWORD", "")
-            if host.lower() == "smtp.gmail.com" and password:
-                # Google App Passwords are often copied with 4-char space groups.
-                password = password.replace(" ", "")
-            if username and password:
-                smtp.login(username, password)
-            smtp.send_message(message)
+                if username and password:
+                    smtp.login(username, password)
+                smtp.send_message(message)
+        else:
+            with smtplib.SMTP(host, port, timeout=10) as smtp:
+                smtp.ehlo()
+                smtp.starttls(context=context)
+                smtp.ehlo()
+                if username and password:
+                    smtp.login(username, password)
+                smtp.send_message(message)
         return True
-    except Exception:
-        log.exception("Email alert delivery failed")
+    except smtplib.SMTPAuthenticationError as exc:
+        log.error(
+            "Email alert SMTP authentication failed for %s:%s (code=%s): %s",
+            host,
+            port,
+            exc.smtp_code,
+            _redact_secret(exc.smtp_error, password),
+        )
+        return False
+    except smtplib.SMTPRecipientsRefused as exc:
+        log.warning(
+            "Email alert recipient refused by %s:%s: %s",
+            host,
+            port,
+            _redact_secret(list(exc.recipients.keys()), password),
+        )
+        return False
+    except smtplib.SMTPDataError as exc:
+        log.error(
+            "Email alert SMTP data error from %s:%s (code=%s): %s",
+            host,
+            port,
+            exc.smtp_code,
+            _redact_secret(exc.smtp_error, password),
+        )
+        return False
+    except smtplib.SMTPException as exc:
+        log.error(
+            "Email alert SMTP failure via %s:%s (%s): %s",
+            host,
+            port,
+            type(exc).__name__,
+            _redact_secret(exc, password),
+        )
+        return False
+    except (TimeoutError, socket.timeout, OSError) as exc:
+        log.warning(
+            "Email alert SMTP network failure for %s:%s (%s): %s",
+            host,
+            port,
+            type(exc).__name__,
+            _redact_secret(exc, password),
+        )
+        if _can_use_resend_https_fallback(host, password):
+            return _send_email_via_resend_api(
+                sender=message["From"],
+                destination=dest_addr,
+                subject=message["Subject"],
+                body=body,
+                html_body=html_body,
+                reply_to=message["Reply-To"],
+                api_key=password,
+            )
         return False
 
 
@@ -525,40 +685,17 @@ def send_test_email_alert(destination: str) -> bool:
     return _send_email(destination, subject, body)
 
 
-def _send_telegram(destination: str, message: str) -> bool:
-    token = os.getenv("ALERT_TELEGRAM_BOT_TOKEN", "")
-    if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
-        log.warning("Telegram alert unavailable: bot token is missing or invalid")
-        return False
-    if not re.fullmatch(r"-?[1-9][0-9]{0,19}", destination):
-        return False
-    try:
-        # The destination only controls chat_id. The network host is fixed.
-        response = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": destination, "text": message, "disable_web_page_preview": True},
-            timeout=8,
-            allow_redirects=False,
-        )
-        return response.status_code == 200 and response.json().get("ok") is True
-    except Exception:
-        log.exception("Telegram alert delivery failed")
-        return False
-
-
 def send_verification_code(channel: str, destination: str, code: str) -> bool:
     message = f"Your HireMe alert verification code is: {code}\nIt expires in 15 minutes."
     if channel == "email":
         return _send_email(destination, "Verify your HireMe job alerts", message)
-    if channel == "telegram":
-        return _send_telegram(destination, message)
     return False
 
 
 def send_alert_to_channel(channel: str, job: dict[str, Any], score: int | None, username: str = "") -> bool:
     """Deliver to the user's verified destination through a fixed provider adapter."""
     from app.db.saved_searches_repo import get_verified_alert_destination
-    if channel not in {"email", "telegram"} or not username:
+    if channel != "email" or not username:
         log.warning("Unsupported alert channel '%s' for %s", channel, username)
         return False
     destination = get_verified_alert_destination(username, channel)
@@ -568,12 +705,10 @@ def send_alert_to_channel(channel: str, job: dict[str, Any], score: int | None, 
     company_obj = job.get("company") if isinstance(job.get("company"), dict) else {}
     company = job.get("company_name") or company_obj.get("name") or "Company"
     title = str(job.get("title") or "Role")
-    if channel == "email":
-        body = f"{title} at {company}\n\n{job.get('apply_url') or job.get('applyUrl') or ''}\n"
-        if score is not None:
-            body += f"\nPersonalized match: {score}%\n"
-        return _send_email(destination, f"HireMe job alert: {title[:90]}", body)
-    return _send_telegram(destination, format_telegram_payload(job, score)["text"])
+    body = f"{title} at {company}\n\n{job.get('apply_url') or job.get('applyUrl') or ''}\n"
+    if score is not None:
+        body += f"\nPersonalized match: {score}%\n"
+    return _send_email(destination, f"HireMe job alert: {title[:90]}", body)
 
 
 def dispatch_job_alerts(jobs: list[Any], respect_quiet_hours: bool = True) -> int:
@@ -629,7 +764,7 @@ def dispatch_job_alerts(jobs: list[Any], respect_quiet_hours: bool = True) -> in
             matched, match_score = matches_saved_search(job, ss)
             if matched:
                 channel = ss.get("alert_channel") or "none"
-                if channel not in {"email", "telegram"} or not get_verified_alert_destination(username, channel):
+                if channel != "email" or not get_verified_alert_destination(username, channel):
                     continue
                 if not _reserve_delivery(username, job_id, channel):
                     continue
@@ -647,7 +782,7 @@ def dispatch_job_alerts(jobs: list[Any], respect_quiet_hours: bool = True) -> in
                 continue
 
             if matches_company_watch(job, cw):
-                channel = next((candidate for candidate in ("email", "telegram") if get_verified_alert_destination(username, candidate)), None)
+                channel = "email" if get_verified_alert_destination(username, "email") else None
                 if not channel or not _reserve_delivery(username, job_id, channel):
                     continue
                 success = send_alert_to_channel(channel, job, score_val, username=username)

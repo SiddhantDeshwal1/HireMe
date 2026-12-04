@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Clock,
   Mail,
-  MessageSquare,
   Plus,
   Search,
   Send,
@@ -63,7 +62,7 @@ function DestinationCard({
   onDeleteDestination,
   onSendTestEmail,
 }: {
-  channel: 'email' | 'telegram';
+  channel: 'email';
   title: string;
   icon: React.ReactNode;
   placeholder: string;
@@ -193,11 +192,11 @@ function DestinationCard({
             className="space-y-2.5"
           >
             <label htmlFor={`alert-setup-${channel}`} className="block text-xs font-medium text-foreground">
-              {channel === 'email' ? 'Email address' : 'Telegram chat ID'}
+              Email address
             </label>
             <input
               id={`alert-setup-${channel}`}
-              type={channel === 'email' ? 'email' : 'text'}
+              type="email"
               className={inputClass}
               value={draftValue}
               onChange={(e) => setDraftValue(e.target.value)}
@@ -262,7 +261,6 @@ export default function AlertsPage() {
   const [settings, setSettings] = useState<AlertContactSettings>({});
   const [providerStatus, setProviderStatus] = useState<AlertProviderStatus>({
     emailConfigured: true,
-    telegramConfigured: true,
   });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -336,7 +334,6 @@ export default function AlertsPage() {
   }
 
   const emailDest = destinations.find((item) => item.channel === 'email');
-  const telegramDest = destinations.find((item) => item.channel === 'telegram');
   const verified = (kind: AlertChannel) =>
     kind === 'none' || destinations.some((item) => item.channel === kind && item.verified);
 
@@ -347,7 +344,6 @@ export default function AlertsPage() {
     setModalError('');
     // Default to a verified channel if available
     if (emailDest?.verified) setChannel('email');
-    else if (telegramDest?.verified) setChannel('telegram');
     else setChannel('none');
     setIsCreateOpen(true);
   }
@@ -399,13 +395,13 @@ export default function AlertsPage() {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-primary">
-            <Bell className="size-5" aria-hidden="true" />
-            <span className="text-sm font-semibold uppercase tracking-wider">Job alerts</span>
+          <div className="mb-2 flex items-center gap-2 font-mono text-xs text-muted-foreground">
+            <Bell strokeWidth={1.5} className="size-4" aria-hidden="true" />
+            <span>Job alerts</span>
           </div>
-          <h1 className="text-3xl font-semibold tracking-tight">Hear about the roles you want</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.015em]">Hear about the roles you want</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Manage where alerts reach you and monitor role searches or target companies in one place.
+            Configure verified delivery channels and monitor saved role searches or target companies
           </p>
         </div>
 
@@ -437,7 +433,7 @@ export default function AlertsPage() {
           </p>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="max-w-2xl">
           <DestinationCard
             channel="email"
             title="Email"
@@ -448,7 +444,7 @@ export default function AlertsPage() {
             destination={emailDest}
             busy={busy}
             providerConfigured={providerStatus.emailConfigured}
-            unconfiguredHint="SMTP is not configured yet. Add ALERT_SMTP_HOST, ALERT_SMTP_FROM, ALERT_SMTP_USERNAME, and ALERT_SMTP_PASSWORD (e.g. Gmail App Password) to your root .env file, then restart."
+            unconfiguredHint="SMTP is not configured yet. For Resend SMTP minimal setup, set ALERT_SMTP_HOST=smtp.resend.com, ALERT_SMTP_PORT=465, ALERT_SMTP_USERNAME=resend, ALERT_SMTP_PASSWORD=<RESEND_API_KEY>, and ALERT_SMTP_FROM='HireMe <no-reply@yourdomain.com>' in your root .env file, then restart."
             onSaveContact={async (value, sendCode) => {
               if (sendCode) {
                 await act(async () => {
@@ -476,42 +472,6 @@ export default function AlertsPage() {
             }
             onSendTestEmail={() =>
               act(() => sendTestAlertEmail(), 'Test email delivered! Check your inbox.')
-            }
-          />
-
-          <DestinationCard
-            channel="telegram"
-            title="Telegram"
-            icon={<MessageSquare className="size-4" aria-hidden="true" />}
-            placeholder="123456789"
-            helperText="Start the HireMe bot first, then enter your numeric chat ID"
-            savedValue={settings.telegramChatId || ''}
-            destination={telegramDest}
-            busy={busy}
-            onSaveContact={async (value, sendCode) => {
-              if (sendCode) {
-                await act(async () => {
-                  await saveAlertContactSettings({ telegramChatId: value });
-                  await requestDestinationVerification('telegram', value);
-                }, 'Telegram chat ID saved to Settings and verification code sent.');
-              } else {
-                await act(
-                  () => saveAlertContactSettings({ telegramChatId: value }),
-                  'Telegram chat ID saved to Settings.',
-                );
-              }
-            }}
-            onSendCode={async (value) => {
-              await act(
-                () => requestDestinationVerification('telegram', value),
-                'Verification code sent to Telegram. Enter it below.',
-              );
-            }}
-            onConfirmCode={(code) =>
-              act(() => confirmDestination('telegram', code), 'Telegram destination verified.')
-            }
-            onDeleteDestination={() =>
-              act(() => deleteDestination('telegram'), 'Telegram verification removed.')
             }
           />
         </div>
@@ -653,7 +613,7 @@ export default function AlertsPage() {
                           <span className="text-xs text-muted-foreground">({item.company_domain})</span>
                         )}
                         <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                          Email first, then Telegram
+                          Email
                         </span>
                       </div>
 
@@ -781,7 +741,6 @@ export default function AlertsPage() {
                       onChange={(e) => setChannel(e.target.value as AlertChannel)}
                     >
                       <option value="email">Email</option>
-                      <option value="telegram">Telegram</option>
                       <option value="none">Save without sending</option>
                     </select>
                   </label>
@@ -805,7 +764,7 @@ export default function AlertsPage() {
                   />
                 </label>
                 <p className="text-xs text-muted-foreground">
-                  New roles from watched companies send to your verified email first, then Telegram.
+                  New roles from watched companies send to your verified email.
                 </p>
               </div>
             )}

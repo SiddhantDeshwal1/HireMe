@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.core.auth import require_current_user
 from app.core.cache import cache
-from app.core.notifications import is_email_configured, is_telegram_configured, send_test_email_alert
+from app.core.notifications import is_email_configured, send_test_email_alert
 from app.db.database import get_or_create_user_profile, update_user_profile
 from app.db.saved_searches_repo import (
     confirm_alert_destination,
@@ -40,7 +40,7 @@ class SavedSearchCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200, description="Friendly title for saved search")
     search_query: dict[str, Any] | None = Field(default=None, description="Search filter criteria dictionary")
     search_query_json: str | None = Field(default=None, description="Raw JSON string of search filter criteria")
-    alert_channel: str = Field(default="none", max_length=20, description="Verified email, Telegram, or none")
+    alert_channel: str = Field(default="none", max_length=20, description="Verified email or none")
     is_active: bool = Field(default=True, description="Whether alert dispatching is active")
 
 
@@ -62,22 +62,12 @@ class AlertDestinationConfirmRequest(BaseModel):
 
 class AlertContactSyncRequest(BaseModel):
     email: str | None = Field(default=None, max_length=254)
-    telegramChatId: str | None = Field(default=None, max_length=32)
 
 
 def _extract_contact_settings(profile: dict[str, Any]) -> dict[str, str]:
-    prefs = profile.get("preferences") or {}
     email = str(profile.get("email") or "").strip()
-    telegram_chat_id = str(
-        profile.get("telegramChatId")
-        or profile.get("telegram_chat_id")
-        or prefs.get("telegramChatId")
-        or prefs.get("telegram_chat_id")
-        or ""
-    ).strip()
     return {
         "email": email,
-        "telegramChatId": telegram_chat_id,
     }
 
 
@@ -193,7 +183,6 @@ async def get_user_alert_destinations(current_user: dict = Depends(require_curre
         "settings": _extract_contact_settings(profile),
         "providerStatus": {
             "emailConfigured": is_email_configured(),
-            "telegramConfigured": is_telegram_configured(),
         },
     }
 
@@ -207,12 +196,6 @@ def _sync_alert_contact_settings(username: str, req: AlertContactSyncRequest) ->
         if clean_email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", clean_email):
             raise HTTPException(status_code=400, detail="Enter a valid email address")
         update_data["email"] = clean_email
-
-    if req.telegramChatId is not None:
-        clean_tg = req.telegramChatId.strip()
-        if clean_tg and not re.fullmatch(r"-?[1-9][0-9]{0,19}", clean_tg):
-            raise HTTPException(status_code=400, detail="Enter a numeric Telegram chat ID")
-        update_data["telegramChatId"] = clean_tg
 
     if update_data:
         profile = update_user_profile(username, update_data)
@@ -247,7 +230,7 @@ async def start_user_alert_destination_verification(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not sent:
-        raise HTTPException(status_code=503, detail="Delivery is unavailable. Check server email or Telegram configuration.")
+        raise HTTPException(status_code=503, detail="Delivery is unavailable. Check server email configuration.")
     return {"success": True, "message": "A verification code was sent to this destination."}
 
 

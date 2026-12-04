@@ -85,7 +85,6 @@ class UserProfile(BaseModel):
     resume_file_name: str = Field("", alias="resumeFileName")
     resume_text: str = Field("", alias="resumeText")
     resume_skills: list[str] = Field(default_factory=list, alias="resumeSkills")
-    telegram_chat_id: str = Field("", alias="telegramChatId")
     preferences: UserPreferences = Field(default_factory=UserPreferences)
 
     # Student and degree fields
@@ -143,8 +142,6 @@ class ProfileUpdateRequest(BaseModel):
     resume_text: str | None = None
     resumeSkills: list[str] | None = None
     resume_skills: list[str] | None = None
-    telegramChatId: str | None = None
-    telegram_chat_id: str | None = None
     onboardingCompleted: bool | None = None
     onboarding_completed: bool | None = None
     preferences: dict[str, Any] | UserPreferences | None = None
@@ -162,7 +159,7 @@ class ProfileUpdateRequest(BaseModel):
 
 class WebhookCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
-    platform: str = Field("discord", description="discord | telegram | generic")
+    platform: str = Field("discord", description="discord | generic")
     url: str = Field(..., min_length=10)
     min_score: int = Field(85, ge=0, le=100)
 

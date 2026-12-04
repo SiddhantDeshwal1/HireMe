@@ -1,8 +1,9 @@
 import { authHeaders } from '@/lib/auth';
+import { resolveBackendUrl } from '@/lib/backendUrl';
 
-const API_BASE = `${process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000'}/api/v1/user`;
+const getApiBase = () => `${resolveBackendUrl()}/api/v1/user`;
 
-export type AlertChannel = 'none' | 'email' | 'telegram';
+export type AlertChannel = 'none' | 'email';
 export type SavedSearch = {
   id: string;
   name: string;
@@ -11,9 +12,9 @@ export type SavedSearch = {
   is_active: boolean;
 };
 export type CompanyWatch = { id: string; company_name: string; company_domain: string; is_active: boolean };
-export type AlertDestination = { channel: 'email' | 'telegram'; destination: string; verified: boolean };
-export type AlertContactSettings = { email?: string; telegramChatId?: string };
-export type AlertProviderStatus = { emailConfigured: boolean; telegramConfigured: boolean };
+export type AlertDestination = { channel: 'email'; destination: string; verified: boolean };
+export type AlertContactSettings = { email?: string };
+export type AlertProviderStatus = { emailConfigured: boolean };
 
 class AlertRequestError extends Error {
   status: number;
@@ -24,7 +25,7 @@ class AlertRequestError extends Error {
 }
 
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${getApiBase()}${path}`, {
     method,
     headers: { ...authHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -55,10 +56,9 @@ export async function fetchAlertSettings() {
   let settings: AlertContactSettings = destinationsRes.settings ?? {};
   if (!destinationsRes.settings) {
     try {
-      const profile = await request<{ email?: string; telegramChatId?: string }>('/profile');
+      const profile = await request<{ email?: string }>('/profile');
       settings = {
         email: profile.email?.trim() || undefined,
-        telegramChatId: profile.telegramChatId?.trim() || undefined,
       };
     } catch {
       settings = {};
@@ -72,7 +72,6 @@ export async function fetchAlertSettings() {
     settings,
     providerStatus: destinationsRes.providerStatus ?? {
       emailConfigured: true,
-      telegramConfigured: true,
     },
   };
 }
@@ -80,7 +79,6 @@ export async function fetchAlertSettings() {
 export async function saveAlertContactSettings(input: AlertContactSettings) {
   const payload: AlertContactSettings = {};
   if (input.email !== undefined) payload.email = input.email.trim();
-  if (input.telegramChatId !== undefined) payload.telegramChatId = input.telegramChatId.trim();
 
   try {
     return await request<{ success?: boolean; settings?: AlertContactSettings }>(
@@ -112,13 +110,13 @@ export async function createAlertWatch(company_name: string) {
 export async function deleteAlertWatch(id: string) {
   return request(`/company-watches/${encodeURIComponent(id)}`, 'DELETE');
 }
-export async function requestDestinationVerification(channel: 'email' | 'telegram', destination: string) {
+export async function requestDestinationVerification(channel: 'email', destination: string) {
   return request('/alert-destinations/verification', 'POST', { channel, destination });
 }
-export async function confirmDestination(channel: 'email' | 'telegram', code: string) {
+export async function confirmDestination(channel: 'email', code: string) {
   return request('/alert-destinations/confirm', 'POST', { channel, code });
 }
-export async function deleteDestination(channel: 'email' | 'telegram') {
+export async function deleteDestination(channel: 'email') {
   return request(`/alert-destinations/${channel}`, 'DELETE');
 }
 export async function sendTestAlertEmail() {

@@ -1,6 +1,9 @@
 import asyncio
 import json
+import logging
+import smtplib
 from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 import pytest
@@ -25,9 +28,10 @@ from app.db.database import (
     create_user,
 )
 from app.core.notifications import (
+    _send_email,
     format_discord_payload,
-    format_telegram_payload,
     format_generic_payload,
+    is_email_configured,
     send_webhook_alert,
     dispatch_job_alerts,
     is_within_quiet_hours,
@@ -83,22 +87,6 @@ def test_discord_payload_formatting():
     assert "Principal Distributed Systems Engineer" in embed["title"]
     assert "94% Match" in embed["description"]
     assert embed["url"] == "https://stripe.com/jobs/12345"
-
-
-def test_telegram_payload_formatting():
-    job = {
-        "title": "Senior Frontend Engineer",
-        "company_name": "Figma",
-        "work_setup": "hybrid",
-        "apply_url": "https://figma.com/careers/987",
-        "skills": ["TypeScript", "React"],
-    }
-
-    payload = format_telegram_payload(job, score=89)
-    assert "parse_mode" not in payload
-    assert "Figma" in payload["text"]
-    assert "89%" in payload["text"]
-    assert "Senior Frontend Engineer" in payload["text"]
 
 
 def test_generic_payload_formatting():
@@ -230,24 +218,6 @@ def test_daily_digest_formatting_discord():
     assert "Stripe" in embed["fields"][0]["name"]
     assert "95% Match" in embed["fields"][0]["name"]
     assert "$200k - $250k / yr" in embed["fields"][0]["value"]
-
-
-def test_daily_digest_formatting_telegram():
-    jobs = [
-        {
-            "id": "job-tg-1",
-            "title": "Lead Security Engineer",
-            "company_name": "Anthropic",
-            "matchScore": 93,
-            "apply_url": "https://anthropic.com/careers/sec",
-        }
-    ]
-    payload = format_daily_digest("bob", jobs, channel="telegram")
-    assert payload["parse_mode"] == "Markdown"
-    assert "@bob" in payload["text"]
-    assert "Lead Security Engineer" in payload["text"]
-    assert "Anthropic" in payload["text"]
-    assert "93% match" in payload["text"]
 
 
 def test_daily_digest_formatting_generic():
@@ -566,16 +536,16 @@ def test_scoreless_ingested_job_delivers_only_to_verified_destination():
 def test_failed_channel_is_recorded_and_retried_without_false_success():
     user = f"failing_{uuid.uuid4().hex[:8]}"
     clear_alert_sent_log(user)
-    saved = create_saved_search(user, "Sales", {"title": "Sales"}, "telegram")
-    with patch("app.db.saved_searches_repo.secrets.token_urlsafe", return_value="telegramcode"), patch("app.core.notifications.send_verification_code", return_value=True):
-        assert request_alert_destination_verification(user, "telegram", "123456")
-    assert confirm_alert_destination(user, "telegram", "telegramcode")
+    saved = create_saved_search(user, "Sales", {"title": "Sales"}, "email")
+    with patch("app.db.saved_searches_repo.secrets.token_urlsafe", return_value="emailcode"), patch("app.core.notifications.send_verification_code", return_value=True):
+        assert request_alert_destination_verification(user, "email", "sales@example.com")
+    assert confirm_alert_destination(user, "email", "emailcode")
     job = {"id": f"role_{uuid.uuid4().hex}", "title": "Sales Lead", "company_name": "Acme"}
-    with patch("app.core.notifications._send_telegram", return_value=False) as failed:
+    with patch("app.core.notifications._send_email", return_value=False) as failed:
         assert dispatch_job_alerts([job], respect_quiet_hours=False) == 0
         failed.assert_called_once()
     assert not is_alert_duplicate(user, job["id"])
-    with patch("app.core.notifications._send_telegram", return_value=True) as sent:
+    with patch("app.core.notifications._send_email", return_value=True) as sent:
         assert dispatch_job_alerts([job], respect_quiet_hours=False) == 1
         assert dispatch_job_alerts([job], respect_quiet_hours=False) == 0
         sent.assert_called_once()
@@ -586,7 +556,11 @@ def test_rejects_user_supplied_outbound_urls():
     with pytest.raises(ValueError):
         create_saved_search(f"unsafe_{uuid.uuid4().hex}", "Unsafe", {"title": "Engineer"}, "http://127.0.0.1/admin")
     with pytest.raises(ValueError):
-        request_alert_destination_verification("user", "telegram", "https://example.com/hook")
+        create_saved_search(f"unsafe_tg_{uuid.uuid4().hex}", "Unsafe TG", {"title": "Engineer"}, "telegram")
+    with pytest.raises(ValueError):
+        request_alert_destination_verification("user", "telegram", "123456")
+    with pytest.raises(ValueError):
+        request_alert_destination_verification("user", "email", "https://example.com/hook")
     assert send_webhook_alert({"platform": "generic", "url": "http://127.0.0.1/admin"}, {"title": "Engineer"}, 90) is False
 
 
@@ -692,6 +666,12 @@ def test_alert_destination_api_requires_login_and_verification():
     status_code, _ = _run_asgi_request("POST", "/api/v1/user/alert-destinations/verification", token=token,
                                        payload={"channel": "webhook", "destination": "http://127.0.0.1"})
     assert status_code == 400
+    status_code, _ = _run_asgi_request("POST", "/api/v1/user/alert-destinations/verification", token=token,
+                                       payload={"channel": "telegram", "destination": "123456"})
+    assert status_code == 400
+    status_code, _ = _run_asgi_request("POST", "/api/v1/user/saved-searches", token=token,
+                                       payload={"name": "TG", "search_query": {"title": "Eng"}, "alert_channel": "telegram"})
+    assert status_code == 400
     with patch("app.db.saved_searches_repo.secrets.token_urlsafe", return_value="apicode"), patch("app.core.notifications.send_verification_code", return_value=True):
         status_code, _ = _run_asgi_request("POST", "/api/v1/user/alert-destinations/verification", token=token,
                                            payload={"channel": "email", "destination": "candidate@example.com"})
@@ -740,3 +720,143 @@ def test_company_watches_api_endpoints():
     # 5. Delete again returns 404
     status_code, _ = _run_asgi_request("DELETE", f"/api/v1/user/company-watches/{watch_id}", token=token)
     assert status_code == 404
+
+
+# ── Email Transport & Header Hardening Tests ──────────────────────────────────
+
+
+def _set_resend_env(monkeypatch, *, port: str = "465", password: str = "re_test_secret_123"):
+    monkeypatch.setenv("ALERT_SMTP_HOST", "smtp.resend.com")
+    monkeypatch.setenv("ALERT_SMTP_PORT", port)
+    monkeypatch.setenv("ALERT_SMTP_USERNAME", "resend")
+    monkeypatch.setenv("ALERT_SMTP_PASSWORD", password)
+    monkeypatch.setenv("ALERT_SMTP_FROM", "HireMe <no-reply@wikime.dev>")
+    monkeypatch.delenv("ALERT_SMTP_REPLY_TO", raising=False)
+
+
+def test_send_email_ssl_port_465_with_display_name_headers(monkeypatch):
+    _set_resend_env(monkeypatch, port="465", password="re_test_secret_123")
+    assert is_email_configured() is True
+
+    mock_context = MagicMock()
+    mock_smtp = MagicMock()
+    mock_smtp_cm = MagicMock()
+    mock_smtp_cm.__enter__.return_value = mock_smtp
+    mock_smtp_cm.__exit__.return_value = False
+
+    with patch("app.core.notifications.ssl.create_default_context", return_value=mock_context), patch(
+        "app.core.notifications.smtplib.SMTP_SSL", return_value=mock_smtp_cm
+    ) as smtp_ssl:
+        ok = _send_email(
+            "candidate@example.com",
+            "HireMe Job Alerts — Test Email",
+            "Plain text body",
+            html_body="<p>HTML body</p>",
+        )
+
+    assert ok is True
+    smtp_ssl.assert_called_once_with("smtp.resend.com", 465, timeout=10, context=mock_context)
+    mock_smtp.ehlo.assert_called_once()
+    mock_smtp.login.assert_called_once_with("resend", "re_test_secret_123")
+    mock_smtp.send_message.assert_called_once()
+
+    sent_msg = mock_smtp.send_message.call_args.args[0]
+    assert sent_msg["From"] == "HireMe <no-reply@wikime.dev>"
+    assert sent_msg["To"] == "candidate@example.com"
+    assert sent_msg["Subject"] == "HireMe Job Alerts — Test Email"
+    assert sent_msg["Reply-To"] == "no-reply@wikime.dev"
+    assert sent_msg["Message-ID"].startswith("<") and sent_msg["Message-ID"].endswith("@wikime.dev>")
+    assert parsedate_to_datetime(sent_msg["Date"]) is not None
+
+
+def test_send_email_starttls_port_587_uses_ssl_context(monkeypatch):
+    _set_resend_env(monkeypatch, port="587", password="re_test_secret_123")
+
+    mock_context = MagicMock()
+    mock_smtp = MagicMock()
+    mock_smtp_cm = MagicMock()
+    mock_smtp_cm.__enter__.return_value = mock_smtp
+    mock_smtp_cm.__exit__.return_value = False
+
+    with patch("app.core.notifications.ssl.create_default_context", return_value=mock_context), patch(
+        "app.core.notifications.smtplib.SMTP", return_value=mock_smtp_cm
+    ) as smtp_plain:
+        ok = _send_email("candidate@example.com", "Verify alerts", "Code: 123456")
+
+    assert ok is True
+    smtp_plain.assert_called_once_with("smtp.resend.com", 587, timeout=10)
+    assert mock_smtp.ehlo.call_count == 2
+    mock_smtp.starttls.assert_called_once_with(context=mock_context)
+    mock_smtp.login.assert_called_once_with("resend", "re_test_secret_123")
+    mock_smtp.send_message.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        smtplib.SMTPAuthenticationError(535, b"Invalid credentials re_super_secret_password"),
+        smtplib.SMTPRecipientsRefused({"bad@example.com": (550, b"User unknown re_super_secret_password")}),
+        smtplib.SMTPDataError(554, b"Message rejected re_super_secret_password"),
+        smtplib.SMTPException("SMTP failure re_super_secret_password"),
+    ],
+)
+def test_send_email_error_handling_never_leaks_credentials(monkeypatch, caplog, exc):
+    secret = "re_super_secret_password"
+    _set_resend_env(monkeypatch, port="465", password=secret)
+    caplog.set_level(logging.INFO, logger="app.core.notifications")
+
+    mock_smtp = MagicMock()
+    mock_smtp.send_message.side_effect = exc
+    mock_smtp_cm = MagicMock()
+    mock_smtp_cm.__enter__.return_value = mock_smtp
+    mock_smtp_cm.__exit__.return_value = False
+
+    with patch("app.core.notifications.smtplib.SMTP_SSL", return_value=mock_smtp_cm):
+        ok = _send_email("candidate@example.com", "Subject", "Body")
+
+    assert ok is False
+    assert secret not in caplog.text
+
+
+def test_send_email_resend_https_fallback_on_timeout_without_leaking_key(monkeypatch, caplog):
+    secret = "re_live_secret_key"
+    _set_resend_env(monkeypatch, port="465", password=secret)
+    caplog.set_level(logging.INFO, logger="app.core.notifications")
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"id": "email_123"}
+
+    with patch("app.core.notifications.smtplib.SMTP_SSL", side_effect=TimeoutError("timed out")), patch(
+        "app.core.notifications.requests.post", return_value=mock_resp
+    ) as mock_post:
+        ok = _send_email("candidate@example.com", "Test Alert", "Body")
+
+    assert ok is True
+    mock_post.assert_called_once()
+    call_kwargs = mock_post.call_args.kwargs
+    assert mock_post.call_args.args[0] == "https://api.resend.com/emails"
+    assert call_kwargs["headers"]["Authorization"] == f"Bearer {secret}"
+    assert call_kwargs["json"]["from"] == "HireMe <no-reply@wikime.dev>"
+    assert call_kwargs["json"]["to"] == ["candidate@example.com"]
+    assert call_kwargs["json"]["reply_to"] == "no-reply@wikime.dev"
+    assert secret not in caplog.text
+
+    # Fallback error responses must also never leak the API key
+    caplog.clear()
+    fail_resp = MagicMock()
+    fail_resp.status_code = 401
+    fail_resp.text = f"Unauthorized key {secret}"
+    with patch("app.core.notifications.smtplib.SMTP_SSL", side_effect=TimeoutError("timed out")), patch(
+        "app.core.notifications.requests.post", return_value=fail_resp
+    ):
+        assert _send_email("candidate@example.com", "Test Alert", "Body") is False
+    assert secret not in caplog.text
+
+    # Non-Resend hosts do not trigger Resend HTTPS fallback
+    monkeypatch.setenv("ALERT_SMTP_HOST", "smtp.gmail.com")
+    with patch("app.core.notifications.smtplib.SMTP_SSL", side_effect=TimeoutError("timed out")), patch(
+        "app.core.notifications.requests.post"
+    ) as gmail_post:
+        assert _send_email("candidate@example.com", "Test Alert", "Body") is False
+        gmail_post.assert_not_called()

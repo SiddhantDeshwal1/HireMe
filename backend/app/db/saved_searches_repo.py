@@ -20,13 +20,13 @@ from app.db.database import get_connection
 
 log = logging.getLogger(__name__)
 
-ALERT_CHANNELS = {"none", "email", "telegram"}
+ALERT_CHANNELS = {"none", "email"}
 
 
 def _validate_alert_channel(channel: str) -> str:
     clean = channel.strip().lower()
     if clean not in ALERT_CHANNELS:
-        raise ValueError("Alert channel must be email, telegram, or none")
+        raise ValueError("Alert channel must be email or none")
     return clean
 
 
@@ -394,8 +394,6 @@ def _normalise_destination(channel: str, destination: str) -> str:
     value = destination.strip()
     if channel == "email" and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
         raise ValueError("Enter a valid email address")
-    if channel == "telegram" and not re.fullmatch(r"-?[1-9][0-9]{0,19}", value):
-        raise ValueError("Enter a numeric Telegram chat ID")
     if channel == "none":
         raise ValueError("None does not need a destination")
     return value
@@ -415,7 +413,7 @@ def list_alert_destinations(username: str) -> list[dict[str, Any]]:
 
 
 def get_verified_alert_destination(username: str, channel: str) -> str | None:
-    if channel not in {"email", "telegram"}:
+    if channel != "email":
         return None
     init_saved_searches_db()
     with get_connection() as conn:

@@ -21,7 +21,6 @@ import {
   Trash2,
   FolderGit2,
   Award,
-  Send,
 } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
 import { BestProject, UserProfileDashboard } from '@/types/job';
@@ -34,7 +33,7 @@ import { toast } from 'sonner';
 
 const EMPTY_PROFILE: UserProfileDashboard = {
   id: '', username: '', firstName: '', lastName: '', email: '', phone: '',
-  telegramChatId: '', location: '', citizenship: '', workAuthorization: '', currentTitle: '',
+  location: '', citizenship: '', workAuthorization: '', currentTitle: '',
   yearsOfExperience: 0, linkedinUrl: '', githubUrl: '', portfolioUrl: '',
   leetcodeUrl: '', codeforcesUrl: '', bestProjects: [], resumeFileName: '',
   resumeText: '', resumeSkills: [],
@@ -77,11 +76,64 @@ function ProfileEditor({ username }: { username: string }) {
   const [profile, setProfile] = useState<UserProfileDashboard>({ ...EMPTY_PROFILE, username });
   const isDirty = savedSnapshot !== '' && JSON.stringify(profile) !== savedSnapshot;
 
+  const [hasAutoExtracted, setHasAutoExtracted] = useState(false);
+
+  const countProfileLinks = (p: Partial<UserProfileDashboard>) =>
+    [p.linkedinUrl, p.githubUrl, p.portfolioUrl, p.leetcodeUrl, p.codeforcesUrl]
+      .filter((v) => Boolean(String(v || '').trim()))
+      .length;
+
+  const mergeProfileFromResume = (
+    current: UserProfileDashboard,
+    parsed: UserProfileDashboard,
+  ): UserProfileDashboard => ({
+    ...current,
+    resumeFileName: parsed.resumeFileName,
+    resumeText: parsed.resumeText,
+    resumeSkills: parsed.resumeSkills,
+    firstName: current.firstName || parsed.firstName || '',
+    lastName: current.lastName || parsed.lastName || '',
+    email: current.email || parsed.email || '',
+    phone: current.phone || parsed.phone || '',
+    location: current.location || parsed.location || '',
+    currentTitle: current.currentTitle || parsed.currentTitle || '',
+    yearsOfExperience: current.yearsOfExperience || parsed.yearsOfExperience || 0,
+    linkedinUrl: current.linkedinUrl || parsed.linkedinUrl || '',
+    githubUrl: current.githubUrl || parsed.githubUrl || '',
+    portfolioUrl: current.portfolioUrl || parsed.portfolioUrl || '',
+    leetcodeUrl: current.leetcodeUrl || parsed.leetcodeUrl || '',
+    codeforcesUrl: current.codeforcesUrl || parsed.codeforcesUrl || '',
+    bestProjects:
+      current.bestProjects && current.bestProjects.length > 0
+        ? current.bestProjects
+        : (parsed.bestProjects || []),
+  });
+
   useEffect(() => {
     let isMounted = true;
-    fetchUserProfile(username).then(data => {
+    fetchUserProfile(username).then(async (data) => {
       if (!isMounted) return;
-      const loaded = { ...EMPTY_PROFILE, ...data, telegramChatId: data.telegramChatId ?? '', username };
+      let loaded: UserProfileDashboard = { ...EMPTY_PROFILE, ...data, username };
+      const hasAnyLink = countProfileLinks(loaded) > 0;
+      const resumeHasUrlHint = Boolean(
+        loaded.resumeText &&
+          /(?:https?:\/\/|(?:github|linkedin|leetcode|codeforces)\.com\/)/i.test(loaded.resumeText),
+      );
+      if (!hasAnyLink && resumeHasUrlHint) {
+        try {
+          const parsed = await parseResumeText(
+            loaded.resumeText,
+            loaded.resumeFileName || 'resume.txt',
+            username,
+          );
+          if (isMounted && parsed.success && parsed.profile) {
+            loaded = mergeProfileFromResume(loaded, parsed.profile);
+          }
+        } catch {
+          // Best-effort autofill on load; manual upload/extract remains available
+        }
+      }
+      if (!isMounted) return;
       setProfile(loaded);
       setSavedSnapshot(JSON.stringify(loaded));
       setLoadError('');
@@ -125,7 +177,7 @@ function ProfileEditor({ username }: { username: string }) {
     setIsSaving(true);
     try {
       const updated = await updateUserProfile(profile, profile.username);
-      const normalized = { ...EMPTY_PROFILE, ...updated, telegramChatId: updated.telegramChatId ?? '', username: profile.username };
+      const normalized = { ...EMPTY_PROFILE, ...updated, username: profile.username };
       setProfile(normalized);
       setSavedSnapshot(JSON.stringify(normalized));
       toast.success('Profile saved');
@@ -144,9 +196,36 @@ function ProfileEditor({ username }: { username: string }) {
   const [isParsingText, setIsParsingText] = useState(false);
 
   const applyResumeProfile = (parsed: UserProfileDashboard) => {
-    const resumeFields = { resumeFileName: parsed.resumeFileName, resumeText: parsed.resumeText, resumeSkills: parsed.resumeSkills };
-    setProfile(prev => ({ ...prev, ...resumeFields }));
-    setSavedSnapshot(prev => JSON.stringify({ ...JSON.parse(prev), ...resumeFields }));
+    const merged = mergeProfileFromResume(profile, parsed);
+    setProfile(merged);
+    setSavedSnapshot(JSON.stringify(merged));
+    setHasAutoExtracted(true);
+  };
+
+  const handleExtractFromExistingResume = async () => {
+    if (!profile.resumeText?.trim() || isUploading || isParsingText || isSaving) return;
+    setIsParsingText(true);
+    const toastId = toast.loading('Extracting links and details from your saved resume…');
+    try {
+      const res = await parseResumeText(
+        profile.resumeText.trim(),
+        profile.resumeFileName || 'resume.txt',
+        profile.username,
+      );
+      if (!res.success || !res.profile) throw new Error('Extraction failed');
+      applyResumeProfile(res.profile);
+      const linkCount = countProfileLinks(res.profile);
+      toast.success(
+        linkCount > 0
+          ? `Extracted ${linkCount} profile link${linkCount === 1 ? '' : 's'} and ${res.extractedSkills.length} skills.`
+          : `Checked resume (${res.extractedSkills.length} skills). Re-upload PDF if links are embedded as clickable hyperlinks.`,
+        { id: toastId },
+      );
+    } catch {
+      toast.error('Could not extract details from resume text.', { id: toastId });
+    } finally {
+      setIsParsingText(false);
+    }
   };
 
   const processResumeFile = async (file: File) => {
@@ -161,8 +240,11 @@ function ProfileEditor({ username }: { username: string }) {
       const res = await uploadResumeFile(file, profile.username);
       if (!res.success || !res.profile) throw new Error('Resume extraction failed');
       applyResumeProfile(res.profile);
+      const linkCount = countProfileLinks(res.profile);
       toast.success(
-        `Found ${res.extractedSkills.length} skills. Review them below.`,
+        linkCount > 0
+          ? `Found ${res.extractedSkills.length} skills and ${linkCount} profile link${linkCount === 1 ? '' : 's'}. Review below.`
+          : `Found ${res.extractedSkills.length} skills. Review them below.`,
         { id: toastId }
       );
     } catch (err) {
@@ -215,8 +297,11 @@ function ProfileEditor({ username }: { username: string }) {
       const res = await parseResumeText(pastedResumeText.trim(), 'pasted_resume.txt', profile.username);
       if (!res.success || !res.profile) throw new Error('Resume extraction failed');
       applyResumeProfile(res.profile);
+      const linkCount = countProfileLinks(res.profile);
       toast.success(
-        `Found ${res.extractedSkills.length} skills. Review them below.`,
+        linkCount > 0
+          ? `Found ${res.extractedSkills.length} skills and ${linkCount} profile link${linkCount === 1 ? '' : 's'}.`
+          : `Found ${res.extractedSkills.length} skills. Review them below.`,
         { id: toastId }
       );
     } catch (err) {
@@ -382,21 +467,6 @@ function ProfileEditor({ username }: { username: string }) {
                   type="tel"
                   value={profile.phone}
                   onChange={(e) => handleFieldChange('phone', e.target.value)}
-                  className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="profile-telegramChatId" className="text-xs sm:text-sm font-medium text-foreground flex items-center gap-1.5">
-                  <Send className="w-4 h-4 text-muted-foreground" />
-                  Telegram Chat ID
-                </label>
-                <input
-                  id="profile-telegramChatId" name="telegramChatId"
-                  type="text"
-                  value={profile.telegramChatId || ''}
-                  onChange={(e) => handleFieldChange('telegramChatId', e.target.value)}
-                  placeholder="e.g. 123456789"
                   className="w-full h-11 px-4 text-sm font-medium rounded-lg bg-secondary/40 border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-foreground"
                 />
               </div>
@@ -811,6 +881,23 @@ function ProfileEditor({ username }: { username: string }) {
                     </div>
                   )}
                 </label>
+                {profile.resumeText && (
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {hasAutoExtracted ? 'Profile details & links synced from resume' : 'Auto-fill blank links & GitHub projects from resume'}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isParsingText || isUploading}
+                      onClick={handleExtractFromExistingResume}
+                      className="text-xs h-8 px-2.5"
+                    >
+                      {isParsingText ? 'Extracting…' : 'Extract links'}
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
