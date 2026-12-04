@@ -38,17 +38,17 @@ export function PromoBanner({ hasResume = false }: PromoBannerProps) {
   return (
     <div className="bg-secondary/40 border-b border-border">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center gap-3">
-        <FileText aria-hidden="true" className="w-4 h-4 text-muted-foreground shrink-0" />
+        <FileText aria-hidden="true" strokeWidth={1.5} className="size-4 text-muted-foreground shrink-0" />
         <div className="flex-1 min-w-0">
-          <span className="text-sm font-semibold text-foreground">
+          <span className="text-sm font-medium text-foreground">
             Compare jobs with your resume
           </span>
           <span className="hidden sm:inline text-sm text-muted-foreground ml-2">
-            See which skills appear in each listing.
+            See which skills appear in each listing
           </span>
         </div>
         <Link href="/profile"
-          className="shrink-0 inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors"
+          className="shrink-0 inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors"
         >
           <span>Add resume</span>
         </Link>

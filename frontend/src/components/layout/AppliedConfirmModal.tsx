@@ -13,7 +13,7 @@ import {
 } from '@/lib/api';
 import { toast } from 'sonner';
 import { CompanyLogo } from '@/components/ui/CompanyLogo';
-import { listResumeVersions, type ResumeVersion } from '@/lib/resumes';
+import { fetchResumeLibrary, listResumeVersions, type LibraryResume, type ResumeVersion } from '@/lib/resumes';
 
 export function AppliedConfirmModal() {
   const { currentUser, isHydrated } = usePreferences();
@@ -26,6 +26,7 @@ function ApplicationConfirmation({ username }: { username: string }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [versions, setVersions] = useState<ResumeVersion[]>([]);
+  const [libraryResumes, setLibraryResumes] = useState<LibraryResume[]>([]);
   const [selectedVersionId, setSelectedVersionId] = useState('');
   const [loadingVersions, setLoadingVersions] = useState(false);
 
@@ -55,10 +56,22 @@ function ApplicationConfirmation({ username }: { username: string }) {
     if (!pending) return;
     let alive = true;
     setVersions([]);
+    setLibraryResumes([]);
     setSelectedVersionId('');
     setLoadingVersions(true);
-    void listResumeVersions(pending.jobId).then(items => {
-      if (alive) setVersions(items);
+    Promise.all([
+      listResumeVersions(pending.jobId).catch(() => []),
+      fetchResumeLibrary().catch(() => []),
+    ]).then(([items, lib]) => {
+      if (!alive) return;
+      setVersions(items);
+      setLibraryResumes(lib);
+      if (items.length > 0) {
+        setSelectedVersionId(items[0].id);
+      } else {
+        const primary = lib.find((r) => r.isPrimary) ?? lib[0];
+        if (primary) setSelectedVersionId(primary.id);
+      }
     }).catch(() => {
       // Resume selection is optional; application confirmation remains available.
     }).finally(() => { if (alive) setLoadingVersions(false); });
@@ -125,10 +138,19 @@ function ApplicationConfirmation({ username }: { username: string }) {
         {pending && <div className="space-y-2">
           <label htmlFor="applied-resume-version" className="block text-sm font-medium">Resume used for this application</label>
           <select id="applied-resume-version" value={selectedVersionId} onChange={event => setSelectedVersionId(event.target.value)} disabled={isSubmitting || loadingVersions} className="min-h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-            <option value="">No saved version selected</option>
-            {versions.map(version => <option key={version.id} value={version.id}>{version.template === 'compact' ? 'Compact' : 'Classic'} · {new Date(version.createdAt).toLocaleDateString()} · {version.id.slice(-8)}</option>)}
+            <option value="">No saved resume selected</option>
+            {versions.length > 0 && (
+              <optgroup label="Tailored Versions for This Role">
+                {versions.map(version => <option key={version.id} value={version.id}>{version.template === 'compact' ? 'Compact' : 'Classic'} · {new Date(version.createdAt).toLocaleDateString()} · {version.id.slice(-8)}</option>)}
+              </optgroup>
+            )}
+            {libraryResumes.length > 0 && (
+              <optgroup label="Saved Library Resumes">
+                {libraryResumes.map(resume => <option key={resume.id} value={resume.id}>{resume.fileName}{resume.isPrimary ? ' (Primary)' : ''}</option>)}
+              </optgroup>
+            )}
           </select>
-          <p className="text-xs text-muted-foreground">Select a version only if you submitted that exact file. You can create one in <a href={`/resumes?jobId=${encodeURIComponent(pending.jobId)}`} className="underline underline-offset-2">Resume preparation</a>.</p>
+          <p className="text-xs text-muted-foreground">Select your uploaded resume or create a role-tailored export in <a href={`/resumes?jobId=${encodeURIComponent(pending.jobId)}`} className="underline underline-offset-2">Resume Studio</a>.</p>
         </div>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2">

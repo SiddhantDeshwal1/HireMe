@@ -69,8 +69,8 @@ export function JobListCard({ job, href, isActive, isSelected, onClick, onSelect
             <span className="truncate">{job.workSetup === 'remote' ? 'Remote' : [job.location?.city, job.location?.country].filter(Boolean).join(', ') || 'Location not listed'}</span>
           </p>
           <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span>{salary || 'Salary not listed'}</span>
-            {date && <time dateTime={job.postedAt}>Posted {date}</time>}
+            <span className="font-mono tabular-nums">{salary || 'Salary not listed'}</span>
+            {date && <time dateTime={job.postedAt} className="font-mono tabular-nums">Posted {date}</time>}
           </div>
         </div>
       </div>

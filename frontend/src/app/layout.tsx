@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { IBM_Plex_Sans, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { Navbar } from '@/components/layout/Navbar';
@@ -12,10 +13,24 @@ import { LoginModal } from '@/components/auth/LoginModal';
 import { AppliedConfirmModal } from '@/components/layout/AppliedConfirmModal';
 import { LazyChatWidget } from '@/components/chat/LazyChatWidget';
 
+const ibmPlexSans = IBM_Plex_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  variable: '--font-ibm-plex-sans',
+  display: 'swap',
+});
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  variable: '--font-ibm-plex-mono',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
   title: { default: 'HireMe — Tech jobs from company career pages', template: '%s | HireMe' },
   description:
-    'Browse tech jobs, filter by your preferences, save roles, and track your applications.',
+    'Direct-from-company-portal tech jobs, resume auditing, and interview preparation.',
 };
 
 export default function RootLayout({
@@ -27,11 +42,11 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className="antialiased"
+      className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} antialiased`}
     >
       <body
         suppressHydrationWarning
-        className="min-h-screen flex flex-col bg-background text-foreground font-sans selection:bg-navy-500/20 selection:text-navy-700"
+        className="min-h-screen flex flex-col bg-background text-foreground font-sans selection:bg-accent selection:text-accent-foreground"
       >
         <ThemeProvider
           attribute="class"

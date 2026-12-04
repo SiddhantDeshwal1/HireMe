@@ -1,10 +1,14 @@
 import { cn } from '@/lib/utils';
 
-/** Shared wordmark; keep the product name readable at every header size. */
+/** Shared wordmark with the 2px vertical dossier rule signature. */
 export function BrandLogo({ className }: { className?: string }) {
   return (
-    <span translate="no" className={cn('inline-flex items-baseline text-xl font-bold tracking-[-0.045em] text-foreground', className)}>
-      Hire<span className="text-primary">Me</span><span aria-hidden="true" className="ml-0.5 text-primary">.</span>
+    <span
+      translate="no"
+      className={cn('inline-flex items-center gap-2 text-[17px] font-semibold leading-none tracking-[-0.015em] text-foreground', className)}
+    >
+      <span aria-hidden="true" className="h-4 w-0.5 rounded-none bg-primary" />
+      <span>HireMe</span>
     </span>
   );
 }

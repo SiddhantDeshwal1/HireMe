@@ -185,7 +185,7 @@ export function ChatWidget() {
             transition={{ duration: 0.16 }}
             className="fixed bottom-6 right-6 z-50 group flex items-center"
           >
-            <span className="hidden sm:inline-flex pointer-events-none mr-3 px-3 py-1.5 rounded-full bg-card text-foreground text-xs font-medium border border-border shadow-md whitespace-nowrap opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150">
+            <span className="hidden sm:inline-flex pointer-events-none mr-3 px-3 py-1.5 rounded-lg bg-card text-foreground text-xs font-medium border border-border shadow-md whitespace-nowrap opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-150">
               Ask Copilot
             </span>
 

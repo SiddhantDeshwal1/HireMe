@@ -361,7 +361,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               name="search"
               type="search"
               aria-label="Search jobs by title, keyword, or company"
-              placeholder="Title, keyword, or company…"
+              placeholder="Role, skill, or company"
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -382,7 +382,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                 aria-controls="job-location-options"
                 aria-autocomplete="list"
                 aria-activedescendant={isLocationOpen && highlightedIndex >= 0 && locationSuggestions[highlightedIndex] ? `location-option-${highlightedIndex}` : undefined}
-                placeholder={selectedLocations.length > 0 ? `${selectedLocations.length} selected — add more…` : 'City, country, or Remote…'}
+                placeholder={selectedLocations.length > 0 ? `${selectedLocations.length} selected` : 'Location or Remote'}
                 value={locationSearch}
                 onChange={(e) => {
                   setLocationSearch(e.target.value);
@@ -406,10 +406,10 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
               )}
 
               {isLocationOpen && (
-                <div id="job-location-options" role="listbox" aria-multiselectable="true" aria-label="Location options" className="absolute top-full left-0 sm:left-auto sm:right-0 mt-1.5 w-full sm:w-80 max-h-72 overflow-y-auto bg-card border border-border rounded-xl shadow-xl z-50 p-1.5 scrollbar-thin">
-                  <div className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/50 mb-1">
+                <div id="job-location-options" role="listbox" aria-multiselectable="true" aria-label="Location options" className="absolute top-full left-0 sm:left-auto sm:right-0 mt-1.5 w-full sm:w-80 max-h-72 overflow-y-auto bg-popover border border-border rounded-lg shadow-lg z-50 p-1.5 scrollbar-thin">
+                  <div className="px-2.5 py-1.5 text-xs font-medium text-muted-foreground flex items-center justify-between border-b border-border mb-1">
                     <span>{!locationSearch.trim() ? 'Select locations' : 'Matching locations'}</span>
-                    <span className="text-xs text-primary font-medium">
+                    <span className="text-xs font-mono text-primary tabular-nums">
                       {selectedLocations.length > 0
                         ? `${selectedLocations.length} selected`
                         : !locationSearch.trim()
@@ -482,11 +482,11 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                             <span className="truncate">{loc}</span>
                           </span>
                           {isIndiaState ? (
-                            <span className="text-xs uppercase font-bold text-muted-foreground px-1.5 py-0.5 rounded bg-secondary shrink-0">
+                            <span className="text-xs font-mono text-muted-foreground px-1.5 py-0.5 rounded bg-secondary shrink-0">
                               State
                             </span>
                           ) : loc === 'India' ? (
-                            <span className="text-xs uppercase font-bold text-primary px-1.5 py-0.5 rounded bg-primary/10 shrink-0">
+                            <span className="text-xs font-mono text-primary px-1.5 py-0.5 rounded bg-accent shrink-0">
                               Country
                             </span>
                           ) : null}
@@ -511,7 +511,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             <button
               type="button"
               onClick={handleSearch}
-              className="shrink-0 h-10 px-5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold transition-colors"
+              className="shrink-0 h-10 px-5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium transition-colors"
             >
               Search
             </button>
@@ -620,7 +620,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                 ))}
               </div>
               <fieldset className="space-y-2 border-t border-border pt-3">
-                <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Experience in years</legend>
+                <legend className="text-xs font-medium text-muted-foreground">Experience in years</legend>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="text-xs text-muted-foreground">Minimum
                     <input
@@ -699,7 +699,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
                 ))}
               </div>
               <fieldset className="space-y-2 border-t border-border pt-3">
-                <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Custom annual salary</legend>
+                <legend className="text-xs font-medium text-muted-foreground">Custom annual salary</legend>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="text-xs text-muted-foreground">Minimum
                     <input
@@ -744,7 +744,7 @@ export function SearchSubHeader({ filters, onFilterChange, onReset }: SearchSubH
             <input
               type="text"
               aria-label="Filter by skills, separated by commas"
-              placeholder="Skills, e.g. React, Go…"
+              placeholder="Skills (React, Go)"
               value={skillsInput}
               onChange={(e) => setSkillsInput(e.target.value)}
               onKeyDown={handleSkillsKeyDown}
